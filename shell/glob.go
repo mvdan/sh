@@ -7,10 +7,8 @@ import (
 	"io/fs"
 	"path"
 	"path/filepath"
-	"strings"
 
 	"mvdan.cc/sh/v3/expand"
-	"mvdan.cc/sh/v3/syntax"
 )
 
 // Glob returns the names of all files in fsys matching the shell pattern,
@@ -30,13 +28,9 @@ import (
 //
 // An error will be reported if the input string had invalid syntax.
 func Glob(fsys fs.FS, pattern string) ([]string, error) {
-	p := syntax.NewParser()
-	var words []*syntax.Word
-	for w, err := range p.WordsSeq(strings.NewReader(pattern)) {
-		if err != nil {
-			return nil, err
-		}
-		words = append(words, w)
+	words, err := parseWords(pattern)
+	if err != nil {
+		return nil, err
 	}
 	cfg := &expand.Config{
 		// Relative patterns are resolved from $PWD; use the root of fsys.

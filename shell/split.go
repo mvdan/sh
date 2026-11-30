@@ -25,18 +25,18 @@ import (
 // The input must be the words of a single command; operators and redirections
 // such as `|`, `;`, and `>` are syntax errors.
 func Split(s string) ([]string, error) {
-	p := syntax.NewParser()
-	var words []string
+	words, err := parseWords(s)
+	if err != nil {
+		return nil, err
+	}
+	var fields []string
 	var sb strings.Builder
-	for w, err := range p.WordsSeq(strings.NewReader(s)) {
-		if err != nil {
-			return nil, err
-		}
+	for _, w := range words {
 		sb.Reset()
 		unquoteParts(&sb, s, w.Parts, false)
-		words = append(words, sb.String())
+		fields = append(fields, sb.String())
 	}
-	return words, nil
+	return fields, nil
 }
 
 // unquoteParts writes the word parts to sb with quotes removed.

@@ -50,17 +50,25 @@ func Expand(s string, env func(string) string) (string, error) {
 //
 // An error will be reported if the input string had invalid syntax.
 func Fields(s string, env func(string) string) ([]string, error) {
-	p := syntax.NewParser()
-	var words []*syntax.Word
-	for w, err := range p.WordsSeq(strings.NewReader(s)) {
-		if err != nil {
-			return nil, err
-		}
-		words = append(words, w)
+	words, err := parseWords(s)
+	if err != nil {
+		return nil, err
 	}
 	if env == nil {
 		env = os.Getenv
 	}
 	cfg := &expand.Config{Env: expand.FuncEnviron(env)}
 	return expand.Fields(cfg, words...)
+}
+
+// parseWords parses s as the words of a single command.
+func parseWords(s string) ([]*syntax.Word, error) {
+	var words []*syntax.Word
+	for w, err := range syntax.NewParser().WordsSeq(strings.NewReader(s)) {
+		if err != nil {
+			return nil, err
+		}
+		words = append(words, w)
+	}
+	return words, nil
 }
