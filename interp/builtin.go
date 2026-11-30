@@ -874,7 +874,7 @@ dispatch:
 		args := fp.args()
 		for _, name := range args {
 			if !syntax.ValidName(name) {
-				return failf(2, "read: invalid identifier %q\n", name)
+				return failf(1, "read: invalid identifier %q\n", name)
 			}
 		}
 
@@ -970,7 +970,7 @@ dispatch:
 		optstr := args[0]
 		name := args[1]
 		if !syntax.ValidName(name) {
-			return failf(2, "getopts: invalid identifier: %q\n", name)
+			return failf(1, "getopts: invalid identifier: %q\n", name)
 		}
 		args = args[2:]
 		if len(args) == 0 {
@@ -1207,7 +1207,7 @@ dispatch:
 			arrayName = "MAPFILE"
 		case 1:
 			if !syntax.ValidName(args[0]) {
-				return failf(2, "%s: invalid identifier %q\n", name, args[0])
+				return failf(1, "%s: invalid identifier %q\n", name, args[0])
 			}
 			arrayName = args[0]
 		default:
