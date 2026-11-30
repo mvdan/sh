@@ -39,19 +39,8 @@ func TestParseFiles(t *testing.T) {
 						t.Run(fmt.Sprintf("OK/%03d-%d", i, j), singleParse(p, in, want))
 					}
 				case string:
-					want = strings.Replace(want, "LANG", p.lang.String(), 1)
 					for j, in := range c.inputs {
-						t.Run(fmt.Sprintf("Err/%03d-%d", i, j), func(t *testing.T) {
-							t.Logf("input: %s", in)
-							_, err := p.Parse(newStrictReader(in), "")
-							if err == nil {
-								t.Fatalf("Expected error: %v", want)
-							}
-							if got := err.Error(); got != want {
-								t.Fatalf("Error mismatch\nwant: %s\ngot:  %s",
-									want, got)
-							}
-						})
+						t.Run(fmt.Sprintf("Err/%03d-%d", i, j), singleParseErr(p, in, want))
 					}
 				}
 			}
@@ -69,18 +58,8 @@ func TestParseErr(t *testing.T) {
 				if want == "" {
 					continue
 				}
-				t.Run("", func(t *testing.T) { // number them #001, #002, ...
-					want = strings.Replace(want, "LANG", p.lang.String(), 1)
-					t.Logf("input: %s", c.in)
-					_, err := p.Parse(newStrictReader(c.in), "")
-					if err == nil {
-						t.Fatalf("Expected error: %v", want)
-					}
-					if got := err.Error(); got != want {
-						t.Fatalf("Error mismatch\nwant: %s\ngot:  %s",
-							want, got)
-					}
-				})
+				// number them #001, #002, ...
+				t.Run("", singleParseErr(p, c.in, want))
 			}
 		})
 	}
@@ -451,6 +430,18 @@ func singleParse(p *Parser, in string, want *File) func(t *testing.T) {
 		}
 		Walk(got, sanityChecker{tb: t, src: in, lang: p.lang}.visit)
 		qt.Assert(t, qt.CmpEquals(got, want, cmpOpt))
+	}
+}
+
+// singleParseErr checks that parsing in fails with want,
+// where "LANG" stands for the parser's language variant.
+func singleParseErr(p *Parser, in, want string) func(t *testing.T) {
+	return func(t *testing.T) {
+		t.Helper()
+		t.Logf("input: %s", in)
+		want = strings.Replace(want, "LANG", p.lang.String(), 1)
+		_, err := p.Parse(newStrictReader(in), "")
+		qt.Assert(t, qt.ErrorMatches(err, regexp.QuoteMeta(want)))
 	}
 }
 
