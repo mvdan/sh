@@ -2930,7 +2930,7 @@ func TestPosEdgeCases(t *testing.T) {
 	cmdSubst := f.Stmts[0].Cmd.(*CallExpr).Args[0].Parts[0].(*CmdSubst)
 	lit := cmdSubst.Stmts[0].Cmd.(*CallExpr).Args[0].Parts[0].(*Lit)
 
-	qt.Check(t, qt.Equals(lit.Value, lit.Value))
+	qt.Check(t, qt.Equals(lit.Value, `\foo`))
 	// Note that positions of literals with escape sequences inside backquote command substitutions
 	// are weird, since we effectively skip over the double escaping in the literal value and positions.
 	// Even though the input source has '\\foo' between columns 2 and 7 (length 5)
