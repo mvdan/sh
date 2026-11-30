@@ -90,6 +90,7 @@ func TestParseConfirm(t *testing.T) {
 	if testing.Short() {
 		t.Skip("calling external shells is slow")
 	}
+	t.Parallel()
 	for lang := range langResolvedVariants.bits() {
 		t.Run(lang.String(), func(t *testing.T) {
 			external, ok := externalShells[lang]

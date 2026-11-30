@@ -5,7 +5,6 @@ package shell
 
 import (
 	"fmt"
-	"os"
 	"runtime"
 	"strings"
 	"testing"
@@ -42,7 +41,7 @@ var expandTests = []struct {
 }
 
 func TestExpand(t *testing.T) {
-	os.Setenv("INTERP_GLOBAL", "value")
+	t.Setenv("INTERP_GLOBAL", "value")
 	for _, tc := range expandTests {
 		t.Run("", func(t *testing.T) {
 			t.Parallel()
@@ -115,7 +114,7 @@ var fieldsTests = []struct {
 }
 
 func TestFields(t *testing.T) {
-	os.Setenv("INTERP_GLOBAL", "value")
+	t.Setenv("INTERP_GLOBAL", "value")
 	for _, tc := range fieldsTests {
 		t.Run("", func(t *testing.T) {
 			t.Parallel()

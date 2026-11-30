@@ -274,6 +274,7 @@ func TestInteractive(t *testing.T) {
 }
 
 func TestInteractiveExit(t *testing.T) {
+	t.Parallel()
 	inReader, inWriter, err := os.Pipe()
 	qt.Assert(t, qt.IsNil(err))
 	defer inReader.Close()

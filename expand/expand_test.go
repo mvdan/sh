@@ -26,7 +26,7 @@ func parseWord(t *testing.T, src string, opts ...syntax.ParserOption) *syntax.Wo
 }
 
 func TestConfigNils(t *testing.T) {
-	os.Setenv("EXPAND_GLOBAL", "value")
+	t.Setenv("EXPAND_GLOBAL", "value")
 	tests := []struct {
 		name string
 		cfg  *Config
@@ -85,6 +85,7 @@ func TestCmdSubstTooLarge(t *testing.T) {
 }
 
 func TestFieldsIdempotency(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		src  string
 		want []string
@@ -148,7 +149,8 @@ func TestFieldsEscapedGlob(t *testing.T) {
 }
 
 func Test_glob(t *testing.T) {
-	cfg := &Config{
+	t.Parallel()
+	baseCfg := Config{
 		ReadDir2: func(string) ([]fs.DirEntry, error) {
 			return []fs.DirEntry{
 				// The filenames here are sorted, just like [io/fs.ReadDirFS].
@@ -176,8 +178,10 @@ func Test_glob(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.pat, func(t *testing.T) {
+			t.Parallel()
+			cfg := baseCfg
 			cfg.NoCaseGlob = tc.noCaseGlob
-			got, err := newExpander(cfg).glob("/", tc.pat)
+			got, err := newExpander(&cfg).glob("/", tc.pat)
 			if err != nil {
 				t.Fatalf("did not want error, got %v", err)
 			}
@@ -190,6 +194,7 @@ func Test_glob(t *testing.T) {
 // not be resolved as OS paths on Windows: "/etc/*" is absolute, and the
 // directories read and the matches use slashes.
 func Test_globUnixPaths(t *testing.T) {
+	t.Parallel()
 	fsys := fstest.MapFS{
 		"tmp/file":  {},
 		"etc/hosts": {},
@@ -219,6 +224,7 @@ func Test_globUnixPaths(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.base+" "+tc.pat, func(t *testing.T) {
+			t.Parallel()
 			got, err := newExpander(cfg).glob(tc.base, tc.pat)
 			qt.Assert(t, qt.IsNil(err))
 			qt.Assert(t, qt.DeepEquals(got, tc.want))
