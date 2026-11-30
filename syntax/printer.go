@@ -441,7 +441,6 @@ func (p *Printer) semiOrNewl(s string, pos Pos) {
 	if p.wantsNewline(Pos{}, false) || len(p.pendingHdocs) > 0 {
 		p.dedentUnused()
 		p.newline(pos)
-		p.indent()
 	} else {
 		if !p.wroteSemi {
 			p.w.WriteByte(';')
@@ -538,9 +537,8 @@ func (p *Printer) indent() {
 	}
 }
 
-// TODO(mvdan): add an indent call at the end of newline?
-
-// newline prints one newline and advances p.line to pos.Line().
+// newline prints one newline and advances p.line to pos.Line(),
+// then indents the new line.
 func (p *Printer) newline(pos Pos) {
 	p.flushHeredocs()
 	p.flushComments()
@@ -548,6 +546,7 @@ func (p *Printer) newline(pos Pos) {
 	p.wantSpace = spaceWritten
 	p.wantNewline, p.mustNewline = false, false
 	p.advanceLine(pos.Line())
+	p.indent()
 }
 
 // lineBreak ends the current line, with a formfeed when the indentation
@@ -1697,17 +1696,14 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 				if len(lead) > 0 {
 					p.wantSpace = spaceNotRequired
 					p.newline(cmd.Y.Pos())
-					p.indent()
 					p.comments(lead...)
 					p.newline(Pos{})
-					p.indent()
 				}
 			} else {
 				p.spacedToken(cmd.Op.String(), cmd.OpPos)
 				p.advanceLine(cmd.OpPos.Line())
 				p.comments(lead...)
 				p.newline(Pos{})
-				p.indent()
 			}
 		}
 		p.advanceLine(cmd.Y.Pos().Line())
@@ -1739,7 +1735,6 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		if p.funcNextLine || braceNextLine {
 			p.dedentUnused()
 			p.newline(Pos{})
-			p.indent()
 			if braceNextLine {
 				// Forbid "foo()\n{ bar; }"; the Block case
 				// below only does so for funcNextLine.
