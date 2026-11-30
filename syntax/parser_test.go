@@ -2941,6 +2941,15 @@ func TestPosEdgeCases(t *testing.T) {
 	// Check that we skip over null bytes when counting columns.
 	qt.Check(t, qt.Equals(f.Stmts[1].Pos().String(), "2:2"))
 	qt.Check(t, qt.Equals(f.Stmts[1].End().String(), "2:9"))
+
+	// Each zsh modifier should start after its colon,
+	// but the first one starts at its colon.
+	p = NewParser(Variant(LangZsh))
+	f, err = p.Parse(strings.NewReader("${a:h:t}"), "")
+	qt.Assert(t, qt.IsNil(err))
+	pe := f.Stmts[0].Cmd.(*CallExpr).Args[0].Parts[0].(*ParamExp)
+	qt.Check(t, qt.Equals(pe.Modifiers[0].Pos().String(), "1:4"))
+	qt.Check(t, qt.Equals(pe.Modifiers[1].Pos().String(), "1:7"))
 }
 
 func TestLitEndEscapedNewline(t *testing.T) {
