@@ -240,7 +240,6 @@ func TestInteractive(t *testing.T) {
 
 			qt.Assert(t, qt.IsNil(readString(outReader, "$ ")))
 
-			line := 1
 			for len(tc.pairs) > 0 {
 				t.Logf("write %q", tc.pairs[0])
 				_, err := io.WriteString(inWriter, tc.pairs[0])
@@ -248,7 +247,6 @@ func TestInteractive(t *testing.T) {
 				t.Logf("read %q", tc.pairs[1])
 				qt.Assert(t, qt.IsNil(readString(outReader, tc.pairs[1])))
 
-				line++
 				tc.pairs = tc.pairs[2:]
 			}
 

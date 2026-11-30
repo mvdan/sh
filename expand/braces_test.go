@@ -290,29 +290,14 @@ func TestBraces(t *testing.T) {
 			wantBraceExpParts(t, &inBraces, inStr != wantStr)
 
 			got := Braces(&inBraces)
-			gotStr := printWords(got...)
-			qt.Assert(t, qt.Equals(gotStr, wantStr), qt.Commentf("input: %q", inStr))
-		})
-	}
-}
+			qt.Assert(t, qt.Equals(printWords(got...), wantStr), qt.Commentf("input: %q", inStr))
 
-func TestBracesSeq(t *testing.T) {
-	t.Parallel()
-	for _, tc := range braceTests {
-		t.Run("", func(t *testing.T) {
-			inStr := printWords(tc.in)
-			wantStr := printWords(tc.want...)
-
-			inBraces := *tc.in
-			syntax.SplitBraces(&inBraces)
-
-			var got []*syntax.Word
+			got = nil
 			for w, err := range BracesSeq(nil, &inBraces) {
 				qt.Assert(t, qt.IsNil(err), qt.Commentf("input: %q", inStr))
 				got = append(got, w)
 			}
-			gotStr := printWords(got...)
-			qt.Assert(t, qt.Equals(gotStr, wantStr), qt.Commentf("input: %q", inStr))
+			qt.Assert(t, qt.Equals(printWords(got...), wantStr), qt.Commentf("input: %q", inStr))
 		})
 	}
 }
