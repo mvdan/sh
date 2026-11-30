@@ -416,6 +416,13 @@ func (r *Runner) failVar(format string, args ...any) error {
 	return r.varErr(fmt.Errorf(format, args...))
 }
 
+// invalidIdent reports that a builtin got an argument which is not a valid
+// identifier, returning the exit status, like Bash.
+func (r *Runner) invalidIdent(builtin, arg string) uint8 {
+	r.errf("%s: `%s': not a valid identifier\n", builtin, arg)
+	return 1
+}
+
 // delVar unsets a variable, reporting any error like [Runner.varErr].
 // A nameref unsets the variable it refers to.
 func (r *Runner) delVar(name string) error {

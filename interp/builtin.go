@@ -878,9 +878,10 @@ dispatch:
 		}
 
 		args := fp.args()
-		for _, name := range args {
-			if !syntax.ValidName(name) {
-				return failf(1, "read: invalid identifier %q\n", name)
+		for _, arg := range args {
+			if !syntax.ValidName(arg) {
+				exit.code = r.invalidIdent(name, arg)
+				return exit
 			}
 		}
 
@@ -974,9 +975,10 @@ dispatch:
 			r.optState = getopts{argidx: optind - 1}
 		}
 		optstr := args[0]
-		name := args[1]
-		if !syntax.ValidName(name) {
-			return failf(1, "getopts: invalid identifier: %q\n", name)
+		varName := args[1]
+		if !syntax.ValidName(varName) {
+			exit.code = r.invalidIdent(name, varName)
+			return exit
 		}
 		args = args[2:]
 		if len(args) == 0 {
@@ -986,7 +988,7 @@ dispatch:
 
 		opt, optarg, done := r.optState.next(optstr, args)
 
-		if r.setVarString(name, string(opt)) != nil {
+		if r.setVarString(varName, string(opt)) != nil {
 			exit.code = 2
 			return exit
 		}
@@ -1213,7 +1215,8 @@ dispatch:
 			arrayName = "MAPFILE"
 		case 1:
 			if !syntax.ValidName(args[0]) {
-				return failf(1, "%s: invalid identifier %q\n", name, args[0])
+				exit.code = r.invalidIdent(name, args[0])
+				return exit
 			}
 			arrayName = args[0]
 		default:

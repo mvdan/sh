@@ -286,8 +286,8 @@ var runTests = []runTest{
 	{"set -- + a; echo \"$@\"", "+ a\n"},
 	{"set -- x; set -; echo \"$@\"", "x\n"},
 	{"set - -e x; printf '<%s>' \"$@\"", "<-e><x>"},
-	{"declare -x - a", "declare: invalid name \"-\"\nexit status 1 #JUSTERR"},
-	{"declare +", "declare: invalid name \"+\"\nexit status 1 #JUSTERR"},
+	{"declare -x - a", "declare: `-': not a valid identifier\nexit status 1 #JUSTERR"},
+	{"declare +", "declare: `+': not a valid identifier\nexit status 1 #JUSTERR"},
 
 	// exit status codes
 	{"exit 1", "exit status 1"},
@@ -3403,8 +3403,8 @@ set +o pipefail
 	// Flags may be combined, and -- ends them.
 	{"declare -rx y=1; declare -p y", "declare -rx y=1\n #IGNORE declare -p quotes values differently"},
 	{"declare -- x=1; echo $x", "1\n"},
-	{"declare -- -y; echo $?; declare -r -- -x >/dev/null; echo $?", "declare: invalid name \"-y\"\n1\ndeclare: invalid name \"-x\"\n1\n #JUSTERR"},
-	{"f() { local -- -y; echo $?; }; f; export -- -y; echo $?; readonly -- -y; echo $?", "declare: invalid name \"-y\"\n1\ndeclare: invalid name \"-y\"\n1\ndeclare: invalid name \"-y\"\n1\n #JUSTERR"},
+	{"declare -- -y; echo $?; declare -r -- -x >/dev/null; echo $?", "declare: `-y': not a valid identifier\n1\ndeclare: `-x': not a valid identifier\n1\n #JUSTERR"},
+	{"f() { local -- -y; echo $?; }; f; export -- -y; echo $?; readonly -- -y; echo $?", "local: `-y': not a valid identifier\n1\nexport: `-y': not a valid identifier\n1\nreadonly: `-y': not a valid identifier\n1\n #JUSTERR"},
 	{
 		"declare -ar a=(1); a[1]=2; echo after",
 		"a: readonly variable\nexit status 1 #JUSTERR",
@@ -4232,12 +4232,12 @@ done <<< 2`,
 	{"a=x=y; declare $a; echo $a $x", "x=y y\n"},
 	{"a='x=(y)'; declare $a; echo $a $x", "x=(y) (y)\n"},
 	{"a='x=b y=c'; declare $a; echo $x $y", "b c\n"},
-	{"declare =bar", "declare: invalid name \"\"\nexit status 1 #JUSTERR"},
-	{"declare $unset=$unset", "declare: invalid name \"\"\nexit status 1 #JUSTERR"},
+	{"declare =bar", "declare: `=bar': not a valid identifier\nexit status 1 #JUSTERR"},
+	{"declare $unset=$unset", "declare: `=': not a valid identifier\nexit status 1 #JUSTERR"},
 	// Flags are only parsed before the first name, and other names are
 	// still declared after an invalid one.
-	{`declare x=1 -r z=3; echo "$? $x $z"; x=2; echo $x`, "declare: invalid name \"-r\"\n1 1 3\n2\n #JUSTERR"},
-	{`v=1y=2; declare -x a=1 "$v" -r b=2; echo $?; declare -p a b`, "declare: invalid name \"1y\"\ndeclare: invalid name \"-r\"\n1\ndeclare -x a=1\ndeclare -x b=2\n #JUSTERR"},
+	{`declare x=1 -r z=3; echo "$? $x $z"; x=2; echo $x`, "declare: `-r': not a valid identifier\n1 1 3\n2\n #JUSTERR"},
+	{`v=1y=2; declare -x a=1 "$v" -r b=2; echo $?; declare -p a b`, "declare: `1y=2': not a valid identifier\ndeclare: `-r': not a valid identifier\n1\ndeclare -x a=1\ndeclare -x b=2\n #JUSTERR"},
 
 	// export
 	{"declare foo=bar; $ENV_PROG | grep '^foo='", "exit status 1"},
@@ -5136,7 +5136,7 @@ echo "${m[k]}"; declare -p a || echo unset`,
 	{"declare -x RUN_{VERY_,}EXPENSIVE_TESTS=yes; echo $RUN_EXPENSIVE_TESTS", "yes\n"},
 	{"declare {A,B}_VAR; A_VAR=1; B_VAR=2; echo $A_VAR $B_VAR", "1 2\n"},
 	{"declare {foo=x,bar=y}; echo $foo $bar", "x y\n"},
-	{`declare foo{bar=baz`, "declare: invalid name \"foo{bar\"\nexit status 1 #JUSTERR"},
+	{`declare foo{bar=baz`, "declare: `foo{bar=baz': not a valid identifier\nexit status 1 #JUSTERR"},
 	{"{a,b}=value", "\"a=value\": executable file not found in $PATH\nexit status 127 #JUSTERR"},
 
 	// tilde expansion
@@ -5229,12 +5229,13 @@ echo "${m[k]}"; declare -p a || echo unset`,
 	},
 	{
 		"read 0ab",
-		"read: invalid identifier \"0ab\"\nexit status 1 #JUSTERR",
+		"read: `0ab': not a valid identifier\nexit status 1 #JUSTERR",
 	},
 	// An invalid identifier exits with status 1, unlike an invalid option.
 	{"read - <<< x 2>/dev/null; echo $?", "1\n"},
 	{"mapfile - <<< x 2>/dev/null; echo $?", "1\n"},
 	{"getopts a - 2>/dev/null; echo $?", "1\n"},
+	{"readarray 1a <<< x", "readarray: `1a': not a valid identifier\nexit status 1 #JUSTERR"},
 	{
 		"read <<< foo; echo $REPLY",
 		"foo\n",
@@ -5487,7 +5488,7 @@ echo "${m[k]}"; declare -p a || echo unset`,
 	},
 	{
 		"getopts a a:b",
-		"getopts: invalid identifier: \"a:b\"\nexit status 1 #JUSTERR",
+		"getopts: `a:b': not a valid identifier\nexit status 1 #JUSTERR",
 	},
 	{
 		"getopts abc opt -a; echo $opt; $optarg",

@@ -1091,8 +1091,11 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 			named, flagsDone = true, true
 			name := as.Name.Value
 			if !syntax.ValidName(name) {
-				r.errf("declare: invalid name %q\n", name)
-				r.exit.code = 1
+				arg := name
+				if !as.Naked {
+					arg += "=" + r.literal(as.Value)
+				}
+				r.exit.code = r.invalidIdent(cm.Variant.Value, arg)
 				continue
 			}
 			if declQuery == "-f" {
