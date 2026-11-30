@@ -736,23 +736,24 @@ type wordAlloc struct {
 	parts [1]WordPart
 }
 
-func (p *Parser) wordAnyNumber() *Word {
+func (p *Parser) allocWord() *wordAlloc {
 	if len(p.wordBatch) == 0 {
 		p.wordBatch = make([]wordAlloc, 32)
 	}
 	alloc := &p.wordBatch[0]
 	p.wordBatch = p.wordBatch[1:]
+	return alloc
+}
+
+func (p *Parser) wordAnyNumber() *Word {
+	alloc := p.allocWord()
 	w := &alloc.word
 	w.Parts = p.wordParts(alloc.parts[:0])
 	return w
 }
 
 func (p *Parser) wordOne(part WordPart) *Word {
-	if len(p.wordBatch) == 0 {
-		p.wordBatch = make([]wordAlloc, 32)
-	}
-	alloc := &p.wordBatch[0]
-	p.wordBatch = p.wordBatch[1:]
+	alloc := p.allocWord()
 	w := &alloc.word
 	w.Parts = alloc.parts[:1]
 	w.Parts[0] = part
