@@ -17,10 +17,10 @@ var posixSpecialBuiltins = []string{
 	"readonly", "return", "set", "shift", "source", "times", "trap", "unset",
 }
 
-// builtinDisabled reports whether `enable -n` turned a builtin off, in which
-// case it is looked up as an external command instead.
-func (r *Runner) builtinDisabled(name string) bool {
-	return r.disabledBuiltins[name]
+// isBuiltin is like [IsBuiltin], but leaves out the builtins turned off
+// by `enable -n`, which bash then looks up as external commands.
+func (r *Runner) isBuiltin(name string) bool {
+	return IsBuiltin(name) && !r.disabledBuiltins[name]
 }
 
 // runEnable implements the enable builtin. Disabling a builtin makes the shell
@@ -63,7 +63,7 @@ func (r *Runner) runEnable(args []string) exitStatus {
 			names = posixSpecialBuiltins
 		}
 		for _, name := range names {
-			off := r.builtinDisabled(name)
+			off := r.disabledBuiltins[name]
 			// Without -a or -p, bash lists only the enabled builtins.
 			if off && !printAll && !reusable {
 				continue

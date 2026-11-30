@@ -467,7 +467,7 @@ dispatch:
 		if len(args) < 1 {
 			break
 		}
-		if !IsBuiltin(args[0]) {
+		if !r.isBuiltin(args[0]) {
 			exit.code = 1
 			return exit
 		}
@@ -531,7 +531,7 @@ dispatch:
 				}
 				continue
 			}
-			if IsBuiltin(arg) {
+			if r.isBuiltin(arg) {
 				if mode == "-t" {
 					r.out("builtin\n")
 				} else {
@@ -682,7 +682,7 @@ dispatch:
 			break
 		}
 		if !show {
-			if IsBuiltin(args[0]) {
+			if r.isBuiltin(args[0]) {
 				name, args = args[0], args[1:]
 				goto dispatch
 			}
@@ -693,7 +693,7 @@ dispatch:
 		last := uint8(0)
 		for _, arg := range args {
 			last = 0
-			if r.Funcs[arg] != nil || IsBuiltin(arg) {
+			if r.Funcs[arg] != nil || r.isBuiltin(arg) {
 				r.outf("%s\n", arg)
 			} else if path, err := LookPathDir(r.Dir, r.writeEnv, arg); err == nil {
 				r.outf("%s\n", path)

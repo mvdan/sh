@@ -52,10 +52,6 @@ func TestEnableBuiltin(t *testing.T) {
 			t.Fatalf("disabled builtin still ran: %q", s)
 		}
 	}
-	// `builtin` runs one regardless, as in bash.
-	if s := runScript(t, "enable -n pwd; builtin pwd"); strings.Contains(s, "not found") {
-		t.Fatalf("builtin did not bypass enable -n: %q", s)
-	}
 	// Re-enabling restores it.
 	if s := runScript(t, "enable -n pwd; enable pwd; enable"); !strings.Contains(s, "enable pwd\n") {
 		t.Fatalf("re-enable = %q", s)

@@ -3622,6 +3622,13 @@ done <<< 2`,
 		"bar\nfoo\n",
 	},
 
+	// enable
+	{"enable -n shopt; shopt -s nullglob 2>/dev/null; echo $?", "127\n"},
+	{"enable -n shopt; command shopt 2>/dev/null; echo $?", "127\n"},
+	{"enable -n shopt; builtin shopt 2>/dev/null; echo $?", "1\n"},
+	{"enable -n shopt; type shopt 2>/dev/null; type -t shopt; command -v shopt; echo $?", "1\n"},
+	{"enable -n shopt; enable shopt; shopt -q nullglob; echo $?", "1\n"},
+
 	// type
 	{"type", ""},
 	{"type for", "for is a shell keyword\n"},
