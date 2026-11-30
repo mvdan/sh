@@ -276,6 +276,19 @@ var runTests = []runTest{
 	{"umask u+r-w", "umask: u+r-w: invalid mode\nexit status 1 #IGNORE bash supports chained operators"},
 	{"umask -x", "umask: invalid option \"-x\"\nexit status 2 #JUSTERR"},
 
+	// A lone dash should be an operand rather than an invalid option.
+	{"umask -; echo $?", "umask: invalid option \"-\"\n2\n #IGNORE a lone dash is an invalid option"},
+	{"type -", "type: invalid option \"-\"\nexit status 2 #JUSTERR"},
+	{"jobs -", "jobs: invalid option \"-\"\nexit status 2 #JUSTERR"},
+	{"shopt -", "shopt: invalid option \"-\"\nexit status 2 #JUSTERR"},
+	{"trap 'echo x' EXIT; trap - EXIT", ""},
+	{"set + -o pipefail a; [[ -o pipefail ]] && echo on; echo \"$@\"", "-o pipefail a\n #IGNORE a lone plus ends the options"},
+	{"set -- + a; echo \"$@\"", "+ a\n"},
+	{"set -- x; set -; echo \"$@\"", "x\n"},
+	{"set - -e x; printf '<%s>' \"$@\"", "<-e><x>"},
+	{"declare -x - a", "declare: invalid option \"-\"\nexit status 2 #JUSTERR"},
+	{"declare +", "declare: invalid option \"+\"\nexit status 2 #JUSTERR"},
+
 	// exit status codes
 	{"exit 1", "exit status 1"},
 	{"exit -1", "exit status 255"},
