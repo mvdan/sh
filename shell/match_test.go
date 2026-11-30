@@ -1,13 +1,14 @@
 // Copyright (c) 2026, Daniel Martí <mvdan@mvdan.cc>
 // See LICENSE for licensing information
 
-package shell
+package shell_test
 
 import (
 	"strings"
 	"testing"
 
 	"github.com/go-quicktest/qt"
+	"mvdan.cc/sh/v3/shell"
 )
 
 var matchTests = []struct {
@@ -54,7 +55,7 @@ func TestMatch(t *testing.T) {
 	for _, tc := range matchTests {
 		t.Run("", func(t *testing.T) {
 			t.Parallel()
-			got, err := Match(tc.pat, tc.name)
+			got, err := shell.Match(tc.pat, tc.name)
 			qt.Assert(t, qt.IsNil(err))
 			qt.Assert(t, qt.Equals(got, tc.want), qt.Commentf("pattern %q, name %q", tc.pat, tc.name))
 		})
@@ -73,7 +74,7 @@ func TestMatchError(t *testing.T) {
 		deep,
 		"!(" + deep + ")",
 	} {
-		_, err := Match(pat, "x")
+		_, err := shell.Match(pat, "x")
 		qt.Assert(t, qt.IsNotNil(err), qt.Commentf("pattern %q", pat))
 	}
 }

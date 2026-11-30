@@ -1,13 +1,14 @@
 // Copyright (c) 2025, Ville Skyttä <ville.skytta@iki.fi>
 // See LICENSE for licensing information
 
-package fileutil
+package fileutil_test
 
 import (
 	"strings"
 	"testing"
 
 	"github.com/go-quicktest/qt"
+	"mvdan.cc/sh/v3/fileutil"
 )
 
 func TestShebang(t *testing.T) {
@@ -103,7 +104,7 @@ func TestShebang(t *testing.T) {
 	for _, test := range tests {
 		name := strings.ReplaceAll(strings.ReplaceAll(string(test.in), "\f", "\\f"), "\t", "\\t")
 		t.Run(name, func(t *testing.T) {
-			qt.Assert(t, qt.Equals(Shebang(test.in), test.want))
+			qt.Assert(t, qt.Equals(fileutil.Shebang(test.in), test.want))
 		})
 	}
 }

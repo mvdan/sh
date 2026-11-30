@@ -1,12 +1,13 @@
 // Copyright (c) 2026, Daniel Martí <mvdan@mvdan.cc>
 // See LICENSE for licensing information
 
-package shell
+package shell_test
 
 import (
 	"testing"
 
 	"github.com/go-quicktest/qt"
+	"mvdan.cc/sh/v3/shell"
 )
 
 var splitTests = []struct {
@@ -49,7 +50,7 @@ func TestSplit(t *testing.T) {
 	for _, tc := range splitTests {
 		t.Run("", func(t *testing.T) {
 			t.Parallel()
-			got, err := Split(tc.in)
+			got, err := shell.Split(tc.in)
 			qt.Assert(t, qt.IsNil(err))
 			qt.Assert(t, qt.DeepEquals(got, tc.want))
 		})
@@ -59,7 +60,7 @@ func TestSplit(t *testing.T) {
 func TestSplitError(t *testing.T) {
 	t.Parallel()
 	for _, in := range []string{"'foo", `"foo`, "$(foo", "foo )"} {
-		_, err := Split(in)
+		_, err := shell.Split(in)
 		qt.Assert(t, qt.IsNotNil(err), qt.Commentf("input: %q", in))
 	}
 }
@@ -83,15 +84,15 @@ func TestJoin(t *testing.T) {
 	for _, tc := range joinTests {
 		t.Run("", func(t *testing.T) {
 			t.Parallel()
-			got, err := Join(tc.args...)
+			got, err := shell.Join(tc.args...)
 			qt.Assert(t, qt.IsNil(err))
 			qt.Assert(t, qt.Equals(got, tc.want))
 
 			// Join must round-trip through both Split and Fields.
-			split, err := Split(got)
+			split, err := shell.Split(got)
 			qt.Assert(t, qt.IsNil(err))
 			qt.Assert(t, qt.DeepEquals(split, tc.args))
-			fields, err := Fields(got, strEnviron())
+			fields, err := shell.Fields(got, strEnviron())
 			qt.Assert(t, qt.IsNil(err))
 			qt.Assert(t, qt.DeepEquals(fields, tc.args))
 		})
@@ -100,6 +101,6 @@ func TestJoin(t *testing.T) {
 
 func TestJoinError(t *testing.T) {
 	t.Parallel()
-	_, err := Join("foo", "a\x00b")
+	_, err := shell.Join("foo", "a\x00b")
 	qt.Assert(t, qt.ErrorMatches(err, `cannot quote character.*`))
 }

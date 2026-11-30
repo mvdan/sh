@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Daniel Martí <mvdan@mvdan.cc>
 // See LICENSE for licensing information
 
-package shell
+package shell_test
 
 import (
 	"io/fs"
@@ -11,6 +11,7 @@ import (
 	"testing/fstest"
 
 	"github.com/go-quicktest/qt"
+	"mvdan.cc/sh/v3/shell"
 )
 
 func TestGlob(t *testing.T) {
@@ -65,16 +66,16 @@ func TestGlob(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			for _, tc := range tests {
-				got, err := Glob(fsys, tc.in)
+				got, err := shell.Glob(fsys, tc.in)
 				qt.Assert(t, qt.IsNil(err), qt.Commentf("pattern %q", tc.in))
 				qt.Assert(t, qt.DeepEquals(got, tc.want), qt.Commentf("pattern %q", tc.in))
 			}
 
-			_, err := Glob(fsys, "'unclosed")
+			_, err := shell.Glob(fsys, "'unclosed")
 			qt.Assert(t, qt.IsNotNil(err))
-			_, err = Glob(fsys, "$(echo foo)")
+			_, err = shell.Glob(fsys, "$(echo foo)")
 			qt.Assert(t, qt.ErrorMatches(err, `unexpected command substitution.*`))
-			_, err = Glob(fsys, "$x/*.go")
+			_, err = shell.Glob(fsys, "$x/*.go")
 			qt.Assert(t, qt.ErrorMatches(err, `x: unbound variable`))
 		})
 	}

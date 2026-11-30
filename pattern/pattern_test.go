@@ -1,7 +1,7 @@
 // Copyright (c) 2017, Daniel Martí <mvdan@mvdan.cc>
 // See LICENSE for licensing information
 
-package pattern
+package pattern_test
 
 import (
 	"fmt"
@@ -11,11 +11,12 @@ import (
 	"testing"
 
 	"github.com/go-quicktest/qt"
+	"mvdan.cc/sh/v3/pattern"
 )
 
 var regexpTests = []struct {
 	pat     string
-	mode    Mode
+	mode    pattern.Mode
 	want    string
 	wantErr string
 
@@ -25,93 +26,93 @@ var regexpTests = []struct {
 	{pat: ``, want: ``},
 	{pat: `foo`, want: `foo`},
 	{
-		pat: `foo`, mode: NoGlobCase, want: `(?si)foo`,
+		pat: `foo`, mode: pattern.NoGlobCase, want: `(?si)foo`,
 		mustMatch:    []string{"foo", "FOO", "Foo"},
 		mustNotMatch: []string{"bar"},
 	},
-	{pat: `foóà中`, mode: Filenames, want: `foóà中`},
+	{pat: `foóà中`, mode: pattern.Filenames, want: `foóà中`},
 	{pat: `.`, want: `(?s)\.`},
 	{pat: `foo*`, want: `(?s)foo.*`},
-	{pat: `foo*`, mode: Shortest, want: `(?sU)foo.*`},
-	{pat: `foo*`, mode: Shortest | Filenames, want: `(?sU)foo[^/]*`},
+	{pat: `foo*`, mode: pattern.Shortest, want: `(?sU)foo.*`},
+	{pat: `foo*`, mode: pattern.Shortest | pattern.Filenames, want: `(?sU)foo[^/]*`},
 	{
-		pat: `*foo*`, mode: EntireString, want: `(?s)^.*foo.*$`,
+		pat: `*foo*`, mode: pattern.EntireString, want: `(?s)^.*foo.*$`,
 		mustMatch:    []string{"foo", "prefix-foo", "foo-suffix", "foo.suffix", ".foo.", "a\nbfooc\nd"},
 		mustNotMatch: []string{"bar"},
 	},
 	{
-		pat: `foo*`, mode: Filenames | EntireString, want: `(?s)^foo[^/]*$`,
+		pat: `foo*`, mode: pattern.Filenames | pattern.EntireString, want: `(?s)^foo[^/]*$`,
 		mustMatch:    []string{"foo", "foo-suffix", "foo.suffix", "foo\nsuffix"},
 		mustNotMatch: []string{"prefix-foo", "foo/suffix"},
 	},
 	{
-		pat: `foo/*`, mode: Filenames | EntireString, want: `(?s)^foo/([^/.][^/]*)?$`,
+		pat: `foo/*`, mode: pattern.Filenames | pattern.EntireString, want: `(?s)^foo/([^/.][^/]*)?$`,
 		mustMatch:    []string{"foo/", "foo/suffix"},
 		mustNotMatch: []string{"foo/.suffix", "foo/bar/baz"},
 	},
 	{
-		pat: `foo/*`, mode: Filenames | EntireString | GlobLeadingDot, want: `(?s)^foo/[^/]*$`,
+		pat: `foo/*`, mode: pattern.Filenames | pattern.EntireString | pattern.GlobLeadingDot, want: `(?s)^foo/[^/]*$`,
 		mustMatch:    []string{"foo/", "foo/suffix", "foo/.suffix"},
 		mustNotMatch: []string{"foo/bar/baz"},
 	},
-	{pat: `*foo`, mode: Filenames, want: `(?s)([^/.][^/]*)?foo`},
+	{pat: `*foo`, mode: pattern.Filenames, want: `(?s)([^/.][^/]*)?foo`},
 	{
-		pat: `*foo`, mode: Filenames | EntireString, want: `(?s)^([^/.][^/]*)?foo$`,
+		pat: `*foo`, mode: pattern.Filenames | pattern.EntireString, want: `(?s)^([^/.][^/]*)?foo$`,
 		mustMatch:    []string{"foo", "prefix-foo", "prefix.foo"},
 		mustNotMatch: []string{"foo-suffix", "/prefix/foo", ".foo", ".prefix-foo"},
 	},
 	{pat: `**`, want: `(?s).*`},
 	{
-		pat: `a*?*?b`, mode: EntireString, want: `(?s)^a...*b$`,
+		pat: `a*?*?b`, mode: pattern.EntireString, want: `(?s)^a...*b$`,
 		mustMatch:    []string{"axyb", "axyzb"},
 		mustNotMatch: []string{"ab", "axb"},
 	},
-	{pat: `a?*?`, mode: Shortest, want: `(?sU)a...*`},
-	{pat: `**(a)`, mode: ExtendedOperators, want: `(?s).*(a)*`},
-	{pat: `*?(a)`, mode: ExtendedOperators, want: `(?s).*(a)?`},
+	{pat: `a?*?`, mode: pattern.Shortest, want: `(?sU)a...*`},
+	{pat: `**(a)`, mode: pattern.ExtendedOperators, want: `(?s).*(a)*`},
+	{pat: `*?(a)`, mode: pattern.ExtendedOperators, want: `(?s).*(a)?`},
 	{
-		pat: strings.Repeat("?*", 1<<16), mode: EntireString,
+		pat: strings.Repeat("?*", 1<<16), mode: pattern.EntireString,
 		want: "(?s)^" + strings.Repeat(".", 1<<16) + ".*$",
 	},
 	{
-		pat: `**`, mode: Filenames | EntireString, want: `(?s)^(/|[^/.][^/]*)*$`,
+		pat: `**`, mode: pattern.Filenames | pattern.EntireString, want: `(?s)^(/|[^/.][^/]*)*$`,
 		mustMatch:    []string{"/foo", "/prefix/foo", "/a.b.c/foo", "/a/b/c/foo", "/foo/suffix.ext", "/a\n/\nb"},
 		mustNotMatch: []string{"/.prefix/foo", "/prefix/.foo"},
 	},
 	{
-		pat: `**`, mode: Filenames | NoGlobStar | EntireString, want: `(?s)^([^/.][^/]*)?$`,
+		pat: `**`, mode: pattern.Filenames | pattern.NoGlobStar | pattern.EntireString, want: `(?s)^([^/.][^/]*)?$`,
 		mustMatch:    []string{"foo.bar"},
 		mustNotMatch: []string{"foo/bar", ".foo"},
 	},
 	{
-		pat: `**`, mode: Filenames | EntireString | GlobLeadingDot, want: `(?s)^.*$`,
+		pat: `**`, mode: pattern.Filenames | pattern.EntireString | pattern.GlobLeadingDot, want: `(?s)^.*$`,
 		mustMatch: []string{"/foo", "/prefix/foo", "/a.b.c/foo", "/a/b/c/foo", "/foo/suffix.ext", "/a\n/\nb", "/.prefix/foo", "/prefix/.foo"},
 	},
 	{pat: `/**/foo`, want: `(?s)/.*/foo`},
 	{
-		pat: `/**/foo`, mode: Filenames | EntireString, want: `(?s)^/((/|[^/.][^/]*)*/)?foo$`,
+		pat: `/**/foo`, mode: pattern.Filenames | pattern.EntireString, want: `(?s)^/((/|[^/.][^/]*)*/)?foo$`,
 		mustMatch:    []string{"/foo", "/prefix/foo", "/a.b.c/foo", "/a/b/c/foo"},
 		mustNotMatch: []string{"/foo/suffix", "prefix/foo", "/.prefix/foo", "/prefix/.foo"},
 	},
 	{
-		pat: `/**/foo`, mode: Filenames | EntireString | GlobLeadingDot, want: `(?s)^/(.*/)?foo$`,
+		pat: `/**/foo`, mode: pattern.Filenames | pattern.EntireString | pattern.GlobLeadingDot, want: `(?s)^/(.*/)?foo$`,
 		mustMatch:    []string{"/foo", "/prefix/foo", "/a.b.c/foo", "/a/b/c/foo", "/.prefix/foo"},
 		mustNotMatch: []string{"/foo/suffix", "prefix/foo", "/prefix/.foo"},
 	},
-	{pat: `/**/foo`, mode: Filenames | NoGlobStar, want: `(?s)/([^/.][^/]*)?/foo`},
-	{pat: `/**/à`, mode: Filenames, want: `(?s)/((/|[^/.][^/]*)*/)?à`},
+	{pat: `/**/foo`, mode: pattern.Filenames | pattern.NoGlobStar, want: `(?s)/([^/.][^/]*)?/foo`},
+	{pat: `/**/à`, mode: pattern.Filenames, want: `(?s)/((/|[^/.][^/]*)*/)?à`},
 	{
-		pat: `/**foo`, mode: Filenames, want: `(?s)/([^/.][^/]*)?foo`,
+		pat: `/**foo`, mode: pattern.Filenames, want: `(?s)/([^/.][^/]*)?foo`,
 		// These all match because without EntireString, we match substrings.
 		mustMatch: []string{"/foo", "/prefix-foo", "/foo-suffix", "/sub/foo"},
 	},
 	{
-		pat: `/**foo`, mode: Filenames | EntireString, want: `(?s)^/([^/.][^/]*)?foo$`,
+		pat: `/**foo`, mode: pattern.Filenames | pattern.EntireString, want: `(?s)^/([^/.][^/]*)?foo$`,
 		mustMatch:    []string{"/foo", "/prefix-foo"},
 		mustNotMatch: []string{"/foo-suffix", "/sub/foo", "/.foo", "/.prefix-foo"},
 	},
 	{
-		pat: `/foo**`, mode: Filenames | EntireString, want: `(?s)^/foo[^/]*$`,
+		pat: `/foo**`, mode: pattern.Filenames | pattern.EntireString, want: `(?s)^/foo[^/]*$`,
 		mustMatch:    []string{"/foo", "/foo-suffix", "/foo.suffix"},
 		mustNotMatch: []string{"/prefix-foo", "/foo/sub"},
 	},
@@ -119,11 +120,11 @@ var regexpTests = []struct {
 	{pat: `\`, wantErr: `^\\ at end of pattern$`},
 	{pat: `?`, want: `(?s).`},
 	{
-		pat: `?`, mode: EntireString, want: `(?s)^.$`,
+		pat: `?`, mode: pattern.EntireString, want: `(?s)^.$`,
 		mustMatch:    []string{"a", "\n", " "},
 		mustNotMatch: []string{"abc", ""},
 	},
-	{pat: `?`, mode: Filenames, want: `(?s)[^/]`},
+	{pat: `?`, mode: pattern.Filenames, want: `(?s)[^/]`},
 	{pat: `?à`, want: `(?s).à`},
 	{pat: `ŀ*`, want: `(?s)ŀ.*`},
 	{pat: `\a`, want: `(?s)a`},
@@ -137,61 +138,61 @@ var regexpTests = []struct {
 	{pat: `[!bc]`, want: `(?s)[^bc]`},
 	{pat: `[[]`, want: `(?s)[[]`},
 	{pat: `[\]]`, want: `(?s)[\]]`},
-	{pat: `[\]]`, mode: Filenames, want: `(?s)[\]]`},
+	{pat: `[\]]`, mode: pattern.Filenames, want: `(?s)[\]]`},
 	{pat: `[]]`, want: `(?s)[]]`},
 	{pat: `[!]]`, want: `(?s)[^]]`},
 	{pat: `[^]]`, want: `(?s)[^]]`},
 	{pat: `[a/b]`, want: `(?s)[a/b]`},
 	{
-		pat: `[a/b]`, mode: EntireString | Filenames, want: `(?s)^\[a/b\]$`,
+		pat: `[a/b]`, mode: pattern.EntireString | pattern.Filenames, want: `(?s)^\[a/b\]$`,
 		mustMatch:    []string{"[a/b]"},
 		mustNotMatch: []string{"a", "/", "b"},
 	},
 	{
-		pat: `[]/a]`, mode: EntireString | Filenames, want: `(?s)^\[\]/a\]$`,
+		pat: `[]/a]`, mode: pattern.EntireString | pattern.Filenames, want: `(?s)^\[\]/a\]$`,
 		mustMatch:    []string{"[]/a]"},
 		mustNotMatch: []string{"]", "/", "a", "/a]", "/a"},
 	},
 	{
-		pat: `[[:alpha:]/]`, mode: EntireString | Filenames, want: `(?s)^\[\[:alpha:\]/\]$`,
+		pat: `[[:alpha:]/]`, mode: pattern.EntireString | pattern.Filenames, want: `(?s)^\[\[:alpha:\]/\]$`,
 		mustMatch:    []string{"[[:alpha:]/]"},
 		mustNotMatch: []string{"/", "a", "Z"},
 	},
 	{
-		pat: `[[:wrong:]/]`, mode: EntireString | Filenames, want: `(?s)^\[\[:wrong:\]/\]$`,
+		pat: `[[:wrong:]/]`, mode: pattern.EntireString | pattern.Filenames, want: `(?s)^\[\[:wrong:\]/\]$`,
 		mustMatch:    []string{"[[:wrong:]/]"},
 		mustNotMatch: []string{"/", "a", "Z"},
 	},
-	{pat: `[[.x.]]`, mode: Filenames, wantErr: `^charClass invalid$`},
+	{pat: `[[.x.]]`, mode: pattern.Filenames, wantErr: `^charClass invalid$`},
 	{
-		pat: `[[./.]]`, mode: EntireString | Filenames, want: `(?s)^\[\[\./\.\]\]$`,
+		pat: `[[./.]]`, mode: pattern.EntireString | pattern.Filenames, want: `(?s)^\[\[\./\.\]\]$`,
 		mustMatch:    []string{"[[./.]]"},
 		mustNotMatch: []string{"/", "x"},
 	},
 	{
-		pat: `[a/*`, mode: EntireString | Filenames, want: `(?s)^\[a/([^/.][^/]*)?$`,
+		pat: `[a/*`, mode: pattern.EntireString | pattern.Filenames, want: `(?s)^\[a/([^/.][^/]*)?$`,
 		mustMatch:    []string{"[a/", "[a/file"},
 		mustNotMatch: []string{"[a/.file", "a/file"},
 	},
-	{pat: `[a/\`, mode: Filenames, wantErr: `^\\ at end of pattern$`},
+	{pat: `[a/\`, mode: pattern.Filenames, wantErr: `^\\ at end of pattern$`},
 	{
-		pat: `[\]/]`, mode: EntireString | Filenames, want: `(?s)^\[\\\]/\]$`,
+		pat: `[\]/]`, mode: pattern.EntireString | pattern.Filenames, want: `(?s)^\[\\\]/\]$`,
 		mustMatch:    []string{`[\]/]`},
 		mustNotMatch: []string{"]/]", "/"},
 	},
 	{
-		pat: `[!]/a]`, mode: EntireString | Filenames, want: `(?s)^\[!\]/a\]$`,
+		pat: `[!]/a]`, mode: pattern.EntireString | pattern.Filenames, want: `(?s)^\[!\]/a\]$`,
 		mustMatch:    []string{"[!]/a]"},
 		mustNotMatch: []string{"]/a]", "/"},
 	},
 	{
-		pat: `[\[:digit:]/]`, mode: EntireString | Filenames, want: `(?s)^[\[:digit:]/\]$`,
+		pat: `[\[:digit:]/]`, mode: pattern.EntireString | pattern.Filenames, want: `(?s)^[\[:digit:]/\]$`,
 		mustMatch:    []string{"[/]", ":/]", "d/]"},
 		mustNotMatch: []string{`[\[:digit:]/]`, "/"},
 	},
 	// An unmatched "[" is a literal, like in Bash.
 	{
-		pat: `[`, mode: EntireString, want: `(?s)^\[$`,
+		pat: `[`, mode: pattern.EntireString, want: `(?s)^\[$`,
 		mustMatch:    []string{"["},
 		mustNotMatch: []string{"", "[]"},
 	},
@@ -204,12 +205,12 @@ var regexpTests = []struct {
 	{pat: `[^]`, want: `(?s)\[\^\]`},
 	{pat: `[!]`, want: `(?s)\[!\]`},
 	{
-		pat: `[ab`, mode: EntireString, want: `(?s)^\[ab$`,
+		pat: `[ab`, mode: pattern.EntireString, want: `(?s)^\[ab$`,
 		mustMatch:    []string{"[ab"},
 		mustNotMatch: []string{"ab", "a"},
 	},
 	{
-		pat: `[a*`, mode: EntireString, want: `(?s)^\[a.*$`,
+		pat: `[a*`, mode: pattern.EntireString, want: `(?s)^\[a.*$`,
 		mustMatch:    []string{"[a", "[abc"},
 		mustNotMatch: []string{"a", "[b"},
 	},
@@ -217,12 +218,12 @@ var regexpTests = []struct {
 	{pat: `[[ab`, want: `(?s)\[\[ab`},
 	{pat: `[a[b`, want: `(?s)\[a\[b`},
 	{
-		pat: `[[abc]`, mode: EntireString, want: `(?s)^[[abc]$`,
+		pat: `[[abc]`, mode: pattern.EntireString, want: `(?s)^[[abc]$`,
 		mustMatch:    []string{"[", "a"},
 		mustNotMatch: []string{"[a", "d"},
 	},
 	{
-		pat: `[[:alpha:]`, mode: EntireString, want: `(?s)^\[[:alpha:]$`,
+		pat: `[[:alpha:]`, mode: pattern.EntireString, want: `(?s)^\[[:alpha:]$`,
 		mustMatch:    []string{"[a", "[:"},
 		mustNotMatch: []string{"[1", "["},
 	},
@@ -260,7 +261,7 @@ var regexpTests = []struct {
 	{pat: `[a-]`, want: `(?s)[a-]`},
 	{pat: `[[:digit:]]`, want: `(?s)[[:digit:]]`},
 	{
-		pat: `*[![:space:]]*`, mode: EntireString, want: `(?s)^.*[^[:space:]].*$`,
+		pat: `*[![:space:]]*`, mode: pattern.EntireString, want: `(?s)^.*[^[:space:]].*$`,
 		mustMatch:    []string{"x", "  x  ", "\t\n!"},
 		mustNotMatch: []string{"", " ", " \t\n "},
 	},
@@ -270,53 +271,53 @@ var regexpTests = []struct {
 	// Like Bash, an unclosed extended operator group is literal text,
 	// and the operator is parsed as a regular character.
 	{
-		pat: `@(a`, mode: ExtendedOperators | EntireString, want: `(?s)^@\(a$`,
+		pat: `@(a`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^@\(a$`,
 		mustMatch:    []string{"@(a"},
 		mustNotMatch: []string{"a"},
 	},
 	{
-		pat: `@(a|b`, mode: ExtendedOperators | EntireString, want: `(?s)^@\(a\|b$`,
+		pat: `@(a|b`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^@\(a\|b$`,
 		mustMatch:    []string{"@(a|b"},
 		mustNotMatch: []string{"a", "b"},
 	},
 	{
-		pat: `*(a`, mode: ExtendedOperators | EntireString, want: `(?s)^.*\(a$`,
+		pat: `*(a`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^.*\(a$`,
 		mustMatch:    []string{"(a", "foo(a"},
 		mustNotMatch: []string{"a"},
 	},
-	{pat: `+(`, mode: ExtendedOperators, want: `(?s)\+\(`},
-	{pat: `!(a`, mode: ExtendedOperators | EntireString, want: `(?s)^!\(a$`},
+	{pat: `+(`, mode: pattern.ExtendedOperators, want: `(?s)\+\(`},
+	{pat: `!(a`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^!\(a$`},
 	{
-		pat: `@(a|@(b)`, mode: ExtendedOperators | EntireString, want: `(?s)^@\(a\|(b)$`,
+		pat: `@(a|@(b)`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^@\(a\|(b)$`,
 		mustMatch:    []string{"@(a|b"},
 		mustNotMatch: []string{"a", "b"},
 	},
 	{
-		pat: strings.Repeat("@(", 100) + strings.Repeat(")", 100), mode: ExtendedOperators,
+		pat: strings.Repeat("@(", 100) + strings.Repeat(")", 100), mode: pattern.ExtendedOperators,
 		want: "(?s)" + strings.Repeat("(", 100) + strings.Repeat(")", 100),
 	},
 	{
-		pat: strings.Repeat("@(", 1001) + strings.Repeat(")", 1001), mode: ExtendedOperators,
+		pat: strings.Repeat("@(", 1001) + strings.Repeat(")", 1001), mode: pattern.ExtendedOperators,
 		wantErr: `^extended pattern nesting is deeper than 1000 levels$`,
 	},
 	{
-		pat: strings.Repeat("@(", 1<<20) + strings.Repeat(")", 1<<20), mode: ExtendedOperators,
+		pat: strings.Repeat("@(", 1<<20) + strings.Repeat(")", 1<<20), mode: pattern.ExtendedOperators,
 		wantErr: `^extended pattern nesting is deeper than 1000 levels$`,
 	},
 	{
-		pat: `@(a|@(b|@(c)`, mode: ExtendedOperators | EntireString, want: `(?s)^@\(a\|@\(b\|(c)$`,
+		pat: `@(a|@(b|@(c)`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^@\(a\|@\(b\|(c)$`,
 		mustMatch: []string{"@(a|@(b|c"},
 	},
 	{
-		pat: `@(@(a)|@(b`, mode: ExtendedOperators | EntireString, want: `(?s)^@\((a)\|@\(b$`,
+		pat: `@(@(a)|@(b`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^@\((a)\|@\(b$`,
 		mustMatch: []string{"@(a|@(b"},
 	},
 	{
-		pat: `@(@(a)|@(b))`, mode: ExtendedOperators | EntireString, want: `(?s)^((a)|(b))$`,
+		pat: `@(@(a)|@(b))`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^((a)|(b))$`,
 		mustMatch: []string{"a", "b"},
 	},
 	{
-		pat: strings.Repeat("@(a|", 900), mode: ExtendedOperators | EntireString,
+		pat: strings.Repeat("@(a|", 900), mode: pattern.ExtendedOperators | pattern.EntireString,
 		want: "(?s)^" + strings.Repeat(`@\(a\|`, 900) + "$",
 	},
 	{pat: `[a[b`, want: `(?s)\[a\[b`},
@@ -337,7 +338,7 @@ func TestRegexp(t *testing.T) {
 	for i, tc := range regexpTests {
 		t.Run(fmt.Sprintf("%02d", i), func(t *testing.T) {
 			t.Logf("input: pattern=%q mode=%#b\n", tc.pat, tc.mode)
-			got, gotErr := Regexp(tc.pat, tc.mode)
+			got, gotErr := pattern.Regexp(tc.pat, tc.mode)
 			if tc.wantErr != "" {
 				qt.Assert(t, qt.ErrorMatches(gotErr, tc.wantErr))
 			} else {
@@ -383,7 +384,7 @@ var metaTests = []struct {
 func TestMeta(t *testing.T) {
 	t.Parallel()
 	for _, tc := range metaTests {
-		qt.Check(t, qt.Equals(HasMeta(tc.pat, 0), tc.wantHas), qt.Commentf("input: %q", tc.pat))
-		qt.Check(t, qt.Equals(QuoteMeta(tc.pat, 0), tc.wantQuote), qt.Commentf("input: %q", tc.pat))
+		qt.Check(t, qt.Equals(pattern.HasMeta(tc.pat, 0), tc.wantHas), qt.Commentf("input: %q", tc.pat))
+		qt.Check(t, qt.Equals(pattern.QuoteMeta(tc.pat, 0), tc.wantQuote), qt.Commentf("input: %q", tc.pat))
 	}
 }

@@ -1,7 +1,7 @@
 // Copyright (c) 2018, Daniel Martí <mvdan@mvdan.cc>
 // See LICENSE for licensing information
 
-package shell
+package shell_test
 
 import (
 	"regexp"
@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/go-quicktest/qt"
+	"mvdan.cc/sh/v3/shell"
 )
 
 func strEnviron(pairs ...string) func(string) string {
@@ -45,7 +46,7 @@ func TestExpand(t *testing.T) {
 	for _, tc := range expandTests {
 		t.Run("", func(t *testing.T) {
 			t.Parallel()
-			got, err := Expand(tc.in, tc.env)
+			got, err := shell.Expand(tc.in, tc.env)
 			qt.Assert(t, qt.IsNil(err))
 			qt.Assert(t, qt.Equals(got, tc.want))
 		})
@@ -59,15 +60,15 @@ func TestUnexpectedSubst(t *testing.T) {
 		want string
 	}{
 		{func() error {
-			_, err := Expand("echo $(uname -a)", nil)
+			_, err := shell.Expand("echo $(uname -a)", nil)
 			return err
 		}, "unexpected command substitution at 1:6"},
 		{func() error {
-			_, err := Fields("echo $(uname -a)", nil)
+			_, err := shell.Fields("echo $(uname -a)", nil)
 			return err
 		}, "unexpected command substitution at 1:6"},
 		{func() error {
-			_, err := Fields("cat <(uname -a)", nil)
+			_, err := shell.Fields("cat <(uname -a)", nil)
 			return err
 		}, "unexpected process substitution at 1:5"},
 	} {
@@ -111,7 +112,7 @@ func TestFields(t *testing.T) {
 	for _, tc := range fieldsTests {
 		t.Run("", func(t *testing.T) {
 			t.Parallel()
-			got, err := Fields(tc.in, tc.env)
+			got, err := shell.Fields(tc.in, tc.env)
 			qt.Assert(t, qt.IsNil(err))
 			qt.Assert(t, qt.DeepEquals(got, tc.want))
 		})
