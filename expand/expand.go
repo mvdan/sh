@@ -390,9 +390,18 @@ func (e *expander) pattern(word *syntax.Word) (string, error) {
 	return e.patternField(field)
 }
 
-// patternField joins an expanded field into a pattern, quoting the
-// metacharacters in its quoted parts.
+// patternField is like [expander.joinPattern], but limits the pattern size.
 func (e *expander) patternField(field []fieldPart) (string, error) {
+	pat := e.joinPattern(field)
+	if len(pat) > internal.MaxPatternSize {
+		return "", internal.ErrPatternTooLarge
+	}
+	return pat, nil
+}
+
+// joinPattern joins an expanded field into a pattern, quoting the
+// metacharacters in its quoted parts.
+func (e *expander) joinPattern(field []fieldPart) string {
 	sb := e.strBuilder()
 	for _, part := range field {
 		if part.quote > quoteNone {
@@ -401,10 +410,7 @@ func (e *expander) patternField(field []fieldPart) (string, error) {
 			sb.WriteString(part.val)
 		}
 	}
-	if sb.Len() > internal.MaxPatternSize {
-		return "", internal.ErrPatternTooLarge
-	}
-	return sb.String(), nil
+	return sb.String()
 }
 
 // Format expands a format string with a number of arguments, following the
@@ -670,17 +676,9 @@ func (e *expander) escapedGlobField(parts []fieldPart) (escaped string, glob boo
 	if !candidate {
 		return "", false
 	}
-	sb := e.strBuilder()
-	for _, part := range parts {
-		if part.quote > quoteNone {
-			sb.WriteString(pattern.QuoteMeta(part.val, 0))
-		} else {
-			sb.WriteString(part.val)
-		}
-	}
 	// Check the entire escaped word, as a bracket expression could span
 	// multiple unquoted parts, such as `[a$x` where x holds "]".
-	escaped = sb.String()
+	escaped = e.joinPattern(parts)
 	if pattern.HasMeta(escaped, 0) {
 		return escaped, true
 	}
