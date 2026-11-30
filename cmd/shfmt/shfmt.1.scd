@@ -81,12 +81,13 @@ predictable. Some aspects of the format can be configured via printer flags.
 	Language dialect (*bash*/*posix*/*mksh*/*bats*/*zsh*, default *auto*).
 
 	When set to *auto*, the language is detected from the input filename,
-	as long as it has a shell extension like *foo.mksh*. Otherwise, if the input
-	begins with a shell shebang like *#!/bin/sh*, that's used instead.
+	as long as it has a shell extension like *foo.mksh* or is a shell config
+	file like *.bashrc* or *.zshrc*. Otherwise, if the input begins with a shell
+	shebang like *#!/bin/sh*, that's used instead.
 	If neither come up with a result, *bash* is used as a fallback.
 
-	The filename extension *.sh* is a special case: it implies *posix*,
-	but may be overridden by a valid shell shebang.
+	The filename extension *.sh* is a special case: since it is used for scripts
+	in many shell languages, only the shebang is used to detect the language.
 
 *-p*, *--posix*
 	Shorthand for *-ln=posix*.
