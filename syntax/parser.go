@@ -1055,6 +1055,18 @@ func (p *Parser) matchingErr(lpos Pos, left, right token) {
 	p.posErr(lpos, "reached %#q without matching %#q with %#q", p.tok, left, right)
 }
 
+// closedQuote is like [Parser.matched] for quotes.
+func (p *Parser) closedQuote(lpos Pos, quote token) Pos {
+	pos := p.pos
+	if !p.got(quote) {
+		if p.recoverError() {
+			return recoveredPos
+		}
+		p.quoteErr(lpos, quote)
+	}
+	return pos
+}
+
 func (p *Parser) matched(lpos Pos, left, right token) Pos {
 	pos := p.pos
 	if !p.got(right) {
@@ -1545,17 +1557,9 @@ func (p *Parser) wordPart() WordPart {
 		if old.quote == dblQuotes {
 			p.openBquoteDbls--
 		}
-		cs.Right = p.pos
-
 		// Like above, the lexer didn't call p.rune for us.
 		p.rune()
-		if !p.got(bckQuote) {
-			if p.recoverError() {
-				cs.Right = recoveredPos
-			} else {
-				p.quoteErr(cs.Pos(), bckQuote)
-			}
-		}
+		cs.Right = p.closedQuote(cs.Pos(), bckQuote)
 		return cs
 	case leftParen:
 		if p.lang.in(LangZsh) && p.r != ')' {
@@ -1642,14 +1646,7 @@ func (p *Parser) dblQuoted() *DblQuoted {
 	p.next()
 	q.Parts = p.wordParts(alloc.parts[:0])
 	p.quote = old
-	q.Right = p.pos
-	if !p.got(dblQuote) {
-		if p.recoverError() {
-			q.Right = recoveredPos
-		} else {
-			p.quoteErr(q.Pos(), dblQuote)
-		}
-	}
+	q.Right = p.closedQuote(q.Pos(), dblQuote)
 	return q
 }
 
