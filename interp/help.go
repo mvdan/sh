@@ -170,7 +170,7 @@ patterns:
 		names := slices.Sorted(maps.Keys(helpTable))
 		// two columns, like bash: first half down the left, second half right
 		half := (len(names) + 1) / 2
-		for i := 0; i < half; i++ {
+		for i := range half {
 			left := helpLine(names[i])
 			if i+half < len(names) {
 				r.outf("%-78s%s\n", left, helpLine(names[i+half]))

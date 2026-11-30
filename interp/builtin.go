@@ -910,11 +910,11 @@ dispatch:
 			}
 			values = []string{val}
 		} else {
-			max := len(args)
+			n := len(args)
 			if readArray {
-				max = -1 // all fields, without joining the last ones
+				n = -1 // all fields, without joining the last ones
 			}
-			values = expand.ReadFields(r.ecfg, string(line), max, raw)
+			values = expand.ReadFields(r.ecfg, string(line), n, raw)
 		}
 		switch {
 		case readArray:
@@ -988,7 +988,7 @@ dispatch:
 			}
 		}
 		if optind-1 != r.optState.argidx {
-			r.setVarString("OPTIND", strconv.FormatInt(int64(r.optState.argidx+1), 10))
+			r.setVarString("OPTIND", strconv.Itoa(r.optState.argidx+1))
 		}
 
 		exit.oneIf(done)
@@ -1257,12 +1257,12 @@ func (r *Runner) printDirs() {
 }
 
 func (r *Runner) printOptLine(name string, enabled, supported bool) {
-	state := r.optStatusText(enabled)
+	state := optStatusText(enabled)
 	if supported {
 		r.outf("%s\t%s\n", name, state)
 		return
 	}
-	r.outf("%s\t%s\t(%q not supported)\n", name, state, r.optStatusText(!enabled))
+	r.outf("%s\t%s\t(%q not supported)\n", name, state, optStatusText(!enabled))
 }
 
 // errReadTooLarge is like the size limit of an expansion,
@@ -1520,7 +1520,7 @@ func (g *getopts) next(optstr string, args []string) (opt rune, optarg string, d
 }
 
 // optStatusText returns a shell option's status text display
-func (r *Runner) optStatusText(status bool) string {
+func optStatusText(status bool) string {
 	if status {
 		return "on"
 	}
