@@ -536,7 +536,8 @@ func formatPath(path string, checkShebang bool) error {
 	}
 	readBuf.Reset()
 	if checkShebang || shebangForAuto {
-		n, err := io.ReadAtLeast(f, copyBuf[:32], len("#!/bin/sh"))
+		// Linux reads at most 256 bytes of a shebang line.
+		n, err := io.ReadAtLeast(f, copyBuf[:256], len("#!/bin/sh"))
 		switch {
 		case !checkShebang:
 			// only wanted the shebang for LangAuto

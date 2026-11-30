@@ -119,6 +119,7 @@ modify${/}shebang-dash
 modify${/}shebang-env-bash
 modify${/}shebang-env-bats
 modify${/}shebang-env-sh
+modify${/}shebang-env-split
 modify${/}shebang-mksh
 modify${/}shebang-sh
 modify${/}shebang-space
@@ -140,6 +141,7 @@ modify${/}shebang-dash
 modify${/}shebang-env-bash
 modify${/}shebang-env-bats
 modify${/}shebang-env-sh
+modify${/}shebang-env-split
 modify${/}shebang-mksh
 modify${/}shebang-sh
 modify${/}shebang-space
@@ -167,6 +169,9 @@ modify${/}shebang-zsh
 -- modify/shebang-env-sh --
 #!/bin/env sh
  foo
+-- modify/shebang-env-split --
+#!/usr/bin/env -S FOO=1 BAR= bash -e
+ foo=(bar)
 -- modify/shebang-mksh --
 #!/bin/mksh
  foo |&
