@@ -29,7 +29,12 @@ type SyntaxError struct {
 	err error
 }
 
-func (e SyntaxError) Error() string { return e.msg }
+func (e SyntaxError) Error() string {
+	if e.err != nil {
+		return e.msg + ": " + e.err.Error()
+	}
+	return e.msg
+}
 
 func (e SyntaxError) Unwrap() error { return e.err }
 
@@ -400,7 +405,7 @@ func regexpNext(sb *strings.Builder, sl *stringLexer, mode Mode) error {
 				n, err := charClass(rest)
 				if err != nil {
 					if classErr == nil {
-						classErr = &SyntaxError{msg: "charClass invalid", err: err}
+						classErr = &SyntaxError{msg: "invalid bracket expression", err: err}
 					}
 					if deferredErr == nil {
 						deferredErr = classErr

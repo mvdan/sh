@@ -163,7 +163,7 @@ var regexpTests = []struct {
 		mustMatch:    []string{"[[:wrong:]/]"},
 		mustNotMatch: []string{"/", "a", "Z"},
 	},
-	{pat: `[[.x.]]`, mode: pattern.Filenames, wantErr: `^charClass invalid$`},
+	{pat: `[[.x.]]`, mode: pattern.Filenames, wantErr: `^invalid bracket expression: collating features not available$`},
 	{
 		pat: `[[./.]]`, mode: pattern.EntireString | pattern.Filenames, want: `(?s)^\[\[\./\.\]\]$`,
 		mustMatch:    []string{"[[./.]]"},
@@ -228,9 +228,9 @@ var regexpTests = []struct {
 		mustNotMatch: []string{"[1", "["},
 	},
 	// Invalid character classes are errors even in an unmatched bracket.
-	{pat: `[[:wrong:]`, wantErr: `^charClass invalid$`},
-	{pat: `[[.x.]`, wantErr: `^charClass invalid$`},
-	{pat: `[z-a[:wrong:]`, wantErr: `^charClass invalid$`},
+	{pat: `[[:wrong:]`, wantErr: `^invalid bracket expression: invalid character class: "wrong"$`},
+	{pat: `[[.x.]`, wantErr: `^invalid bracket expression: collating features not available$`},
+	{pat: `[z-a[:wrong:]`, wantErr: `^invalid bracket expression: invalid character class: "wrong"$`},
 	{pat: `[a-]`, want: `(?s)[a-]`},
 	{
 		pat: `[\0]`, want: `(?s)[0]`,
@@ -266,8 +266,8 @@ var regexpTests = []struct {
 		mustNotMatch: []string{"", " ", " \t\n "},
 	},
 	{pat: `[!a[:space:]0-9]`, want: `(?s)[^a[:space:]0-9]`},
-	{pat: `[a[:digit]]`, wantErr: `^charClass invalid$`},
-	{pat: `[[:`, wantErr: `^charClass invalid$`},
+	{pat: `[a[:digit]]`, wantErr: `^invalid bracket expression: \[\[: was not matched with a closing :\]$`},
+	{pat: `[[:`, wantErr: `^invalid bracket expression: \[\[: was not matched with a closing :\]$`},
 	// Like Bash, an unclosed extended operator group is literal text,
 	// and the operator is parsed as a regular character.
 	{
@@ -327,10 +327,10 @@ var regexpTests = []struct {
 	{pat: `[[:alpha:][`, want: `(?s)\[[:alpha:]\[`},
 	{pat: strings.Repeat("[", 1<<17), want: "(?s)" + strings.Repeat(`\[`, 1<<17)},
 	{pat: strings.Repeat(`[\[`, 1<<16), want: "(?s)" + strings.Repeat(`\[\[`, 1<<16)},
-	{pat: `[[:digit`, wantErr: `^charClass invalid$`},
-	{pat: `[[:wrong:]]`, wantErr: `^charClass invalid$`},
-	{pat: `[[=x=]]`, wantErr: `^charClass invalid$`},
-	{pat: `[[.x.]]`, wantErr: `^charClass invalid$`},
+	{pat: `[[:digit`, wantErr: `^invalid bracket expression: \[\[: was not matched with a closing :\]$`},
+	{pat: `[[:wrong:]]`, wantErr: `^invalid bracket expression: invalid character class: "wrong"$`},
+	{pat: `[[=x=]]`, wantErr: `^invalid bracket expression: collating features not available$`},
+	{pat: `[[.x.]]`, wantErr: `^invalid bracket expression: collating features not available$`},
 }
 
 func TestRegexp(t *testing.T) {
