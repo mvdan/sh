@@ -1935,6 +1935,15 @@ func TestPrintSingleLine(t *testing.T) {
 		},
 		samePrint("foo >bar 2>baz <etc"),
 		samePrint("<<-EOF\n\t$(a | b)\nEOF"),
+		{
+			"<<EOF\n$(a\nb)\nEOF",
+			"<<EOF\n$(a; b)\nEOF",
+		},
+		{
+			// SingleLine is ignored within <<- heredoc bodies.
+			"<<-EOF\n\t$(a\n\tb)\nEOF",
+			"<<-EOF\n\t$(\n\t\ta\n\t\tb\n\t)\nEOF",
+		},
 	}
 	parser := NewParser(KeepComments(true))
 	printer := NewPrinter(SingleLine(true))
