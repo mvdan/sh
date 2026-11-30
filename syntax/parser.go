@@ -1787,7 +1787,7 @@ zshPrefixLoop:
 		}
 	case colon: // slicing
 		if p.lang.in(LangZsh) && (p.r == '&' || asciiLetter(p.r)) {
-			pos := p.pos
+			pos := p.nextPos()
 		loop:
 			for p.newLit(p.r); ; p.rune() {
 				switch p.r {
