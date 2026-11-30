@@ -1,5 +1,7 @@
 package syntax
 
+import "slices"
+
 // compact specifies whether we allow spaces between expressions.
 // This is true for let
 func (p *Parser) arithmExpr(compact bool) ArithmExpr {
@@ -304,15 +306,8 @@ func (p *Parser) arithmExprBinary(compact bool, nextOp func(bool) ArithmExpr, op
 	openNodes := p.openNodes
 	value := nextOp(compact)
 	for {
-		var foundOp BinAritOperator
-		for _, op := range operators {
-			if p.tok == token(op) {
-				foundOp = op
-				break
-			}
-		}
-
-		if token(foundOp) == illegalTok || (compact && p.spaced) {
+		foundOp := BinAritOperator(p.tok)
+		if !slices.Contains(operators, foundOp) || (compact && p.spaced) {
 			p.openNodes = openNodes
 			return value
 		}
