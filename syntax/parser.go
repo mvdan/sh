@@ -2443,21 +2443,12 @@ func (p *Parser) getStmt(readEnd, binCmd, fnBody bool) *Stmt {
 	}
 	if readEnd {
 		switch p.tok {
-		case semicolon:
+		case semicolon, and, orAnd, andPipe, andBang:
+			s.Background = p.tok == and
+			s.Coprocess = p.tok == orAnd
+			s.Disown = p.tok == andPipe || p.tok == andBang
 			s.Semicolon = p.pos
 			p.next()
-		case and:
-			s.Semicolon = p.pos
-			p.next()
-			s.Background = true
-		case orAnd:
-			s.Semicolon = p.pos
-			p.next()
-			s.Coprocess = true
-		case andPipe, andBang:
-			s.Semicolon = p.pos
-			p.next()
-			s.Disown = true
 		}
 	}
 	if !binCmd && !fnBody {
@@ -2839,8 +2830,7 @@ func (p *Parser) ifClause(s *Stmt) {
 		// Each elif nests the syntax tree one level deeper.
 		p.enterNode()
 		elf := &IfClause{Position: p.pos}
-		curIf.Last = p.accComs
-		p.accComs = nil
+		curIf.Last, p.accComs = p.accComs, nil
 		p.next()
 		elf.Cond, elf.CondLast = p.followStmts("elif", elf.Position, "then")
 		elf.ThenPos = p.followRsrv(elf.Position, "elif <cond>", "then")
@@ -2849,15 +2839,13 @@ func (p *Parser) ifClause(s *Stmt) {
 		curIf = elf
 	}
 	if elsePos, ok := p.gotRsrv("else"); ok {
-		curIf.Last = p.accComs
-		p.accComs = nil
+		curIf.Last, p.accComs = p.accComs, nil
 		els := &IfClause{Position: elsePos}
 		els.Then, els.ThenLast = p.followStmts("else", els.Position, "fi")
 		curIf.Else = els
 		curIf = els
 	}
-	curIf.Last = p.accComs
-	p.accComs = nil
+	curIf.Last, p.accComs = p.accComs, nil
 	rootIf.FiPos = p.stmtEnd(rootIf, "if", "fi")
 	for els := rootIf.Else; els != nil; els = els.Else {
 		// All the nested IfClauses share the same FiPos.
