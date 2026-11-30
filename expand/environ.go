@@ -263,18 +263,9 @@ func listEnviron_(caseInsensitive bool, pairs ...string) Environ {
 	list := slices.Clone(pairs)
 	env := listEnviron{caseInsensitive: caseInsensitive}
 	slices.SortStableFunc(list, func(a, b string) int {
-		isep := strings.IndexByte(a, '=')
-		jsep := strings.IndexByte(b, '=')
-		if isep < 0 {
-			isep = 0
-		} else {
-			isep += 1
-		}
-		if jsep < 0 {
-			jsep = 0
-		} else {
-			jsep += 1
-		}
+		// Compare the names including the "=", or an empty name if missing.
+		isep := strings.IndexByte(a, '=') + 1
+		jsep := strings.IndexByte(b, '=') + 1
 		return env.compare(a[:isep], b[:jsep])
 	})
 
