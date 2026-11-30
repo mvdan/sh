@@ -1314,6 +1314,23 @@ var fileTests = []fileTestCase{
 		}, LangBash|LangMirBSDKorn),
 	),
 	fileTest(
+		[]string{"a[b]() { x; }"},
+		langErr2("1:1: `a[b]` must be followed by `=`", LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm2(LangBash|LangZsh), // valid func name
+	),
+	fileTest(
+		[]string{"function a[b] { x; }"},
+		langErr2("1:1: `function` must be followed by a name", LangBash|LangMirBSDKorn),
+		langErr2("1:10: `a[b]` must be followed by `=`", LangZsh),
+		flipConfirm2(LangBash|LangZsh), // valid func name
+	),
+	fileTest(
+		[]string{"function a[b]c() { x; }"},
+		langErr2("1:1: `function` must be followed by a name", LangBash|LangMirBSDKorn),
+		langErr2("1:10: `a[b]` must be followed by `=`", LangZsh),
+		flipConfirm2(LangBash|LangZsh), // valid func name
+	),
+	fileTest(
 		[]string{
 			"function foo() {\n\ta\n\tb\n}",
 			"function foo() { a; b; }",
@@ -6523,6 +6540,39 @@ var fileTests = []fileTestCase{
 		[]string{"*[i]=x"},
 		langFile(word(lit("*"), lit("[i]=x")), LangBash|LangMirBSDKorn|LangZsh),
 		langFile(lit("*[i]=x"), LangPOSIX),
+	),
+	fileTest(
+		[]string{"a[b] c"},
+		langErr2("1:1: `a[b]` must be followed by `=`", LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh), // valid command
+		langFile(litCall("a[b]", "c"), LangPOSIX),
+	),
+	fileTest(
+		[]string{"x=y a[b]"},
+		langErr2("1:5: `a[b]` must be followed by `=`", LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh), // valid command
+		langFile(&CallExpr{
+			Assigns: litAssigns("x=y"),
+			Args:    litWords("a[b]"),
+		}, LangPOSIX),
+	),
+	fileTest(
+		[]string{"a[]"},
+		langErr2("1:2: `[` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh), // valid command
+		langFile(lit("a[]"), LangPOSIX),
+	),
+	fileTest(
+		[]string{"a[i]+"},
+		langErr2("1:1: `a[b]+` must be followed by `=`", LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh), // valid command
+		langFile(lit("a[i]+"), LangPOSIX),
+	),
+	fileTest(
+		[]string{"a[b] +=c"},
+		langErr2("1:1: `a[b]` must be followed by `=`", LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh), // valid command
+		langFile(litCall("a[b]", "+=c"), LangPOSIX),
 	),
 	fileTest(
 		[]string{"arr[0,1]=x"},

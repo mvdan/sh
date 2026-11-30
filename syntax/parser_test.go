@@ -1956,16 +1956,6 @@ var errorCases = []errorCase{
 		langErr("1:8: array element values must be words", LangBash|LangZsh),
 	),
 	errCase(
-		"a[b] ==[",
-		langErr("1:1: `a[b]` must be followed by `=`", LangBash|LangZsh),
-		flipConfirmAll, // stringifies
-	),
-	errCase(
-		"a[b] +=c",
-		langErr("1:1: `a[b]` must be followed by `=`", LangBash|LangZsh),
-		flipConfirmAll, // stringifies
-	),
-	errCase(
 		"a=(x y) foo",
 		langErr("1:1: inline variables cannot be arrays", LangBash|LangZsh),
 		flipConfirmAll, // stringifies
@@ -2029,11 +2019,6 @@ var errorCases = []errorCase{
 		langErr("1:2: reached EOF without matching `[` with `]`", LangBash|LangMirBSDKorn|LangZsh),
 	),
 	errCase(
-		"a[]",
-		langErr("1:2: `[` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirmAll, // is cmd
-	),
-	errCase(
 		"a[[",
 		langErr("1:3: `[` must follow a name like a[i]", LangBash|LangMirBSDKorn),
 		langErr("1:2: reached EOF without matching `[` with `]`", LangZsh),
@@ -2057,21 +2042,6 @@ var errorCases = []errorCase{
 		"echo $((x$t[",
 		langErr("1:12: `[` must follow a name like a[i]", LangBash|LangMirBSDKorn),
 		langErr("1:12: reached EOF without matching `[` with `]`", LangZsh),
-	),
-	errCase(
-		"a[1]",
-		langErr("1:1: `a[b]` must be followed by `=`", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirmAll, // is cmd
-	),
-	errCase(
-		"a[i]+",
-		langErr("1:1: `a[b]+` must be followed by `=`", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirmAll, // is cmd
-	),
-	errCase(
-		"a[1]#",
-		langErr("1:1: `a[b]` must be followed by `=`", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirmAll, // is cmd
 	),
 	errCase(
 		"echo $[foo",
