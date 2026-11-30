@@ -1005,13 +1005,13 @@ func (p *Printer) wroteIndex(index ArithmExpr) bool {
 	// printed as they were written.
 	switch index := index.(type) {
 	case *Word:
-		p.subscriptWord(index)
+		p.nestedWord(index)
 	case *FlagsArithm:
 		p.w.WriteByte('(')
 		p.writeLit(index.Flags.Value)
 		p.w.WriteByte(')')
 		if w, ok := index.X.(*Word); ok {
-			p.subscriptWord(w)
+			p.nestedWord(w)
 		} else if index.X != nil {
 			p.arithmExpr(index.X, false, false)
 		}
@@ -1025,10 +1025,11 @@ func (p *Printer) wroteIndex(index ArithmExpr) bool {
 	return true
 }
 
-// subscriptWord prints a subscript word like a double-quoted string,
-// keeping any escaped newlines between its parts, as the zsh lexer
-// treats the subscript like one.
-func (p *Printer) subscriptWord(w *Word) {
+// nestedWord prints a word within a parameter expansion,
+// such as the one in `${a:-b}` or a zsh subscript, like a double-quoted string.
+// Escaped newlines are kept as they are, as any spaces or indentation
+// added around them would become part of the word.
+func (p *Printer) nestedWord(w *Word) {
 	p.wordParts(w.Parts, true)
 	p.wantSpace = spaceRequired
 }
@@ -1111,18 +1112,18 @@ func (p *Printer) paramExp(pe *ParamExp) {
 		}
 		p.w.WriteByte('/')
 		if pe.Repl.Orig != nil {
-			p.word(pe.Repl.Orig)
+			p.nestedWord(pe.Repl.Orig)
 		}
 		p.w.WriteByte('/')
 		if pe.Repl.With != nil {
-			p.word(pe.Repl.With)
+			p.nestedWord(pe.Repl.With)
 		}
 	case pe.Names != 0:
 		p.writeLit(pe.Names.String())
 	case pe.Exp != nil:
 		p.w.WriteString(pe.Exp.Op.String())
 		if pe.Exp.Word != nil {
-			p.word(pe.Exp.Word)
+			p.nestedWord(pe.Exp.Word)
 		}
 	}
 	if !pe.Short {
