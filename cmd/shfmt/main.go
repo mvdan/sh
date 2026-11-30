@@ -383,20 +383,19 @@ func formatStdin(name string) error {
 	if err != nil {
 		return err
 	}
-	l := lang.val
+	l := fileLang(name)
 	if l == syntax.LangAuto {
-		if l = langFromFilename(name); l == syntax.LangAuto {
-			shebangLang := fileutil.Shebang(src)
-			if err := l.Set(shebangLang); err != nil {
-				// Fall back to bash.
-				l = syntax.LangBash
-			}
-		}
+		l = langFromShebang(fileutil.Shebang(src))
 	}
 	return formatBytes(src, name, l)
 }
 
-func langFromFilename(name string) syntax.LangVariant {
+// fileLang returns the language variant from the flags or the file name,
+// or [syntax.LangAuto] if it must be detected via [langFromShebang].
+func fileLang(name string) syntax.LangVariant {
+	if lang.val != syntax.LangAuto {
+		return lang.val
+	}
 	// Detect shell config files, which typically have no extension nor shebang.
 	// Note that these are not matched by [fileutil.CouldBeScript2],
 	// because these files are typically not part of source code projects,
@@ -409,13 +408,22 @@ func langFromFilename(name string) syntax.LangVariant {
 		return syntax.LangZsh
 	}
 
-	lang := syntax.LangAuto // fallback when none is found
+	l := syntax.LangAuto // fallback when none is found
 	if ext := strings.TrimPrefix(filepath.Ext(name), "."); ext != "sh" {
 		// Note that ".sh" doesn't mean it's POSIX Shell for sure.
 		// A shebang in the file contents could say Bash or some other POSIX-like shell.
-		lang.Set(ext)
+		l.Set(ext)
 	}
-	return lang
+	return l
+}
+
+// langFromShebang parses a [fileutil.Shebang] result, falling back to bash.
+func langFromShebang(shebang string) syntax.LangVariant {
+	var l syntax.LangVariant
+	if err := l.Set(shebang); err != nil {
+		return syntax.LangBash
+	}
+	return l
 }
 
 var ecQuery = editorconfig.Query{
@@ -525,13 +533,8 @@ func formatPath(path string, checkShebang bool) error {
 	}
 	defer f.Close()
 
-	l := lang.val
-	shebangForAuto := false
-	if l == syntax.LangAuto {
-		if l = langFromFilename(path); l == syntax.LangAuto {
-			shebangForAuto = true
-		}
-	}
+	l := fileLang(path)
+	shebangForAuto := l == syntax.LangAuto
 	readBuf.Reset()
 	if checkShebang || shebangForAuto {
 		// Linux reads at most 256 bytes of a shebang line.
@@ -549,10 +552,7 @@ func formatPath(path string, checkShebang bool) error {
 			return nil // not a shell script
 		}
 		if shebangForAuto {
-			if err := l.Set(shebangLang); err != nil {
-				// Fall back to bash.
-				l = syntax.LangBash
-			}
+			l = langFromShebang(shebangLang)
 		}
 		readBuf.Write(copyBuf[:n])
 	}
@@ -589,16 +589,16 @@ func editorConfigLangs(l syntax.LangVariant) []string {
 	return nil
 }
 
-func formatBytes(src []byte, path string, fileLang syntax.LangVariant) error {
+func formatBytes(src []byte, path string, l syntax.LangVariant) error {
 	fileLangFromEditorConfig := false
 	if useEditorConfig {
-		props, err := ecFind(path, editorConfigLangs(fileLang))
+		props, err := ecFind(path, editorConfigLangs(l))
 		if err != nil {
 			return err
 		}
-		fileLang, fileLangFromEditorConfig = propsOptions(fileLang, props)
+		l, fileLangFromEditorConfig = propsOptions(l, props)
 	} else {
-		syntax.Variant(fileLang)(parser)
+		syntax.Variant(l)(parser)
 	}
 	var node syntax.Node
 	var err error
@@ -612,9 +612,9 @@ func formatBytes(src []byte, path string, fileLang syntax.LangVariant) error {
 		if err != nil {
 			if s, ok := err.(syntax.LangError); ok && lang.val == syntax.LangAuto {
 				if fileLangFromEditorConfig {
-					return fmt.Errorf("%w (parsed as %s via EditorConfig)", s, fileLang)
+					return fmt.Errorf("%w (parsed as %s via EditorConfig)", s, l)
 				}
-				return fmt.Errorf("%w (parsed as %s via -%s=%s)", s, fileLang, lang.short, lang.val)
+				return fmt.Errorf("%w (parsed as %s via -%s=%s)", s, l, lang.short, lang.val)
 			}
 			return err
 		}
