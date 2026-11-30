@@ -55,10 +55,7 @@ func SetIndexedElem(list []string, indexes []int, k int, val string) ([]string, 
 		if k == len(list) {
 			return append(list, val), nil
 		}
-		indexes = make([]int, len(list), len(list)+1)
-		for i := range indexes {
-			indexes[i] = i
-		}
+		indexes = denseIndexes(len(list), len(list)+1)
 	}
 	pos, ok := slices.BinarySearch(indexes, k)
 	if ok {
@@ -80,10 +77,7 @@ func DeleteIndexedElem(list []string, indexes []int, k int) ([]string, []int) {
 		if k == len(list)-1 {
 			return list[:k], nil
 		}
-		indexes = make([]int, len(list))
-		for i := range indexes {
-			indexes[i] = i
-		}
+		indexes = denseIndexes(len(list), len(list))
 	}
 	pos, ok := slices.BinarySearch(indexes, k)
 	if !ok {
@@ -92,6 +86,15 @@ func DeleteIndexedElem(list []string, indexes []int, k int) ([]string, []int) {
 	list = slices.Delete(list, pos, pos+1)
 	indexes = slices.Delete(indexes, pos, pos+1)
 	return list, CanonicalIndexes(indexes)
+}
+
+// denseIndexes returns 0, 1, 2, and so on up to n-1, with the given capacity.
+func denseIndexes(n, capacity int) []int {
+	indexes := make([]int, n, capacity)
+	for i := range indexes {
+		indexes[i] = i
+	}
+	return indexes
 }
 
 // CanonicalIndexes returns nil when indexes is simply 0, 1, 2, and so on,
