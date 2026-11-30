@@ -5547,7 +5547,7 @@ echo "${m[k]}"; declare -p a || echo unset`,
 	},
 	{
 		`mapfile -td, <<<'a,b'; printf '<%s>' "${MAPFILE[@]}"`,
-		"mapfile: -d: option requires an argument\n<> #IGNORE -d ignores an attached value",
+		"<a><b\n>",
 	},
 	{
 		"mapfile -t butter <<EOF\na\nb\nc\nEOF\n" + `for x in "${butter[@]}"; do echo "$x"; done`,

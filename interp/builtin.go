@@ -1185,10 +1185,11 @@ dispatch:
 				// Remove the delim from each line read
 				dropDelim = true
 			case "-d":
-				if len(fp.remaining) == 0 {
+				value, ok := fp.optValue()
+				if !ok {
 					return failf(2, "%s: -d: option requires an argument\n", name)
 				}
-				delim = fp.value()
+				delim = value
 				if delim == "" {
 					// Bash sets the delim to an ASCII NUL if provided with an empty
 					// string.
