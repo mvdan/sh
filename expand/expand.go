@@ -859,7 +859,9 @@ func (e *expander) wordField(wps []syntax.WordPart, ql quoteLevel, assign bool) 
 				}
 				s = sb.String()
 			}
-			s, _, _ = strings.Cut(s, "\x00") // TODO: why is this needed?
+			// The parser drops null bytes, but a hand-built [syntax.Lit] may
+			// contain them; end the string there, like Bash's C strings.
+			s, _, _ = strings.Cut(s, "\x00")
 			field = append(field, fieldPart{val: s})
 		case *syntax.SglQuoted:
 			fp := fieldPart{quote: quoteSingle, val: wp.Value}
