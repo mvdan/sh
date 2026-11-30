@@ -1205,29 +1205,22 @@ func (r *Runner) Reset() {
 		home, _ := os.UserHomeDir()
 		r.setVarString("HOME", home)
 	}
-	if !r.writeEnv.Get("UID").IsSet() {
-		r.setVar("UID", expand.Variable{
-			Set:      true,
-			Kind:     expand.String,
-			ReadOnly: true,
-			Str:      strconv.Itoa(os.Getuid()),
-		})
-	}
-	if !r.writeEnv.Get("EUID").IsSet() {
-		r.setVar("EUID", expand.Variable{
-			Set:      true,
-			Kind:     expand.String,
-			ReadOnly: true,
-			Str:      strconv.Itoa(os.Geteuid()),
-		})
-	}
-	if !r.writeEnv.Get("GID").IsSet() {
-		r.setVar("GID", expand.Variable{
-			Set:      true,
-			Kind:     expand.String,
-			ReadOnly: true,
-			Str:      strconv.Itoa(os.Getgid()),
-		})
+	for _, id := range []struct {
+		name string
+		fn   func() int
+	}{
+		{"UID", os.Getuid},
+		{"EUID", os.Geteuid},
+		{"GID", os.Getgid},
+	} {
+		if !r.writeEnv.Get(id.name).IsSet() {
+			r.setVar(id.name, expand.Variable{
+				Set:      true,
+				Kind:     expand.String,
+				ReadOnly: true,
+				Str:      strconv.Itoa(id.fn()),
+			})
+		}
 	}
 	// Like Bash, always export PWD.
 	r.setVar("PWD", expand.Variable{Set: true, Exported: true, Kind: expand.String, Str: r.Dir})
