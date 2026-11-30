@@ -3295,31 +3295,13 @@ func TestParseRecoverErrors(t *testing.T) {
 }
 
 func countRecoveredPositions(x reflect.Value) int {
-	switch x.Kind() {
-	case reflect.Interface:
-		return countRecoveredPositions(x.Elem())
-	case reflect.Pointer:
-		if !x.IsNil() {
-			return countRecoveredPositions(x.Elem())
+	n := 0
+	reachableValues(x, "", func(v reflect.Value, _ string) {
+		if v.Type() == posType && v.Interface().(Pos).IsRecovered() {
+			n++
 		}
-	case reflect.Slice:
-		n := 0
-		for i := range x.Len() {
-			n += countRecoveredPositions(x.Index(i))
-		}
-		return n
-	case reflect.Struct:
-		if pos, ok := reflect.TypeAssert[Pos](x); ok {
-			if pos.IsRecovered() {
-				return 1
-			}
-			return 0
-		}
-		n := 0
-		for _, field := range x.Fields() {
-			n += countRecoveredPositions(field)
-		}
-		return n
-	}
-	return 0
+	})
+	return n
 }
+
+var posType = reflect.TypeFor[Pos]()

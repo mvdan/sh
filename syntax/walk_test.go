@@ -14,116 +14,119 @@ import (
 	"github.com/go-quicktest/qt"
 )
 
-func TestWalk(t *testing.T) {
-	t.Parallel()
-	seen := map[string]bool{
-		"*syntax.File":         false,
-		"*syntax.Comment":      false,
-		"*syntax.Stmt":         false,
-		"*syntax.Assign":       false,
-		"*syntax.Redirect":     false,
-		"*syntax.CallExpr":     false,
-		"*syntax.Subshell":     false,
-		"*syntax.Block":        false,
-		"*syntax.IfClause":     false,
-		"*syntax.WhileClause":  false,
-		"*syntax.ForClause":    false,
-		"*syntax.WordIter":     false,
-		"*syntax.CStyleLoop":   false,
-		"*syntax.BinaryCmd":    false,
-		"*syntax.FuncDecl":     false,
-		"*syntax.Word":         false,
-		"*syntax.Lit":          false,
-		"*syntax.SglQuoted":    false,
-		"*syntax.DblQuoted":    false,
-		"*syntax.BraceExp":     false,
-		"*syntax.CmdSubst":     false,
-		"*syntax.ParamExp":     false,
-		"*syntax.ArithmExp":    false,
-		"*syntax.ArithmCmd":    false,
-		"*syntax.BinaryArithm": false,
-		"*syntax.UnaryArithm":  false,
-		"*syntax.ParenArithm":  false,
-		"*syntax.CaseClause":   false,
-		"*syntax.CaseItem":     false,
-		"*syntax.TestClause":   false,
-		"*syntax.BinaryTest":   false,
-		"*syntax.UnaryTest":    false,
-		"*syntax.ParenTest":    false,
-		"*syntax.DeclClause":   false,
-		"*syntax.ArrayExpr":    false,
-		"*syntax.ArrayElem":    false,
-		"*syntax.ExtGlob":      false,
-		"*syntax.ProcSubst":    false,
-		"*syntax.TimeClause":   false,
-		"*syntax.CoprocClause": false,
-		"*syntax.LetClause":    false,
-	}
-	parser := NewParser(KeepComments(true))
-	var allStrs []string
-	for _, c := range fileTests {
-		allStrs = append(allStrs, c.inputs[0])
-	}
-	for _, c := range printTests {
-		allStrs = append(allStrs, c.in)
-	}
-	countRan := 0
-	for _, in := range allStrs {
-		t.Run("", func(t *testing.T) {
-			t.Logf("input: %s", in)
-			countRan++
-			prog, err := parser.Parse(strings.NewReader(in), "")
-			if err != nil {
-				// good enough for now, as the bash parser
-				// ignoring errors covers what we need.
-				return
-			}
-			lastOffs := uint(0)
-			Walk(prog, func(node Node) bool {
-				if node == nil {
-					return false
-				}
-				tstr := reflect.TypeOf(node).String()
-				_, ok := seen[tstr]
-				qt.Check(t, qt.IsTrue(ok), qt.Commentf("unexpected type: %s", tstr))
-				seen[tstr] = true
-				switch node := node.(type) {
-				case *Word:
-					// The parser never produces BraceExp nodes.
-					SplitBraces(node)
-					return true
-				case *Lit:
-					return false
-				case *Comment:
-				default:
-					return true
-				}
-				offs := node.Pos().Offset()
-				qt.Check(t, qt.IsTrue(offs >= lastOffs), qt.Commentf("comment offset goes back"))
-				lastOffs = max(lastOffs, offs)
-				return true
-			})
-		})
-	}
-	// If we're running a subset of the tests,
-	// we can't expect to have seen all node types.
-	if countRan == len(allStrs) {
-		var unseen []string
-		for tstr, tseen := range seen {
-			if !tseen {
-				unseen = append(unseen, tstr)
-			}
-		}
-		qt.Check(t, qt.DeepEquals(unseen, nil))
-	}
-}
-
-// TestWalkFileTests checks that Walk visits every node which is reachable
-// from a parsed file via reflection, and each node's children in source order.
+// TestWalkFileTests checks that Walk visits every node type, every node which
+// is reachable from a parsed file via reflection, each node's children in
+// source order, and comments in source order.
 func TestWalkFileTests(t *testing.T) {
 	t.Parallel()
+	wantTypes := []string{
+		"*syntax.File",
+		"*syntax.Comment",
+		"*syntax.Stmt",
+		"*syntax.Assign",
+		"*syntax.Redirect",
+		"*syntax.CallExpr",
+		"*syntax.Subshell",
+		"*syntax.Block",
+		"*syntax.TryClause",
+		"*syntax.IfClause",
+		"*syntax.WhileClause",
+		"*syntax.ForClause",
+		"*syntax.RepeatClause",
+		"*syntax.WordIter",
+		"*syntax.CStyleLoop",
+		"*syntax.BinaryCmd",
+		"*syntax.FuncDecl",
+		"*syntax.Word",
+		"*syntax.Lit",
+		"*syntax.SglQuoted",
+		"*syntax.DblQuoted",
+		"*syntax.BraceExp",
+		"*syntax.CmdSubst",
+		"*syntax.ParamExp",
+		"*syntax.ArithmExp",
+		"*syntax.ArithmCmd",
+		"*syntax.BinaryArithm",
+		"*syntax.UnaryArithm",
+		"*syntax.ParenArithm",
+		"*syntax.FlagsArithm",
+		"*syntax.CallArithm",
+		"*syntax.CaseClause",
+		"*syntax.CaseItem",
+		"*syntax.TestClause",
+		"*syntax.BinaryTest",
+		"*syntax.UnaryTest",
+		"*syntax.ParenTest",
+		"*syntax.DeclClause",
+		"*syntax.ArrayExpr",
+		"*syntax.ArrayElem",
+		"*syntax.ExtGlob",
+		"*syntax.ProcSubst",
+		"*syntax.TimeClause",
+		"*syntax.CoprocClause",
+		"*syntax.LetClause",
+		"*syntax.TestDecl",
+	}
+	seen := make(map[string]bool)
 	unvisited := make(map[string]bool)
 	unordered := make(map[string]bool)
+	walkTest := func(p *Parser, lang LangVariant, in string) {
+		comment := qt.Commentf("%s: %q", lang, in)
+		f, err := p.Parse(strings.NewReader(in), "")
+		qt.Assert(t, qt.IsNil(err), comment)
+		// The parser never produces BraceExp nodes.
+		for node := range Preorder(f) {
+			if w, ok := node.(*Word); ok {
+				SplitBraces(w)
+			}
+		}
+		reachable := make(map[Node]string)
+		reachableValues(reflect.ValueOf(f), "File", func(v reflect.Value, field string) {
+			if v.Kind() == reflect.Pointer && v.Type().Implements(nodeType) {
+				reachable[v.Interface().(Node)] = field
+			}
+		})
+
+		var parents []Node
+		lastChild := make(map[Node]Node)
+		var lastComment uint
+		Walk(f, func(node Node) bool {
+			if node == nil {
+				parents = parents[:len(parents)-1]
+				return true
+			}
+			seen[fmt.Sprintf("%T", node)] = true
+			delete(reachable, node)
+			if len(parents) > 0 {
+				parent := parents[len(parents)-1]
+				anyOrder := false
+				switch parent := parent.(type) {
+				case *Stmt:
+					// A statement's comments and redirections
+					// may come before or after its command.
+					anyOrder = true
+				case *IfClause:
+					// Comments after an "else" token are in IfClause.Last,
+					// so they come after the start of IfClause.Else.
+					anyOrder = node == parent.Else
+				}
+				if last := lastChild[parent]; !anyOrder && last != nil && node.Pos().Offset() < last.Pos().Offset() {
+					unordered[fmt.Sprintf("%T", parent)] = true
+				}
+				lastChild[parent] = node
+			}
+			if c, ok := node.(*Comment); ok {
+				offs := c.Pos().Offset()
+				qt.Check(t, qt.IsTrue(offs >= lastComment), qt.Commentf("comment offset goes back"), comment)
+				lastComment = offs
+			}
+			parents = append(parents, node)
+			return true
+		})
+		for _, field := range reachable {
+			unvisited[field] = true
+		}
+	}
 	for lang := range langResolvedVariants.bits() {
 		p := NewParser(Variant(lang), KeepComments(true))
 		for _, c := range slices.Concat(fileTests, fileTestsNoPrint, fileTestsKeepComments) {
@@ -131,68 +134,44 @@ func TestWalkFileTests(t *testing.T) {
 				continue
 			}
 			for _, in := range c.inputs {
-				f, err := p.Parse(strings.NewReader(in), "")
-				qt.Assert(t, qt.IsNil(err), qt.Commentf("%s: %q", lang, in))
-				reachable := make(map[Node]string)
-				reachableNodes(reflect.ValueOf(f), "File", reachable)
-
-				var parents []Node
-				lastChild := make(map[Node]Node)
-				Walk(f, func(node Node) bool {
-					if node == nil {
-						parents = parents[:len(parents)-1]
-						return true
-					}
-					delete(reachable, node)
-					if len(parents) > 0 {
-						parent := parents[len(parents)-1]
-						// A statement's comments and redirections
-						// may come before or after its command.
-						_, isStmt := parent.(*Stmt)
-						if last := lastChild[parent]; !isStmt && last != nil && node.Pos().Offset() < last.Pos().Offset() {
-							unordered[fmt.Sprintf("%T", parent)] = true
-						}
-						lastChild[parent] = node
-					}
-					parents = append(parents, node)
-					return true
-				})
-				for _, field := range reachable {
-					unvisited[field] = true
-				}
+				walkTest(p, lang, in)
 			}
 		}
 	}
+	p := NewParser(KeepComments(true))
+	for _, c := range printTests {
+		walkTest(p, LangBash, c.in)
+	}
 	qt.Check(t, qt.DeepEquals(slices.Sorted(maps.Keys(unvisited)), []string(nil)))
 	qt.Check(t, qt.DeepEquals(slices.Sorted(maps.Keys(unordered)), []string(nil)))
+	slices.Sort(wantTypes)
+	qt.Check(t, qt.DeepEquals(slices.Sorted(maps.Keys(seen)), wantTypes))
 }
 
 var nodeType = reflect.TypeFor[Node]()
 
-// reachableNodes adds the nodes reachable from v to nodes,
-// recording the struct field which holds each of them.
-func reachableNodes(v reflect.Value, field string, nodes map[Node]string) {
+// reachableValues calls fn with v and each value reachable from it via
+// non-nil pointers and interfaces, slices, and struct fields,
+// along with the name of the struct field which holds each value.
+func reachableValues(v reflect.Value, field string, fn func(v reflect.Value, field string)) {
+	if (v.Kind() == reflect.Interface || v.Kind() == reflect.Pointer) && v.IsNil() {
+		return
+	}
+	fn(v, field)
 	switch v.Kind() {
 	case reflect.Interface, reflect.Pointer:
-		if v.IsNil() {
-			return
-		}
-		if v.Kind() == reflect.Pointer && v.Type().Implements(nodeType) {
-			nodes[v.Interface().(Node)] = field
-		}
-		reachableNodes(v.Elem(), field, nodes)
+		reachableValues(v.Elem(), field, fn)
 	case reflect.Slice:
 		for i := range v.Len() {
 			elem := v.Index(i)
 			if elem.Kind() == reflect.Struct {
 				elem = elem.Addr() // like []Comment
 			}
-			reachableNodes(elem, field, nodes)
+			reachableValues(elem, field, fn)
 		}
 	case reflect.Struct:
-		for i := range v.NumField() {
-			name := v.Type().Name() + "." + v.Type().Field(i).Name
-			reachableNodes(v.Field(i), name, nodes)
+		for sf, fv := range v.Fields() {
+			reachableValues(fv, v.Type().Name()+"."+sf.Name, fn)
 		}
 	}
 }
