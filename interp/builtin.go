@@ -328,16 +328,21 @@ dispatch:
 		}
 	case "echo":
 		newline, doExpand := true, false
-	echoOpts:
 		for len(args) > 0 {
-			switch args[0] {
-			case "-n":
-				newline = false
-			case "-e":
-				doExpand = true
-			case "-E": // default
-			default:
-				break echoOpts
+			// Like Bash, an argument is only parsed as flags if all of them are valid.
+			flags, ok := strings.CutPrefix(args[0], "-")
+			if !ok || flags == "" || strings.Trim(flags, "neE") != "" {
+				break
+			}
+			for _, flag := range flags {
+				switch flag {
+				case 'n':
+					newline = false
+				case 'e':
+					doExpand = true
+				case 'E':
+					doExpand = false
+				}
 			}
 			args = args[1:]
 		}
