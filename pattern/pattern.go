@@ -80,19 +80,7 @@ func Regexp(pat string, mode Mode) (string, error) {
 	// and we don't need to insert extras for the modes affecting non-special characters,
 	// we can directly return the input string as a short-cut.
 	if mode&(EntireString|NoGlobCase) == 0 {
-		needsEscaping := false
-	noopLoop:
-		for _, r := range pat {
-			switch r {
-			// including those that need escaping since they are
-			// regular expression metacharacters
-			case '*', '?', '[', '\\', '.', '+', '(', ')', '|',
-				']', '{', '}', '^', '$':
-				needsEscaping = true
-				break noopLoop
-			}
-		}
-		if !needsEscaping {
+		if !strings.ContainsAny(pat, `*?[\.+()|]{}^$`) {
 			return pat, nil
 		}
 	}
