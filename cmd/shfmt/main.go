@@ -210,10 +210,8 @@ For more information and to report bugs, see https://github.com/mvdan/sh.
 			useEditorConfig = false
 		}
 	})
-	parser = syntax.NewParser(syntax.KeepComments(true))
+	parser = syntax.NewParser(syntax.KeepComments(true), syntax.RecoverErrors(expRecover.val))
 	printer = syntax.NewPrinter(syntax.Minify(minify.val))
-
-	syntax.RecoverErrors(expRecover.val)(parser)
 
 	if !useEditorConfig {
 		if posix.val {
@@ -363,7 +361,7 @@ For more information and to report bugs, see https://github.com/mvdan/sh.
 
 var vcsDir = regexp.MustCompile(`^\.(git|svn|hg)$`)
 
-var errFormattingDiffers = fmt.Errorf("")
+var errFormattingDiffers = errors.New("")
 
 func formatStdin(name string) error {
 	if write.val {
