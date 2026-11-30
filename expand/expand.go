@@ -1285,7 +1285,7 @@ func (e *expander) quotedElemFields(pe *syntax.ParamExp, p param) (elems []strin
 				return nil, false, UnsetParameterError{Node: pe, Message: arg}
 			}
 		case syntax.OtherParamOps:
-			if elems, err = listParamOp(arg, p, elems, star); err != nil {
+			if elems, err = e.listParamOp(arg, p, elems, star); err != nil {
 				return nil, false, err
 			}
 		}

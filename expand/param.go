@@ -485,12 +485,12 @@ func (e *expander) paramExpResolved(pe *syntax.ParamExp, p param, quoted bool) (
 		case syntax.OtherParamOps:
 			if isList {
 				// Joined into one word, like a "*" form.
-				if elems, err = listParamOp(arg, p, elems, true); err != nil {
+				if elems, err = e.listParamOp(arg, p, elems, true); err != nil {
 					return "", err
 				}
 				return join(elems)
 			}
-			return paramOp(arg, p, str, set)
+			return e.paramOp(arg, p, str, set)
 		}
 	}
 	if isList {
@@ -557,22 +557,15 @@ func (e *expander) perElemOps(pe *syntax.ParamExp, arg string, elems []string) (
 
 // paramOp applies a ${var@op} operator to str, the single value of p,
 // where set reports whether the value is set.
-func paramOp(op string, p param, str string, set bool) (string, error) {
+func (e *expander) paramOp(op string, p param, str string, set bool) (string, error) {
 	switch op {
-	case "Q", "K", "k": // [listParamOp] lists the keys of arrays
+	case "Q", "K", "k": // [expander.listParamOp] lists the keys of arrays
 		if !set {
 			return "", nil // like Bash, an unset value is not quoted
 		}
 		return syntax.Quote(str, syntax.LangBash)
 	case "E":
-		tail := str
-		var rns []rune
-		for tail != "" {
-			var rn rune
-			rn, _, tail, _ = strconv.UnquoteChar(tail, 0)
-			rns = append(rns, rn)
-		}
-		return string(rns), nil
+		return e.ansiCQuoted(str), nil
 	case "P":
 		// TODO: implement prompt expansion (\u, \h, \w, etc.).
 		return str, nil
@@ -617,7 +610,7 @@ func paramOp(op string, p param, str string, set bool) (string, error) {
 // listParamOp applies a ${var@op} operator to a list like ${a[@]} or $@,
 // returning its words. @A gives a set or declare command, as one word with
 // join; unlike Bash, its words are not split on IFS.
-func listParamOp(op string, p param, elems []string, join bool) ([]string, error) {
+func (e *expander) listParamOp(op string, p param, elems []string, join bool) ([]string, error) {
 	positional := specialParam(p.name)
 	var words []string
 	switch {
@@ -650,7 +643,7 @@ func listParamOp(op string, p param, elems []string, join bool) ([]string, error
 		words, join = pairs, true
 	default:
 		return mapElems(elems, func(elem string) (string, error) {
-			return paramOp(op, p, elem, true)
+			return e.paramOp(op, p, elem, true)
 		})
 	}
 	if join {
