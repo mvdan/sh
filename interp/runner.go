@@ -1736,7 +1736,7 @@ func (r *Runner) call(ctx context.Context, pos syntax.Pos, args []string) {
 		}
 	}
 	name := args[0]
-	if r.Funcs[name] != nil || IsBuiltin(name) {
+	if r.Funcs[name] != nil || r.isBuiltin(name) {
 		r.execHolds = nil // the files may be used after any program they start
 	}
 	if body := r.Funcs[name]; body != nil {
@@ -1764,7 +1764,7 @@ func (r *Runner) call(ctx context.Context, pos syntax.Pos, args []string) {
 		r.exit.returning = false
 		return
 	}
-	if IsBuiltin(name) {
+	if r.isBuiltin(name) {
 		r.reportBgStart(0) // not one external program
 		exiting := r.exit.exiting
 		exit := r.builtin(ctx, pos, name, args[1:])
