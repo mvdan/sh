@@ -82,11 +82,10 @@ func (p *Parser) rune() rune {
 	bquotes := 0
 retry:
 	if p.bsp >= uint(len(p.bs)) && p.fill() == 0 {
-		if len(p.bs) == 0 {
-			// Necessary for the last position to be correct.
-			// TODO: this is not exactly intuitive; figure out a better way.
-			p.bsp = 1
-		}
+		// Necessary for the last position to be correct,
+		// even if the buffer kept consumed bytes when a peek hit EOF.
+		// TODO: this is not exactly intuitive; figure out a better way.
+		p.bsp = uint(len(p.bs)) + 1
 		p.r = runeEOF
 		p.w = 1
 		return p.r
@@ -1049,7 +1048,7 @@ func (p *Parser) isLitRedir() bool {
 				name = name[:i]
 			}
 		}
-		return ValidName(string(name))
+		return validName(name)
 	}
 	return numberLiteral(lit)
 }
@@ -1204,6 +1203,7 @@ func (p *Parser) advanceLitNone(r rune) {
 	tok := _LitWord
 	// The end of the last two unmatched `}` in the word, and the last one's position.
 	rbraceEnd, prevEnd, rbrace := -1, -1, Pos{}
+	sawBrack := false
 loop:
 	for p.newLit(r); r != runeEOF; r = p.rune() {
 		switch r {
@@ -1265,16 +1265,17 @@ loop:
 				p.zshBraceDepth++
 			}
 		case '[':
-			if p.litBs[0] == '{' && p.lang.in(langBashLike) {
-				// In bash, words beginning with '{' are always kept whole,
-				// so that {name[idx]} literals can prefix a redirect
-				// operator below.
-				break
-			}
-			if p.lang.in(langBashLike|LangMirBSDKorn|LangZsh) && len(p.litBs) > 1 && p.litBs[0] != '[' {
+			// Split `a[` off so that the parser can read an assignment index
+			// as arithmetic, unless the word cannot be an assignment.
+			// Words like `{a[i]}` are kept whole to prefix a redirect operator.
+			// Only the first '[' can follow a name.
+			if !sawBrack && p.lang.in(langBashLike|LangMirBSDKorn|LangZsh) &&
+				validName(p.litBs[:len(p.litBs)-1]) &&
+				(p.nakedIndex || p.indexAssign()) {
 				tok = _Lit
 				break loop
 			}
+			sawBrack = true
 		}
 	}
 	val := p.endLit()
@@ -1283,6 +1284,63 @@ loop:
 		val = p.zshSplitRbrace(val, rbrace, prevEnd)
 	}
 	p.tok, p.val = tok, val
+}
+
+// indexAssign peeks past the '[' just read to report whether the index is
+// followed by '=' or "+=". When unsure, such as with an index which is not
+// a plain literal or which does not fit in the buffer, it reports true.
+func (p *Parser) indexAssign() bool {
+	const (
+		peekEOF  = -1
+		peekFull = -2 // the read buffer cannot fit more bytes
+	)
+	byteAt := func(i int) int {
+		for int(p.bsp)+i >= len(p.bs) {
+			if i >= len(p.readBuf) {
+				return peekFull
+			}
+			if p.fill() == 0 {
+				return peekEOF
+			}
+		}
+		return int(p.bs[int(p.bsp)+i])
+	}
+	i := 0
+	for b := byteAt(i); b != ']'; b = byteAt(i) {
+		switch b {
+		case peekEOF, peekFull, ' ', '\t', '\r', '\n', '\\', '[', '{', '}':
+			return true
+		}
+		if regOps(rune(b)) {
+			return true
+		}
+		i++
+	}
+	// next returns the following byte, skipping line continuations like bash.
+	next := func() int {
+		i++
+		for byteAt(i) == '\\' {
+			n := byteAt(i + 1)
+			if n == '\r' {
+				n = byteAt(i + 2)
+				i++
+			}
+			switch n {
+			case '\n':
+				i += 2
+			case peekFull:
+				return peekFull
+			default:
+				return '\\'
+			}
+		}
+		return byteAt(i)
+	}
+	b := next()
+	if b == '+' {
+		b = next()
+	}
+	return b == '=' || b == peekFull
 }
 
 func (p *Parser) advanceLitDquote(r rune) {

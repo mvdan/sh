@@ -886,6 +886,24 @@ var errorCases = []errorCase{
 		langErr("1:1: invalid func name", LangPOSIX),
 	),
 	errCase(
+		"a]() { x; }",
+		langErr("1:1: invalid func name", LangPOSIX|LangMirBSDKorn),
+	),
+	errCase(
+		"a*b() { x; }",
+		langErr("1:1: invalid func name", LangPOSIX|LangMirBSDKorn),
+	),
+	errCase(
+		"a[$i] b",
+		langErr("1:1: `a[b]` must be followed by `=`", LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirmAll, // is cmd
+	),
+	errCase(
+		"a[$i]+ b",
+		langErr("1:1: `a[b]+` must be followed by `=`", LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirmAll, // is cmd
+	),
+	errCase(
 		"echo foo(",
 		langErr("1:9: a command can only contain words and redirects; encountered `(`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
 		langErr("1:9: reached EOF without matching `(` with `)`", LangZsh),

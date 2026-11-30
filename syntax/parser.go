@@ -542,6 +542,10 @@ type Parser struct {
 	quote   quoteState // current lexer state
 	eqlOffs int        // position of '=' in [Parser.val] when [Parser.tok].isLit is true
 
+	// nakedIndex makes the lexer split words like `a[i]` even without
+	// a following '=', as in `declare a[i]`.
+	nakedIndex bool
+
 	// zshSubDepth counts the unclosed '[' within the current zsh subscript,
 	// as brackets nest and only a matching ']' ends it.
 	zshSubDepth int
@@ -818,21 +822,22 @@ type saveState struct {
 	buriedHdocs   int
 	zshBraceDepth int
 	wordCont      bool
+	nakedIndex    bool
 	accComs       []Comment
 }
 
 func (p *Parser) preNested(quote quoteState) (s saveState) {
 	s.quote, s.buriedHdocs, s.zshBraceDepth = p.quote, p.buriedHdocs, p.zshBraceDepth
-	s.wordCont = p.wordCont
+	s.wordCont, s.nakedIndex = p.wordCont, p.nakedIndex
 	p.buriedHdocs, p.quote, p.zshBraceDepth = len(p.heredocs), quote, 0
-	p.wordCont = false
+	p.wordCont, p.nakedIndex = false, false
 	s.accComs, p.accComs = p.accComs, nil
 	return s
 }
 
 func (p *Parser) postNested(s saveState) {
 	p.quote, p.buriedHdocs, p.zshBraceDepth = s.quote, s.buriedHdocs, s.zshBraceDepth
-	p.wordCont = s.wordCont
+	p.wordCont, p.nakedIndex = s.wordCont, s.nakedIndex
 	p.accComs = append(s.accComs, p.accComs...)
 }
 
@@ -2141,11 +2146,13 @@ func (p *Parser) backquoteEnd() bool {
 }
 
 // ValidName returns whether val is a valid name as per the POSIX spec.
-func ValidName(val string) bool {
-	if val == "" {
+func ValidName(val string) bool { return validName(val) }
+
+func validName[T string | []byte](val T) bool {
+	if len(val) == 0 {
 		return false
 	}
-	for i, r := range val {
+	for i, r := range string(val) {
 		switch {
 		case asciiLetter(r), r == '_':
 		case i > 0 && asciiDigit(r):
@@ -2168,6 +2175,18 @@ func numberLiteral[T string | []byte](val T) bool {
 	return true
 }
 
+// validFuncName reports whether name is a valid function name.
+// Bash allows names like `a[i]`, unlike mksh.
+func (p *Parser) validFuncName(name string) bool {
+	switch {
+	case p.lang.in(LangPOSIX):
+		return ValidName(name)
+	case p.lang.in(LangMirBSDKorn):
+		return !strings.ContainsAny(name, "*?[]")
+	}
+	return true
+}
+
 func (p *Parser) hasValidIdent() bool {
 	if !p.tok.isLit() {
 		return false
@@ -2176,13 +2195,9 @@ func (p *Parser) hasValidIdent() bool {
 		if p.val[end-1] == '+' && p.lang.in(langBashLike|LangMirBSDKorn|LangZsh) {
 			end-- // a+=x
 		}
-		if ValidName(p.val[:end]) {
-			return true
-		}
-	} else if !ValidName(p.val) {
-		return false // *[i]=x
+		return ValidName(p.val[:end])
 	}
-	return p.r == '[' // a[i]=x
+	return p.r == '[' // a[i]=x, as the lexer only splits after a valid name
 }
 
 func (p *Parser) getAssign(needEqual bool) *Assign {
@@ -2587,7 +2602,7 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 		if p.tok == leftParen && (!p.lang.in(LangZsh) || p.r == ')') {
 			p.next()
 			p.follow(name.ValuePos, "foo(", rightParen)
-			if p.lang.in(LangPOSIX) && !ValidName(name.Value) {
+			if !p.validFuncName(name.Value) {
 				p.posErr(name.Pos(), "invalid func name")
 			}
 			p.funcDecl(s, name.ValuePos, false, true, name)
@@ -3313,6 +3328,7 @@ func (p *Parser) isDeclKeyword() bool {
 
 func (p *Parser) declClause(s *Stmt, assigns []*Assign) {
 	ds := &DeclClause{Variant: p.lit(p.pos, p.val), Assigns: assigns}
+	p.nakedIndex = true
 	p.next()
 	for !p.stopToken() && !p.peekRedir() {
 		if p.hasValidIdent() {
@@ -3333,6 +3349,7 @@ func (p *Parser) declClause(s *Stmt, assigns []*Assign) {
 			p.followErr(p.pos, ds.Variant.Value, noQuote("names or assignments"))
 		}
 	}
+	p.nakedIndex = false
 	s.Cmd = ds
 }
 
@@ -3417,6 +3434,10 @@ func (p *Parser) bashFuncDecl(s *Stmt) {
 	p.next()
 	names := make([]*Lit, 0, 1)
 	for p.tok == _LitWord && p.val != "{" {
+		if !p.validFuncName(p.val) {
+			p.curErr("invalid func name")
+			return
+		}
 		names = append(names, p.lit(p.pos, p.val))
 		p.next()
 	}

@@ -1557,6 +1557,10 @@ var runTests = []runTest{
 		"a\nd\nb\n",
 	},
 	{
+		"a[b]() { echo foo; }; function c[d] { echo bar; }; a[b]; f=(c[d]); ${f[0]}",
+		"foo\nbar\n",
+	},
+	{
 		`foo() { echo $#; }; foo; foo 1 2 3; foo "a b"; echo $#`,
 		"0\n3\n1\n0\n",
 	},

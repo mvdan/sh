@@ -1315,20 +1315,31 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"a[b]() { x; }"},
-		langErr2("1:1: `a[b]` must be followed by `=`", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangBash|LangZsh), // valid func name
+		langFile(&FuncDecl{
+			Parens: true,
+			Name:   lit("a[b]"),
+			Body:   stmt(block(litStmt("x"))),
+		}, LangBash|LangZsh),
+		langErr2("1:1: invalid func name", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"function a[b] { x; }"},
-		langErr2("1:1: `function` must be followed by a name", LangBash|LangMirBSDKorn),
-		langErr2("1:10: `a[b]` must be followed by `=`", LangZsh),
-		flipConfirm2(LangBash|LangZsh), // valid func name
+		langFile(&FuncDecl{
+			RsrvWord: true,
+			Name:     lit("a[b]"),
+			Body:     stmt(block(litStmt("x"))),
+		}, LangBash|LangZsh),
+		langErr2("1:10: invalid func name", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"function a[b]c() { x; }"},
-		langErr2("1:1: `function` must be followed by a name", LangBash|LangMirBSDKorn),
-		langErr2("1:10: `a[b]` must be followed by `=`", LangZsh),
-		flipConfirm2(LangBash|LangZsh), // valid func name
+		langFile(&FuncDecl{
+			RsrvWord: true,
+			Parens:   true,
+			Name:     lit("a[b]c"),
+			Body:     stmt(block(litStmt("x"))),
+		}, LangBash|LangZsh),
+		langErr2("1:10: invalid func name", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{
@@ -6538,41 +6549,57 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"*[i]=x"},
-		langFile(word(lit("*"), lit("[i]=x")), LangBash|LangMirBSDKorn|LangZsh),
-		langFile(lit("*[i]=x"), LangPOSIX),
+		langFile(lit("*[i]=x")),
 	),
 	fileTest(
 		[]string{"a[b] c"},
-		langErr2("1:1: `a[b]` must be followed by `=`", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh), // valid command
-		langFile(litCall("a[b]", "c"), LangPOSIX),
+		langFile(litCall("a[b]", "c")),
 	),
 	fileTest(
 		[]string{"x=y a[b]"},
-		langErr2("1:5: `a[b]` must be followed by `=`", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh), // valid command
 		langFile(&CallExpr{
 			Assigns: litAssigns("x=y"),
 			Args:    litWords("a[b]"),
-		}, LangPOSIX),
+		}),
+	),
+	fileTest(
+		[]string{"local a=$(b[c]) d[e]"},
+		langFile(&DeclClause{
+			Variant: lit("local"),
+			Args: []*Assign{
+				{Name: lit("a"), Value: word(cmdSubst(litStmt("b[c]")))},
+				{Naked: true, Name: lit("d"), Index: litWord("e")},
+			},
+		}, LangBash|LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
 		[]string{"a[]"},
-		langErr2("1:2: `[` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh), // valid command
-		langFile(lit("a[]"), LangPOSIX),
+		langFile(lit("a[]")),
 	),
 	fileTest(
 		[]string{"a[i]+"},
-		langErr2("1:1: `a[b]+` must be followed by `=`", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh), // valid command
-		langFile(lit("a[i]+"), LangPOSIX),
+		langFile(lit("a[i]+")),
+	),
+	fileTest(
+		[]string{"a[b]=c d[e]+=f", "a[b]\\\n=c d[e]\\\n+=f"},
+		langFile(&CallExpr{Assigns: []*Assign{
+			{Name: lit("a"), Index: litWord("b"), Value: litWord("c")},
+			{Name: lit("d"), Index: litWord("e"), Append: true, Value: litWord("f")},
+		}}, LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		// The lookahead for '=' after the index reaches the end of the read buffer.
+		[]string{"a[" + strings.Repeat("1", bufSize-1) + "]+=x"},
+		langFile(&CallExpr{Assigns: []*Assign{{
+			Name:   lit("a"),
+			Index:  litWord(strings.Repeat("1", bufSize-1)),
+			Append: true,
+			Value:  litWord("x"),
+		}}}, LangBash|LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
 		[]string{"a[b] +=c"},
-		langErr2("1:1: `a[b]` must be followed by `=`", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh), // valid command
-		langFile(litCall("a[b]", "+=c"), LangPOSIX),
+		langFile(litCall("a[b]", "+=c")),
 	),
 	fileTest(
 		[]string{"arr[0,1]=x"},
@@ -6689,7 +6716,7 @@ var fileTests = []fileTestCase{
 		langFile(&CallExpr{Assigns: []*Assign{{
 			Name: lit("a"),
 			Array: &ArrayExpr{Elems: []*ArrayElem{
-				{Value: word(lit("foo"), lit("[0-9]"))},
+				{Value: litWord("foo[0-9]")},
 			}},
 		}}}, LangBash|LangMirBSDKorn|LangZsh),
 	),
@@ -6711,7 +6738,7 @@ var fileTests = []fileTestCase{
 		langFile(litStmt("echo", "a[b", "c[de]f"), LangPOSIX),
 		langFile(call(litWord("echo"),
 			word(lit("a"), lit("[b")),
-			word(lit("c"), lit("[de]f")),
+			litWord("c[de]f"),
 		), LangBash|LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
