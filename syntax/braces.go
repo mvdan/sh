@@ -285,8 +285,8 @@ func (s *braceSplitter) sequence(open, close int) *BraceExp {
 	}
 	isChar := func(val string) bool { return len(val) == 1 && asciiLetter(val[0]) }
 	// The start and end must both be integers or both be single letters.
-	ok := isChar(terms[0]) && isChar(terms[1]) || isInt(terms[0]) && isInt(terms[1])
-	if !ok || n == 3 && !isInt(terms[2]) {
+	ok := (isChar(terms[0]) && isChar(terms[1])) || (isInt(terms[0]) && isInt(terms[1]))
+	if !ok || (n == 3 && !isInt(terms[2])) {
 		return nil
 	}
 

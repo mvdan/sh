@@ -857,7 +857,7 @@ func unquotedWordPart(buf []byte, wp WordPart, quotes bool) (_ []byte, quoted bo
 		for i := 0; i < len(wp.Value); i++ {
 			// Within double quotes, only some backslashes are escapes.
 			if b := wp.Value[i]; b == '\\' && (!quotes ||
-				i+1 < len(wp.Value) && dquoteEscaped(wp.Value[i+1])) {
+				(i+1 < len(wp.Value) && dquoteEscaped(wp.Value[i+1]))) {
 				if i++; i < len(wp.Value) {
 					buf = append(buf, wp.Value[i])
 				}
