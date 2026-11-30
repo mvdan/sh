@@ -130,15 +130,14 @@ func TestWalkComments(t *testing.T) {
 			[]string{" document the else", " document the fi"},
 		},
 		// Comments after ";;" are attached to the previous CaseItem.Comments,
-		// except those right before the next pattern and aligned with it,
-		// but only the first trailing one is walked.
+		// except those right before the next pattern and aligned with it.
 		{
 			"case x in\n  a) : ;; # inline\n  # standalone\nb) : ;;\nesac\n",
-			[]string{" inline"},
+			[]string{" inline", " standalone"},
 		},
 		{
 			"case i in\nx)\n\ta\n\t;;\n\t#a\n#b\n\t#c\ny) ;;\nesac\n",
-			[]string{"a"},
+			[]string{"a", "b", "c"},
 		},
 	}
 	for _, test := range tests {
@@ -165,8 +164,6 @@ func TestPreorder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Comment nodes are addressed differently on each traversal,
-	// so compare the nodes by type and position rather than by pointer.
 	describe := func(node Node) string {
 		return fmt.Sprintf("%T@%d", node, node.Pos().Offset())
 	}

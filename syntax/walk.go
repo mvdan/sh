@@ -25,12 +25,12 @@ func Walk(node Node, f func(Node) bool) {
 		walkComments(node.Last, f)
 	case *Comment:
 	case *Stmt:
-		for _, c := range node.Comments {
+		for i, c := range node.Comments {
 			if !node.End().After(c.Pos()) {
-				defer Walk(&c, f)
+				defer walkComments(node.Comments[i:], f)
 				break
 			}
-			Walk(&c, f)
+			Walk(&node.Comments[i], f)
 		}
 		if node.Cmd != nil {
 			Walk(node.Cmd, f)
@@ -152,12 +152,12 @@ func Walk(node Node, f func(Node) bool) {
 		walkList(node.Items, f)
 		walkComments(node.Last, f)
 	case *CaseItem:
-		for _, c := range node.Comments {
+		for i, c := range node.Comments {
 			if c.Pos().After(node.Pos()) {
-				defer Walk(&c, f)
+				defer walkComments(node.Comments[i:], f)
 				break
 			}
-			Walk(&c, f)
+			Walk(&node.Comments[i], f)
 		}
 		walkList(node.Patterns, f)
 		walkList(node.Stmts, f)
@@ -171,12 +171,12 @@ func Walk(node Node, f func(Node) bool) {
 		walkList(node.Elems, f)
 		walkComments(node.Last, f)
 	case *ArrayElem:
-		for _, c := range node.Comments {
+		for i, c := range node.Comments {
 			if c.Pos().After(node.Pos()) {
-				defer Walk(&c, f)
+				defer walkComments(node.Comments[i:], f)
 				break
 			}
-			Walk(&c, f)
+			Walk(&node.Comments[i], f)
 		}
 		walkNilable(node.Index, f)
 		walkNilable(node.Value, f)
