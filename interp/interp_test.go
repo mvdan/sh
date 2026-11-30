@@ -4460,6 +4460,11 @@ done <<< 2`,
 	{"declare -n r=x; x=1; unset r; echo \"[${x-unset}] [${r-unset}]\"; declare -p r", "[unset] [unset]\ndeclare -n r=x\n #IGNORE declare -p quotes values differently"},
 	{"declare -n r=x; x=1; unset -n r; echo \"[${x-unset}] [${r-unset}]\"", "[1] [unset]\n"},
 	{"declare -n r=x; x=1; unset -vn r; echo \"[${x-unset}] [${r-unset}]\"", "[1] [unset]\n"},
+	// unset -n leaves alone functions and variables which aren't namerefs.
+	{"a=1; unset -n a; echo \"[${a-unset}]\"", "[unset]\n #IGNORE -n unsets any variable"},
+	{"a=(1 2); unset -n 'a[0]'; echo \"${a[@]}\"", "2\n #IGNORE -n unsets any variable"},
+	{"interp_f() { :; }; unset -n interp_f; type -t interp_f", "exit status 1 #IGNORE -n unsets functions"},
+	{"readonly a=1; unset -n a 2>/dev/null; echo $?", "1\n"},
 	{"f() { :; }; unset -fv f", "unset: cannot simultaneously unset a function and a variable\nexit status 1 #JUSTERR"},
 	{"unset -x a", "unset: invalid option \"-x\"\nexit status 2 #JUSTERR"},
 	{
