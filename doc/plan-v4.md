@@ -436,6 +436,23 @@ Runner state and options:
   `expand` and the `FileSystem` methods use the same model, so there is one
   kind of path across the module. On Unix these are the native paths.
 
+  This aligns with Git Bash and other MSYS2 shells on Windows, the shells
+  Windows users are most likely to compare against: a backslash in a script
+  is only an escape, as in Bash, and the shell itself only produces
+  slash-separated paths, so scripts rarely need to type a backslash. Unlike
+  MSYS2, we spell paths as `C:/foo` rather than `/c/foo`, as native programs
+  accept the former as-is, so there is no need for MSYS2's conversion of
+  arguments and environment variables which look like Unix paths.
+
+  Native Windows paths still reach the shell through variables: `TEMP` and
+  `USERPROFILE` from the OS, and values an embedder sets, such as a project
+  directory. Their backslashes survive expansion, as only the script's own
+  text undergoes quote removal, so `"$TEMP"/*.log` holds literal backslashes.
+  Since a Windows file name cannot contain one, a literal backslash stays a
+  separator there: `IsAbs` accepts `C:\foo`, glob splits on it, and the OS
+  conversion keeps it. Test these cases on Windows, so that scripts never
+  need to convert such values themselves.
+
   v3 already resolves paths this way for virtual filesystems on Windows
   (#1433), via `internal.Paths`, which `interp` and `expand` share: a
   slash-rooted `Dir` without a volume can only be set by the caller, since
@@ -612,7 +629,9 @@ Disagreements and decisions which need confirming:
   Confirm with the larger `interp` users before the first alpha.
 - TODO: case-sensitive variables on Windows reverse the direction of the
   v3 changes made for #1232, which made every variable case-insensitive.
-  Confirm with go-task, the main user on Windows.
+  Confirm with go-task, the main user on Windows, along with the path model,
+  as v3.15 already removes backslashes typed in assignments and redirections
+  like `> tmp\go.mod`, which Windows users may have relied on.
 - TODO: a `Shebang` which works for any program is only floated in #846;
   decide whether it belongs in v4.
 - TODO: confirm that subscripts as words for Bash and mksh are worth a
