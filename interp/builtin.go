@@ -1134,8 +1134,6 @@ dispatch:
 			switch flag := fp.flag(); flag {
 			case "-l", "-p":
 				return failf(2, "trap: %q: NOT IMPLEMENTED flag\n", flag)
-			case "-":
-				// default signal
 			default:
 				r.errf("trap: %q: invalid option\n", flag)
 				r.errf("trap: usage: trap [-lp] [[arg] signal_spec ...]\n")
@@ -1421,8 +1419,9 @@ func (p *flagParser) more() bool {
 		p.remaining = p.remaining[1:]
 		return false
 	}
-	if len(arg) == 0 || arg[0] != '-' && (arg[0] != '+' || !p.plus) {
+	if len(arg) < 2 || (arg[0] != '-' && (arg[0] != '+' || !p.plus)) {
 		// The next argument is not a flag.
+		// Like in Bash, this includes a lone dash or plus.
 		return false
 	}
 	// More flags to come.

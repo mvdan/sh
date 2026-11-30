@@ -606,19 +606,24 @@ func BackgroundContext(ctx context.Context) RunnerOption {
 func Params(args ...string) RunnerOption {
 	return func(r *Runner) error {
 		fp := flagParser{remaining: args, plus: true}
-		for fp.more() {
-			flag := fp.flag()
-			if flag == "-" || flag == "+" {
-				if flag == "-" {
-					// Bash turns off the -x and -v options; note that
-					// we don't support the -v option at all.
-					r.opts[optXTrace] = false
+		for {
+			if rest := fp.args(); fp.current == "" && len(rest) > 0 && (rest[0] == "-" || rest[0] == "+") {
+				fp.remaining = rest[1:]
+				if rest[0] == "+" {
+					continue // like Bash, a lone plus is ignored
 				}
-				if args := fp.args(); len(args) > 0 {
-					r.Params = args
+				// Like Bash, a lone dash ends the options and turns off
+				// the -x and -v options; note that we don't support -v.
+				r.opts[optXTrace] = false
+				if len(fp.remaining) == 0 {
+					fp.remaining = nil // keep the current parameters
 				}
-				return nil
+				break
 			}
+			if !fp.more() {
+				break
+			}
+			flag := fp.flag()
 			enable := flag[0] == '-'
 			if flag[1] != 'o' {
 				opt := r.posixOptByFlag(flag[1])
