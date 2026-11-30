@@ -1319,20 +1319,26 @@ func (p *Parser) stmtList(stops ...string) ([]*Stmt, []Comment) {
 		//     # document the else
 		//     else
 		//     fi
-		// TODO(mvdan): look into deduplicating this with similar logic
-		// in caseItems.
-		for i, c := range slices.Backward(p.accComs) {
-			if c.Pos().Col() != p.pos.Col() {
-				break
-			}
-			split = i
-		}
+		split = p.alignedComsStart()
 	}
 	if split > 0 { // keep last nil if empty
 		last = p.accComs[:split]
 	}
 	p.accComs = p.accComs[split:]
 	return stmts, last
+}
+
+// alignedComsStart returns the index into p.accComs where the trailing
+// comments aligned with the current token begin.
+func (p *Parser) alignedComsStart() int {
+	split := len(p.accComs)
+	for i, c := range slices.Backward(p.accComs) {
+		if c.Pos().Col() != p.pos.Col() {
+			break
+		}
+		split = i
+	}
+	return split
 }
 
 func (p *Parser) invalidStmtStart() {
@@ -3134,13 +3140,7 @@ func (p *Parser) caseItems(stop string) (items []*CaseItem) {
 		// # comment for b
 		// b)
 		//   [...]
-		split := len(p.accComs)
-		for i, c := range slices.Backward(p.accComs) {
-			if c.Pos().Col() != p.pos.Col() {
-				break
-			}
-			split = i
-		}
+		split := p.alignedComsStart()
 		ci.Comments = append(ci.Comments, p.accComs[:split]...)
 		p.accComs = p.accComs[split:]
 
