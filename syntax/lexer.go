@@ -1067,20 +1067,12 @@ func (p *Parser) isLitRedir() bool {
 	return numberLiteral(lit)
 }
 
-func positionalRuneParam[T rune | byte](r T) bool {
-	switch r {
-	case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
-		return true
-	}
-	return false
-}
-
 func singleRuneParam[T rune | byte](r T) bool {
 	switch r {
 	case '@', '*', '#', '$', '?', '!', '-':
 		return true
 	}
-	return positionalRuneParam(r)
+	return asciiDigit(r)
 }
 
 func paramNameRune[T rune | byte](r T) bool {
@@ -1152,14 +1144,14 @@ func (p *Parser) zshNumRange() bool {
 		p.fill()
 	}
 	rest := p.bs[p.bsp:]
-	for len(rest) > 0 && rest[0] >= '0' && rest[0] <= '9' {
+	for len(rest) > 0 && asciiDigit(rest[0]) {
 		rest = rest[1:]
 	}
 	if len(rest) == 0 || rest[0] != '-' {
 		return false
 	}
 	rest = rest[1:]
-	for len(rest) > 0 && rest[0] >= '0' && rest[0] <= '9' {
+	for len(rest) > 0 && asciiDigit(rest[0]) {
 		rest = rest[1:]
 	}
 	return len(rest) > 0 && rest[0] == '>'
