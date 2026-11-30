@@ -24,7 +24,7 @@ import (
 
 	"github.com/go-quicktest/qt"
 	"mvdan.cc/sh/v3/expand"
-	"mvdan.cc/sh/v3/internal"
+	"mvdan.cc/sh/v3/internal/testenv"
 	"mvdan.cc/sh/v3/interp"
 	"mvdan.cc/sh/v3/syntax"
 )
@@ -93,8 +93,6 @@ let i=(2 + 3)
 	}
 }
 
-var hasBash53 bool
-
 func TestMain(m *testing.M) {
 	if os.Getenv("GOSH_PROG") != "" {
 		switch os.Getenv("GOSH_CMD") {
@@ -154,9 +152,7 @@ func TestMain(m *testing.M) {
 		os.Setenv("GOSH_PROG", prog)
 	}
 
-	internal.TestMainSetup()
-
-	hasBash53 = checkBash()
+	testenv.TestMainSetup()
 
 	wd, err := os.Getwd()
 	if err != nil {
@@ -184,14 +180,6 @@ func TestMain(m *testing.M) {
 	}
 
 	m.Run()
-}
-
-func checkBash() bool {
-	out, err := exec.Command("bash", "-c", "echo -n $BASH_VERSION").Output()
-	if err != nil {
-		return false
-	}
-	return strings.HasPrefix(string(out), "5.3")
 }
 
 // concBuffer wraps a [bytes.Buffer] in a mutex so that concurrent writes
@@ -6676,19 +6664,12 @@ func testExecHandler(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 	}
 }
 
-// Same as the syntax package.
-var requireShells = os.Getenv("REQUIRE_SHELLS") == "1"
-
 func TestRunnerRunConfirm(t *testing.T) {
 	if testing.Short() {
 		t.Skip("calling bash is slow")
 	}
-	if !hasBash53 {
-		if requireShells {
-			t.Fatal("bash 5.3 required to run")
-		} else {
-			t.Skip("bash 5.3 required to run")
-		}
+	if !testenv.HasBash53() {
+		testenv.SkipExternal(t, "bash 5.3 required to run")
 	}
 	t.Parallel()
 
@@ -6712,7 +6693,7 @@ func TestRunnerRunConfirm(t *testing.T) {
 			t.Parallel()
 			tdir := t.TempDir()
 			ctx := runCtx(t)
-			cmd := exec.CommandContext(ctx, "bash")
+			cmd := testenv.Command(ctx, "bash")
 			cmd.Dir = tdir
 			cmd.Stdin = strings.NewReader(c.in)
 			out, err := cmd.CombinedOutput()

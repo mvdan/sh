@@ -3,10 +3,10 @@
 
 //go:build !linux
 
-package syntax
+package testenv
 
 import "os/exec"
 
-func killCommandOnTestExit(cmd *exec.Cmd) {
+func killOnTestExit(cmd *exec.Cmd) {
 	// We don't develop outside of Linux at the moment.
 }

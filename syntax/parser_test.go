@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"iter"
-	"os"
 	"os/exec"
 	"reflect"
 	"regexp"
@@ -22,7 +21,7 @@ import (
 
 	"github.com/go-quicktest/qt"
 	"github.com/google/go-cmp/cmp"
-	"mvdan.cc/sh/v3/internal"
+	"mvdan.cc/sh/v3/internal/testenv"
 )
 
 func TestParseFiles(t *testing.T) {
@@ -313,15 +312,11 @@ func TestParseNestingLimit(t *testing.T) {
 }
 
 func TestMain(m *testing.M) {
-	internal.TestMainSetup()
+	testenv.TestMainSetup()
 	m.Run()
 }
 
 var (
-	onceHasBash53 = sync.OnceValue(func() bool {
-		return cmdContains("version 5.3", "bash", "--version")
-	})
-
 	onceHasDash059 = sync.OnceValue(func() bool {
 		// dash provides no way to check its version, so we have to
 		// check if it's new enough as to not have the bug that breaks
@@ -330,16 +325,16 @@ var (
 		//
 		// We get odd failures on Windows on CI, and it's hard to debug
 		// or even understand what version of dash it's using; skip on those.
-		return cmdContains("Bad subst", "dash", "-c", "echo ${#<}") &&
+		return testenv.CmdContains("Bad subst", "dash", "-c", "echo ${#<}") &&
 			runtime.GOOS != "windows"
 	})
 
 	onceHasMksh59 = sync.OnceValue(func() bool {
-		return cmdContains(" R59 ", "mksh", "-c", "echo $KSH_VERSION")
+		return testenv.CmdContains(" R59 ", "mksh", "-c", "echo $KSH_VERSION")
 	})
 
 	onceHasZsh59 = sync.OnceValue(func() bool {
-		return cmdContains("zsh 5.9", "zsh", "--version")
+		return testenv.CmdContains("zsh 5.9", "zsh", "--version")
 	})
 )
 
@@ -348,51 +343,30 @@ type externalShell struct {
 	require func(testing.TB)
 }
 
-// requireShells can be set to make sure that no external shell tests
-// are being skipped due to a misalignment in installed versions.
-var requireShells = os.Getenv("REQUIRE_SHELLS") == "1"
-
-func skipExternal(tb testing.TB, message string) {
-	if requireShells {
-		tb.Fatal(message)
-	} else {
-		tb.Skip(message)
-	}
-}
-
 // Note that externalShells is a map, and not an array,
 // because [LangVariant.index] is not a constant expression.
 // This seems fine; this table is only for the sake of testing.
 var externalShells = map[LangVariant]externalShell{
 	LangBash: {"bash", func(tb testing.TB) {
-		if !onceHasBash53() {
-			skipExternal(tb, "bash 5.2 required to run")
+		if !testenv.HasBash53() {
+			testenv.SkipExternal(tb, "bash 5.3 required to run")
 		}
 	}},
 	LangPOSIX: {"dash", func(tb testing.TB) {
 		if !onceHasDash059() {
-			skipExternal(tb, "dash 0.5.9+ required to run")
+			testenv.SkipExternal(tb, "dash 0.5.9+ required to run")
 		}
 	}},
 	LangMirBSDKorn: {"mksh", func(tb testing.TB) {
 		if !onceHasMksh59() {
-			skipExternal(tb, "mksh 59 required to run")
+			testenv.SkipExternal(tb, "mksh 59 required to run")
 		}
 	}},
 	LangZsh: {"zsh", func(tb testing.TB) {
 		if !onceHasZsh59() {
-			skipExternal(tb, "zsh 5.9 required to run")
+			testenv.SkipExternal(tb, "zsh 5.9 required to run")
 		}
 	}},
-}
-
-func cmdContains(substr, cmd string, args ...string) bool {
-	out, err := exec.Command(cmd, args...).CombinedOutput()
-	got := string(out)
-	if err != nil {
-		got += "\n" + err.Error()
-	}
-	return strings.Contains(got, substr)
 }
 
 var extGlobRe = regexp.MustCompile(`[@?*+!]\(`)
@@ -427,8 +401,7 @@ func confirmParse(in, cmd string, wantErr bool) func(*testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		defer cancel()
 
-		cmd := exec.CommandContext(ctx, cmd, opts...)
-		killCommandOnTestExit(cmd)
+		cmd := testenv.Command(ctx, cmd, opts...)
 		cmd.Dir = t.TempDir() // to be safe
 		cmd.Stdin = strings.NewReader(in)
 		var stderrBuf strings.Builder

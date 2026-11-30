@@ -1,14 +1,14 @@
 // Copyright (c) 2025, Daniel Martí <mvdan@mvdan.cc>
 // See LICENSE for licensing information
 
-package syntax
+package testenv
 
 import (
 	"os/exec"
 	"syscall"
 )
 
-func killCommandOnTestExit(cmd *exec.Cmd) {
+func killOnTestExit(cmd *exec.Cmd) {
 	// It's incredibly easy to let an external shell loop forever by accident.
 	// In those cases, kill it as soon as the Go test process finishes.
 	//
