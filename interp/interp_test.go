@@ -3628,6 +3628,13 @@ done <<< 2`,
 	{"enable -n shopt; builtin shopt 2>/dev/null; echo $?", "1\n"},
 	{"enable -n shopt; type shopt 2>/dev/null; type -t shopt; command -v shopt; echo $?", "1\n"},
 	{"enable -n shopt; enable shopt; shopt -q nullglob; echo $?", "1\n"},
+	{"enable -n declare; declare x=1 2>/dev/null; echo $? ${x-unset}", "127 unset\n"},
+	{"enable -n declare; enable declare; declare x=1; echo $x", "1\n"},
+	{"enable -n typeset; typeset x=1 2>/dev/null; echo $? ${x-unset}", "127 unset\n"},
+	{"enable -n export; export x=1 2>/dev/null; echo $? ${x-unset}", "127 unset\n"},
+	{"enable -n readonly; readonly x=1 2>/dev/null; echo $? ${x-unset}", "127 unset\n"},
+	{"f() { local x=1 2>/dev/null; echo $? ${x-unset}; }; enable -n local; f", "127 unset\n"},
+	{"enable -n let; { let x=1; } 2>/dev/null; echo $? ${x-unset}", "127 unset\n"},
 
 	// type
 	{"type", ""},
@@ -5565,6 +5572,18 @@ touch go; until [[ -e done ]]; do :; done; cat st; echo "$x"`,
 
 	{"sh() { :; }; sh -c 'echo foo'", ""},
 	{"sh() { :; }; command sh -c 'echo foo'", "foo\n"},
+
+	// A disabled declaration builtin runs as an external program.
+	{
+		`mkdir bin; printf 'for a; do echo "[$a]"; done\n' >bin/declare; chmod +x bin/declare; PATH=$PWD/bin:$PATH
+enable -n declare; x=5 declare -x a=$x "b=2 3" c a[1]=y d=(1 2)`,
+		"[-x]\n[a=]\n[b=2 3]\n[c]\n[a[1]=y]\n[d=(1 2)]\n",
+	},
+	{
+		`mkdir bin; printf 'for a; do echo "[$a]"; done\n' >bin/let; chmod +x bin/let; PATH=$PWD/bin:$PATH
+enable -n let; let "x = 1+2" y++`,
+		"[x = 1+2]\n[y++]\n",
+	},
 
 	// files without a shebang line are run as shell scripts; see issue #1065
 	{
