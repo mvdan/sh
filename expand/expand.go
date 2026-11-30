@@ -1095,7 +1095,7 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 				// element; joining and re-splitting them would lose
 				// fields when IFS is empty.
 				for j, elem := range elems {
-					if j > 0 && !flush() || !splitAdd(elem) {
+					if (j > 0 && !flush()) || !splitAdd(elem) {
 						return nil, errTooManyFields
 					}
 				}
@@ -1665,7 +1665,7 @@ func (e *expander) globDir(ps internal.Paths, base, dir string, matcher func(str
 			// does not follow symlinks for each of the directory entries.
 			// ReadDir is somewhat wasteful here, as we only want its error result,
 			// but we could try to reuse its result as per the TODO in [expander.glob].
-			if _, err := e.readDir2(ps.Join(fullDir, info.Name())); err != nil {
+			if _, err := e.readDir2(ps.Join(fullDir, name)); err != nil {
 				continue
 			}
 		} else if !mode.IsDir() {
