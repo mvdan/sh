@@ -34,7 +34,12 @@ func parseSignal(s string) (uint8, bool) {
 	if n == 0 { // only "0" itself, as a bare "SIG" matches the empty name
 		return 0, err == nil
 	}
-	return uint8(n), n > 0 && n < len(signalNames) && signalNames[n] != ""
+	return uint8(n), validSignal(n)
+}
+
+// validSignal reports whether n is one of [signalNames].
+func validSignal(n int) bool {
+	return n > 0 && n < len(signalNames) && signalNames[n] != ""
 }
 
 func isDone(done chan struct{}) bool {
@@ -169,7 +174,7 @@ func (r *Runner) jobsBuiltin(args []string) exitStatus {
 			switch code := bg.exit.code; {
 			case code == 0:
 				status = "Done"
-			case code > 128 && int(code-128) < len(signalNames) && signalNames[code-128] != "":
+			case validSignal(int(code) - 128):
 				status = "Terminated"
 			default:
 				status = fmt.Sprintf("Exit %d", code)
