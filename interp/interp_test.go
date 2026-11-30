@@ -5535,24 +5535,24 @@ touch go; until [[ -e done ]]; do :; done; cat st; echo "$x"`,
 		"mkdir -p 'a-*/d'; test -d $PWD/a-*/*",
 		"",
 	},
-	// A path element without unescaped metacharacters is looked up with its
-	// escapes intact, so a quoted one never matches, and a backslash from
-	// an unquoted expansion is kept rather than escaping the next character.
+	// A path element whose metacharacters are all quoted or escaped matches
+	// by the name it quotes. A backslash from an unquoted expansion escapes
+	// the next character, including a slash.
 	{
 		`mkdir 'a\b' 'a*' 'c[1]'; touch 'a\b/f' 'a*/g' 'c[1]/h' 'a*/i*j'; echo "a\b"/* "a*"/* "c[1]"/*; echo a\*/*; echo */"i*j" a?/'i*j'`,
-		"a\\b/* a*/* c[1]/*\na*/*\n*/i*j a?/i*j\n #IGNORE escapes are kept in literal path elements",
+		"a\\b/f a*/g a*/i*j c[1]/h\na*/g a*/i*j\na*/i*j a*/i*j\n",
 	},
 	{
 		`mkdir 'a\b' ab d; touch 'a\b/f' ab/g 'd/a\b' d/ab; x='a\b'; echo "$x"/* $x/*; echo */"$x" */$x`,
-		"a\\b/* a\\b/f\n*/a\\b d/a\\b\n #IGNORE escapes are kept in literal path elements",
+		"a\\b/f ab/g\nd/a\\b d/ab\n",
 	},
 	{
 		`mkdir a 'a\' 'a*'; touch a/b 'a\/e' 'a*/c'; x='a\'; echo $x/*; x='a*/c\'; echo $x`,
-		"a\\/e\na*/c\\\n #IGNORE escapes are kept in literal path elements",
+		"a/b\na*/c\n",
 	},
 	{
 		`shopt -s globstar; mkdir 'a*'; touch 'a*/b'; echo "**"/* "a*"/**`,
-		"**/* a*/**\n #IGNORE escapes are kept in literal path elements",
+		"**/* a*/ a*/b\n",
 	},
 
 	// windows does not reliably track last-access time, so -N is unix-only
