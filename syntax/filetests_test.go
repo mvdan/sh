@@ -6379,6 +6379,36 @@ var fileTests = []fileTestCase{
 			Redirs: []*Redirect{{Op: RdrOut, Word: litWord("/dev/null")}},
 		}, LangBash|LangMirBSDKorn|LangZsh),
 	),
+	// let arguments are regular words, so unquoted shell metacharacters
+	// should end them, yet these cases are wrongly parsed as arithmetic.
+	fileTest(
+		[]string{"let a|b"},
+		langFile(letClause(
+			&BinaryArithm{Op: Or, X: litWord("a"), Y: litWord("b")},
+		), LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"let a&&b||c"},
+		langFile(letClause(&BinaryArithm{
+			Op: OrArit,
+			X:  &BinaryArithm{Op: AndArit, X: litWord("a"), Y: litWord("b")},
+			Y:  litWord("c"),
+		}), LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"let a&b"},
+		langFile(letClause(
+			&BinaryArithm{Op: And, X: litWord("a"), Y: litWord("b")},
+		), LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"let a>b<c"},
+		langFile(letClause(&BinaryArithm{
+			Op: Lss,
+			X:  &BinaryArithm{Op: Gtr, X: litWord("a"), Y: litWord("b")},
+			Y:  litWord("c"),
+		}), LangBash|LangMirBSDKorn|LangZsh),
+	),
 	fileTest(
 		[]string{
 			`let a=(1 + 2) b=3+4`,
