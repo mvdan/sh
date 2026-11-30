@@ -66,6 +66,17 @@ func flagVal[T any](short, long string, val T, register func(*T, string, T, stri
 	return f
 }
 
+// formatFlags holds the names of the parser and printer flags as grouped in
+// ./shfmt.1.scd; using any of them disables EditorConfig.
+var formatFlags = make(map[string]bool)
+
+// formatFlagVal is like [flagVal], but also records the flag in [formatFlags].
+func formatFlagVal[T any](short, long string, val T, register func(*T, string, T, string)) *multiFlag[T] {
+	formatFlags[short] = true
+	formatFlags[long] = true
+	return flagVal(short, long, val, register)
+}
+
 var (
 	// Generic flags.
 	versionFlag = flagVal("", "version", false, flag.BoolVar)
@@ -77,21 +88,21 @@ var (
 	filename    = flagVal("", "filename", "", flag.StringVar)
 
 	// Parser flags.
-	lang     = flagVal("ln", "language-dialect", syntax.LangAuto, langVariantVar)
-	posix    = flagVal("p", "posix", false, flag.BoolVar)
-	simplify = flagVal("s", "simplify", false, flag.BoolVar)
+	lang     = formatFlagVal("ln", "language-dialect", syntax.LangAuto, langVariantVar)
+	posix    = formatFlagVal("p", "posix", false, flag.BoolVar)
+	simplify = formatFlagVal("s", "simplify", false, flag.BoolVar)
 	// TODO: when promoting exp.recover to a stable flag, add it as an EditorConfig knob too, and perhaps rename to recover-errors
 	expRecover = flagVal("", "exp.recover", 0, flag.IntVar)
 
 	// Printer flags.
-	indent      = flagVal("i", "indent", 0, flag.UintVar)
-	binNext     = flagVal("bn", "binary-next-line", false, flag.BoolVar)
-	caseIndent  = flagVal("ci", "case-indent", false, flag.BoolVar)
-	spaceRedirs = flagVal("sr", "space-redirects", false, flag.BoolVar)
-	keepPadding = flagVal("kp", "keep-padding", false, flag.BoolVar)
-	funcNext    = flagVal("fn", "func-next-line", false, flag.BoolVar)
-	blockNext   = flagVal("bl", "block-next-line", false, flag.BoolVar)
-	minify      = flagVal("mn", "minify", false, flag.BoolVar)
+	indent      = formatFlagVal("i", "indent", 0, flag.UintVar)
+	binNext     = formatFlagVal("bn", "binary-next-line", false, flag.BoolVar)
+	caseIndent  = formatFlagVal("ci", "case-indent", false, flag.BoolVar)
+	spaceRedirs = formatFlagVal("sr", "space-redirects", false, flag.BoolVar)
+	keepPadding = formatFlagVal("kp", "keep-padding", false, flag.BoolVar)
+	funcNext    = formatFlagVal("fn", "func-next-line", false, flag.BoolVar)
+	blockNext   = formatFlagVal("bl", "block-next-line", false, flag.BoolVar)
+	minify      = formatFlagVal("mn", "minify", false, flag.BoolVar)
 
 	// Utility flags.
 	find     = flagVal("f", "find", "false", boolStringVar)
@@ -195,20 +206,7 @@ For more information and to report bugs, see https://github.com/mvdan/sh.
 	}
 	simplify.val = simplify.val || minify.val
 	flag.Visit(func(f *flag.Flag) {
-		// This list should be in sync with the grouping of parser and printer options
-		// as shown by ./shfmt.1.scd.
-		switch f.Name {
-		case lang.short, lang.long,
-			posix.short, posix.long,
-			simplify.short, simplify.long,
-			indent.short, indent.long,
-			binNext.short, binNext.long,
-			caseIndent.short, caseIndent.long,
-			spaceRedirs.short, spaceRedirs.long,
-			keepPadding.short, keepPadding.long,
-			funcNext.short, funcNext.long,
-			blockNext.short, blockNext.long,
-			minify.short, minify.long:
+		if formatFlags[f.Name] {
 			useEditorConfig = false
 		}
 	})
