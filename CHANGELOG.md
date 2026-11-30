@@ -6,8 +6,15 @@ This release brings the interpreter much closer to Bash and hardens it
 against untrusted scripts, so that it fails gracefully rather than
 crashing or exhausting memory.
 
-Note that, like Bash, the last command of a pipeline now runs in a subshell,
-so `cmd | read x` no longer sets `x` unless the `lastpipe` option is set.
+Some of these interpreter fixes may break existing scripts run with `interp`
+or `gosh`, as they now behave like Bash:
+
+- The last command of a pipeline runs in a subshell, so `cmd | read x` no
+  longer sets `x` unless the `lastpipe` option is set.
+- Unquoted backslashes are removed from assignment values, redirection
+  targets, case words, and here-strings, as they already were from command
+  arguments. For example, `x=C:\dir` now assigns `C:dir`. Quote Windows
+  paths, as in `x='C:\dir'`, or use forward slashes.
 
 - **cmd/shfmt**
   - Add `-bl, --block-next-line` and `block_next_line` to place `{`, `then`, and `do` on their own lines - #721
