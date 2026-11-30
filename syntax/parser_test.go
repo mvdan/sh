@@ -3216,19 +3216,16 @@ func TestParseRecoverErrors(t *testing.T) {
 			wantMissing: 1,
 		},
 		{
-			// The missing closing token is not recovered.
-			src:     "${ incomp",
-			wantErr: true,
+			src:         "${ incomp",
+			wantMissing: 1,
 		},
 		{
-			// The missing closing token is not recovered.
-			src:     "${|incomp",
-			wantErr: true,
+			src:         "${|incomp",
+			wantMissing: 1,
 		},
 		{
-			// The missing closing token is not recovered.
-			src:     "[[ incomp",
-			wantErr: true,
+			src:         "[[ incomp",
+			wantMissing: 1,
 		},
 		{
 			src:         "incomp | ",

@@ -1067,6 +1067,18 @@ func (p *Parser) closedQuote(lpos Pos, quote token) Pos {
 	return pos
 }
 
+// matchedRsrv is like [Parser.matched] for closing reserved words.
+func (p *Parser) matchedRsrv(lpos Pos, left, right token) Pos {
+	pos, ok := p.gotRsrv(right.String())
+	if !ok {
+		if p.recoverError() {
+			return recoveredPos
+		}
+		p.matchingErr(lpos, left, right)
+	}
+	return pos
+}
+
 func (p *Parser) matched(lpos Pos, left, right token) Pos {
 	pos := p.pos
 	if !p.got(right) {
@@ -1425,11 +1437,7 @@ func (p *Parser) wordPart() WordPart {
 			p.next()
 			cs.Stmts, cs.Last = p.stmtList("}")
 			p.postNested(old)
-			pos, ok := p.gotRsrv("}")
-			if !ok {
-				p.matchingErr(cs.Left, dollBrace, rightBrace)
-			}
-			cs.Right = pos
+			cs.Right = p.matchedRsrv(cs.Left, dollBrace, rightBrace)
 			return cs
 		default:
 			return p.paramExp()
@@ -2808,13 +2816,7 @@ func zshLbraceEnd(s string) int {
 func (p *Parser) blockBody(lbrace Pos) *Block {
 	b := &Block{Lbrace: lbrace}
 	b.Stmts, b.Last = p.followStmts("{", b.Lbrace, "}")
-	if pos, ok := p.gotRsrv("}"); ok {
-		b.Rbrace = pos
-	} else if p.recoverError() {
-		b.Rbrace = recoveredPos
-	} else {
-		p.matchingErr(b.Lbrace, leftBrace, rightBrace)
-	}
+	b.Rbrace = p.matchedRsrv(b.Lbrace, leftBrace, rightBrace)
 	return b
 }
 
@@ -3166,14 +3168,11 @@ func (p *Parser) testClause(s *Stmt) {
 	if tc.X = p.testExprBinary(false); tc.X == nil {
 		p.followErrExp(tc.Left, dblLeftBrack)
 	}
-	tc.Right = p.pos
 	// Like the comments in a for clause's header,
 	// the comments inside the test belong to its statement.
 	s.Comments = append(s.Comments, p.accComs...)
 	p.accComs = nil
-	if _, ok := p.gotRsrv("]]"); !ok {
-		p.matchingErr(tc.Left, dblLeftBrack, dblRightBrack)
-	}
+	tc.Right = p.matchedRsrv(tc.Left, dblLeftBrack, dblRightBrack)
 	p.postNested(old)
 	s.Cmd = tc
 }
