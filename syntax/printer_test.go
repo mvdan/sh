@@ -1940,9 +1940,8 @@ func TestPrintSingleLine(t *testing.T) {
 			"<<EOF\n$(a; b)\nEOF",
 		},
 		{
-			// SingleLine is ignored within <<- heredoc bodies.
 			"<<-EOF\n\t$(a\n\tb)\nEOF",
-			"<<-EOF\n\t$(\n\t\ta\n\t\tb\n\t)\nEOF",
+			"<<-EOF\n\t$(a; b)\nEOF",
 		},
 	}
 	parser := NewParser(KeepComments(true))

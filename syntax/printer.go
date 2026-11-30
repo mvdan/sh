@@ -263,13 +263,8 @@ func (c *colCounter) Reset(w io.Writer) {
 	c.Writer.Reset(w)
 }
 
-// Printer holds the internal state of the printing mechanism of a
-// program.
-type Printer struct {
-	w         bufWriter
-	tabWriter *tabwriter.Writer
-	cols      colCounter // used for [KeepPadding]
-
+// printerOptions holds the options set via [PrinterOption].
+type printerOptions struct {
 	indentSpaces   uint
 	binNextLine    bool
 	swtCaseIndent  bool
@@ -279,6 +274,16 @@ type Printer struct {
 	singleLine     bool
 	funcNextLine   bool
 	blockNextLine  bool
+}
+
+// Printer holds the internal state of the printing mechanism of a
+// program.
+type Printer struct {
+	w         bufWriter
+	tabWriter *tabwriter.Writer
+	cols      colCounter // used for [KeepPadding]
+
+	printerOptions
 
 	wantSpace wantSpaceState // whether space is required or has been written
 
@@ -602,19 +607,9 @@ func (p *Printer) flushHeredocs() {
 					firstIndent: -1,
 				}
 				p.tabsPrinter = &Printer{
-					w: &extra,
-
-					// The options need to persist.
-					indentSpaces:   p.indentSpaces,
-					binNextLine:    p.binNextLine,
-					swtCaseIndent:  p.swtCaseIndent,
-					spaceRedirects: p.spaceRedirects,
-					keepPadding:    p.keepPadding,
-					minify:         p.minify,
-					funcNextLine:   p.funcNextLine,
-					blockNextLine:  p.blockNextLine,
-
-					line: r.Hdoc.Pos().Line(),
+					w:              &extra,
+					printerOptions: p.printerOptions,
+					line:           r.Hdoc.Pos().Line(),
 				}
 				p.tabsPrinter.hdocBody(r)
 			}
