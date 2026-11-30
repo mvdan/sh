@@ -1302,6 +1302,20 @@ func (e *expander) quotedElemFields(pe *syntax.ParamExp, p param) (elems []strin
 	return elems, false, nil
 }
 
+// slicePos clamps a slice offset or length n to a sequence of the given size,
+// where a negative n counts from the end.
+func slicePos(n, size int) int {
+	if n < 0 {
+		n = size + n
+		if n < 0 {
+			n = size
+		}
+	} else if n > size {
+		n = size
+	}
+	return n
+}
+
 // sliceElems applies ${var:offset:length} slicing to a list of elements.
 // When positional is true, $0 is prepended to the list before slicing.
 // In bash, positional parameter offsets ($@ and $*) are 1-based and
@@ -1315,17 +1329,6 @@ func (e *expander) sliceElems(pe *syntax.ParamExp, elems []string, indexes []int
 	}
 	if positional {
 		elems = append([]string{e.Env.Get("0").Str}, elems...)
-	}
-	slicePos := func(n int) int {
-		if n < 0 {
-			n = len(elems) + n
-			if n < 0 {
-				n = len(elems)
-			}
-		} else if n > len(elems) {
-			n = len(elems)
-		}
-		return n
 	}
 	if pe.Slice.Offset != nil {
 		offset, err := e.arithm(pe.Slice.Offset)
@@ -1345,7 +1348,7 @@ func (e *expander) sliceElems(pe *syntax.ParamExp, elems []string, indexes []int
 			pos, _ := slices.BinarySearch(indexes, offset)
 			elems = elems[pos:]
 		} else {
-			elems = elems[slicePos(offset):]
+			elems = elems[slicePos(offset, len(elems)):]
 		}
 	}
 	if pe.Slice.Length != nil {
@@ -1353,7 +1356,7 @@ func (e *expander) sliceElems(pe *syntax.ParamExp, elems []string, indexes []int
 		if err != nil {
 			return elems
 		}
-		elems = elems[:slicePos(length)]
+		elems = elems[:slicePos(length, len(elems))]
 	}
 	return elems
 }

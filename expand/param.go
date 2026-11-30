@@ -418,22 +418,11 @@ func (e *expander) paramExpResolved(pe *syntax.ParamExp, p param, quoted bool) (
 		if !isList {
 			// The offset and length are in characters, not bytes.
 			rs := []rune(str)
-			slicePos := func(n int) int {
-				if n < 0 {
-					n = len(rs) + n
-					if n < 0 {
-						n = len(rs)
-					}
-				} else if n > len(rs) {
-					n = len(rs)
-				}
-				return n
-			}
 			if pe.Slice.Offset != nil {
-				rs = rs[slicePos(sliceOffset):]
+				rs = rs[slicePos(sliceOffset, len(rs)):]
 			}
 			if pe.Slice.Length != nil {
-				rs = rs[:slicePos(sliceLen)]
+				rs = rs[:slicePos(sliceLen, len(rs))]
 			}
 			return string(rs), nil
 		} // else, elems are already sliced
