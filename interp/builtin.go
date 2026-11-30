@@ -316,13 +316,19 @@ dispatch:
 		}
 
 		for _, arg := range fp.args() {
-			if name, sub, ok := cutElemSubscript(arg); vars && ok {
+			if vars && nameref {
+				// Like Bash, -n only unsets namerefs themselves,
+				// but a readonly variable is still an error.
+				if vr := r.lookupVar(arg); vr.Kind == expand.NameRef || vr.ReadOnly {
+					checkVar(r.varErr(r.writeEnv.unset(arg)))
+				}
+			} else if name, sub, ok := cutElemSubscript(arg); vars && ok {
 				checkVar(r.unsetElem(name, sub))
 				if r.stop(ctx) {
 					break // an error in the subscript
 				}
 			} else if vars && r.lookupVar(arg).Declared() {
-				checkVar(r.delVar(arg, nameref))
+				checkVar(r.delVar(arg))
 			} else if _, ok := r.Funcs[arg]; ok && funcs {
 				r.unshareFuncs()
 				delete(r.Funcs, arg)
@@ -984,7 +990,7 @@ dispatch:
 			exit.code = 2
 			return exit
 		}
-		r.delVar("OPTARG", false)
+		r.delVar("OPTARG")
 		switch {
 		case opt == '?' && diagnostics && !done:
 			r.errf("getopts: illegal option -- %q\n", optarg)

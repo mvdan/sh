@@ -417,12 +417,9 @@ func (r *Runner) failVar(format string, args ...any) error {
 }
 
 // delVar unsets a variable, reporting any error like [Runner.varErr].
-// A nameref unsets the variable it refers to, unless nameref is true,
-// like `unset -n`.
-func (r *Runner) delVar(name string, nameref bool) error {
-	if !nameref {
-		name, _ = r.resolveName(name)
-	}
+// A nameref unsets the variable it refers to.
+func (r *Runner) delVar(name string) error {
+	name, _ = r.resolveName(name)
 	return r.varErr(r.writeEnv.unset(name))
 }
 
@@ -565,7 +562,7 @@ func (r *Runner) unsetElem(name, sub string) error {
 	switch vr.Kind {
 	case expand.Indexed:
 		if sub == "@" || sub == "*" {
-			return r.delVar(name, false)
+			return r.delVar(name)
 		}
 		expr, err := syntax.NewParser().Arithmetic(strings.NewReader(sub))
 		if err != nil {
@@ -589,7 +586,7 @@ func (r *Runner) unsetElem(name, sub string) error {
 		return r.setVar(name, vr)
 	case expand.Associative:
 		if sub == "@" || sub == "*" {
-			return r.delVar(name, false)
+			return r.delVar(name)
 		}
 		// TODO: only clone when inside a subshell and getting a var from outside for the first time
 		vr.Map = maps.Clone(vr.Map)
@@ -598,7 +595,7 @@ func (r *Runner) unsetElem(name, sub string) error {
 	case expand.String:
 		// A scalar can be unset via subscript zero.
 		if sub == "0" {
-			return r.delVar(name, false)
+			return r.delVar(name)
 		}
 		return r.failVar("unset: %s: not an array variable", name)
 	}
