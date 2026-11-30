@@ -298,9 +298,9 @@ dispatch:
 		vars := true
 		funcs := true
 		nameref := false
-	unsetOpts:
-		for i, arg := range args {
-			switch arg {
+		fp := flagParser{remaining: args}
+		for fp.more() {
+			switch flag := fp.flag(); flag {
 			case "-v":
 				funcs = false
 			case "-f":
@@ -308,12 +308,14 @@ dispatch:
 			case "-n":
 				nameref = true
 			default:
-				args = args[i:]
-				break unsetOpts
+				return failf(2, "unset: invalid option %q\n", flag)
 			}
 		}
+		if !vars && !funcs {
+			return failf(1, "unset: cannot simultaneously unset a function and a variable\n")
+		}
 
-		for _, arg := range args {
+		for _, arg := range fp.args() {
 			if name, sub, ok := cutElemSubscript(arg); vars && ok {
 				checkVar(r.unsetElem(name, sub))
 				if r.stop(ctx) {
