@@ -118,23 +118,43 @@ func TestWalk(t *testing.T) {
 	}
 }
 
-func TestWalkIfClauseComments(t *testing.T) {
+func TestWalkComments(t *testing.T) {
 	t.Parallel()
-	// Comments aligned with "else" or "fi" are attached to IfClause.Last.
-	in := "if a; then\n\tb\n# document the else\nelse\n\tc\n# document the fi\nfi\n"
-	prog, err := NewParser(KeepComments(true)).Parse(strings.NewReader(in), "")
-	if err != nil {
-		t.Fatal(err)
+	tests := []struct {
+		in   string
+		want []string
+	}{
+		// Comments aligned with "else" or "fi" are attached to IfClause.Last.
+		{
+			"if a; then\n\tb\n# document the else\nelse\n\tc\n# document the fi\nfi\n",
+			[]string{" document the else", " document the fi"},
+		},
+		// Comments after ";;" are attached to the previous CaseItem.Comments,
+		// except those right before the next pattern and aligned with it,
+		// but only the first trailing one is walked.
+		{
+			"case x in\n  a) : ;; # inline\n  # standalone\nb) : ;;\nesac\n",
+			[]string{" inline"},
+		},
+		{
+			"case i in\nx)\n\ta\n\t;;\n\t#a\n#b\n\t#c\ny) ;;\nesac\n",
+			[]string{"a"},
+		},
 	}
-	var comments []string
-	for node := range Preorder(prog) {
-		if c, ok := node.(*Comment); ok {
-			comments = append(comments, c.Text)
+	for _, test := range tests {
+		prog, err := NewParser(KeepComments(true)).Parse(strings.NewReader(test.in), "")
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	want := []string{" document the else", " document the fi"}
-	if !slices.Equal(comments, want) {
-		t.Fatalf("walked comments %q, want %q", comments, want)
+		var comments []string
+		for node := range Preorder(prog) {
+			if c, ok := node.(*Comment); ok {
+				comments = append(comments, c.Text)
+			}
+		}
+		if !slices.Equal(comments, test.want) {
+			t.Errorf("walked comments %q in %q, want %q", comments, test.in, test.want)
+		}
 	}
 }
 
