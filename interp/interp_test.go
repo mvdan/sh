@@ -343,6 +343,10 @@ var runTests = []runTest{
 	{`echo -e 'before\x00after'`, "before\x00after\n"},
 	{"echo -x foo", "-x foo\n"},
 	{"echo -e -x -e foo", "-x -e foo\n"},
+	{`echo -ne 'a\tb'`, "-ne a\\tb\n #IGNORE combined flags are not parsed"},
+	{`echo -nx 'a\tb'`, "-nx a\\tb\n"},
+	{`echo - -n`, "- -n\n"},
+	{`echo -e -E 'a\tb'; echo -eE 'a\tb'; echo -Ee 'a\tb'`, "a\tb\n-eE a\\tb\n-Ee a\\tb\n #IGNORE combined flags are not parsed, and -E does not undo -e"},
 	{`echo -e 'a\cb' c; echo -e '\c'; echo -e d 'e\c' f; echo -E 'g\c'`, "ad eg\\c\n"},
 	{`echo -e '%s' 'a%%b' '%'`, "%s a%%b %\n"},
 
