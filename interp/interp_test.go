@@ -5226,6 +5226,10 @@ echo "${m[k]}"; declare -p a || echo unset`,
 		"read 0ab",
 		"read: invalid identifier \"0ab\"\nexit status 2 #JUSTERR",
 	},
+	// An invalid identifier exits with status 1, unlike an invalid option.
+	{"read - <<< x 2>/dev/null; echo $?", "2\n #IGNORE invalid identifiers exit with status 2"},
+	{"mapfile - <<< x 2>/dev/null; echo $?", "2\n #IGNORE invalid identifiers exit with status 2"},
+	{"getopts a - 2>/dev/null; echo $?", "2\n #IGNORE invalid identifiers exit with status 2"},
 	{
 		"read <<< foo; echo $REPLY",
 		"foo\n",
