@@ -729,13 +729,7 @@ dispatch:
 		}
 		exit.code = last
 	case "dirs":
-		for i, dir := range slices.Backward(r.dirStack) {
-			r.outf("%s", dir)
-			if i > 0 {
-				r.out(" ")
-			}
-		}
-		r.out("\n")
+		r.printDirs()
 	case "pushd":
 		change := true
 		if len(args) > 0 && args[0] == "-n" {
@@ -762,7 +756,7 @@ dispatch:
 				exit.code = code
 				return exit
 			}
-			r.builtin(ctx, syntax.Pos{}, "dirs", nil)
+			r.printDirs()
 		case 1:
 			if change {
 				r.dirStack = append(r.dirStack, r.Dir)
@@ -775,7 +769,7 @@ dispatch:
 				r.dirStack = append(r.dirStack, args[0])
 				swap()
 			}
-			r.builtin(ctx, syntax.Pos{}, "dirs", nil)
+			r.printDirs()
 		default:
 			return failf(2, "pushd: too many arguments\n")
 		}
@@ -801,7 +795,7 @@ dispatch:
 			} else {
 				r.dirStack[len(r.dirStack)-1] = oldtop
 			}
-			r.builtin(ctx, syntax.Pos{}, "dirs", nil)
+			r.printDirs()
 		default:
 			return failf(2, "popd: invalid argument\n")
 		}
@@ -1249,6 +1243,17 @@ func mapfileSplit(delim byte, dropDelim bool) bufio.SplitFunc {
 		// Request more data.
 		return 0, nil, nil
 	}
+}
+
+// printDirs prints the directory stack like `dirs`, top first.
+func (r *Runner) printDirs() {
+	for i, dir := range slices.Backward(r.dirStack) {
+		r.out(dir)
+		if i > 0 {
+			r.out(" ")
+		}
+	}
+	r.out("\n")
 }
 
 func (r *Runner) printOptLine(name string, enabled, supported bool) {
