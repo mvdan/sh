@@ -38,8 +38,8 @@ func Walk(node Node, f func(Node) bool) {
 		walkList(node.Redirs, f)
 	case *Assign:
 		walkNilable(node.Name, f)
-		walkNilable(node.Value, f)
 		walkNilable(node.Index, f)
+		walkNilable(node.Value, f)
 		walkNilable(node.Array, f)
 	case *Redirect:
 		walkNilable(node.N, f)
@@ -110,6 +110,7 @@ func Walk(node Node, f func(Node) bool) {
 		walkNilable(node.NestedParam, f)
 		walkNilable(node.Index, f)
 		walkList(node.Subscripts, f)
+		walkList(node.Modifiers, f)
 		if node.Slice != nil {
 			walkNilable(node.Slice.Offset, f)
 			walkNilable(node.Slice.Length, f)
@@ -166,6 +167,7 @@ func Walk(node Node, f func(Node) bool) {
 		Walk(node.X, f)
 	case *DeclClause:
 		walkList(node.Assigns, f)
+		Walk(node.Variant, f)
 		walkList(node.Args, f)
 	case *ArrayExpr:
 		walkList(node.Elems, f)

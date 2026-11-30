@@ -166,9 +166,8 @@ func TestWalkFileTests(t *testing.T) {
 			}
 		}
 	}
-	// These should be empty.
-	qt.Check(t, qt.DeepEquals(slices.Sorted(maps.Keys(unvisited)), []string{"DeclClause.Variant", "ParamExp.Modifiers"}))
-	qt.Check(t, qt.DeepEquals(slices.Sorted(maps.Keys(unordered)), []string{"*syntax.Assign"}))
+	qt.Check(t, qt.DeepEquals(slices.Sorted(maps.Keys(unvisited)), []string(nil)))
+	qt.Check(t, qt.DeepEquals(slices.Sorted(maps.Keys(unordered)), []string(nil)))
 }
 
 var nodeType = reflect.TypeFor[Node]()
