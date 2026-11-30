@@ -148,7 +148,8 @@ func (e *expander) arithmExpr(expr syntax.ArithmExpr) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		return binArit(expr.Op, left, right)
+		n, err := binArit(expr.Op, int64(left), int64(right))
+		return int(n), err
 	case *syntax.FlagsArithm, *syntax.CallArithm: // e.g. zsh's ${a[(r)b]} or abs(-5)
 		return 0, fmt.Errorf("unsupported")
 	default:
@@ -373,49 +374,20 @@ func (e *expander) assgnArit(b *syntax.BinaryArithm) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	arg_, err := e.arithm(b.Y)
+	arg, err := e.arithm(b.Y)
 	if err != nil {
 		return 0, err
 	}
-	arg := int64(arg_)
-	var val int64
+	val := int64(arg)
 	if b.Op != syntax.Assgn {
 		// A plain assignment does not need the old value.
 		old, err := e.arithmValue(oldStr)
 		if err != nil {
 			return 0, err
 		}
-		val = int64(old)
-	}
-	switch b.Op {
-	case syntax.Assgn:
-		val = arg
-	case syntax.AddAssgn:
-		val += arg
-	case syntax.SubAssgn:
-		val -= arg
-	case syntax.MulAssgn:
-		val *= arg
-	case syntax.QuoAssgn:
-		if arg == 0 {
-			return 0, fmt.Errorf("division by zero")
+		if val, err = binArit(assgnBinOp(b.Op), int64(old), val); err != nil {
+			return 0, err
 		}
-		val /= arg
-	case syntax.RemAssgn:
-		if arg == 0 {
-			return 0, fmt.Errorf("division by zero")
-		}
-		val %= arg
-	case syntax.AndAssgn:
-		val &= arg
-	case syntax.OrAssgn:
-		val |= arg
-	case syntax.XorAssgn:
-		val ^= arg
-	case syntax.ShlAssgn:
-		val <<= uint(arg)
-	case syntax.ShrAssgn:
-		val >>= uint(arg)
 	}
 	// Get the variable again, as evaluating an expression like
 	// a[0] = (a[1] = 5) may have modified other elements.
@@ -425,8 +397,36 @@ func (e *expander) assgnArit(b *syntax.BinaryArithm) (int, error) {
 	return int(val), nil
 }
 
-func intPow(a, b int) int {
-	p := 1
+// assgnBinOp returns the binary operator applied by an assignment operator
+// such as `+=`.
+func assgnBinOp(op syntax.BinAritOperator) syntax.BinAritOperator {
+	switch op {
+	case syntax.AddAssgn:
+		return syntax.Add
+	case syntax.SubAssgn:
+		return syntax.Sub
+	case syntax.MulAssgn:
+		return syntax.Mul
+	case syntax.QuoAssgn:
+		return syntax.Quo
+	case syntax.RemAssgn:
+		return syntax.Rem
+	case syntax.AndAssgn:
+		return syntax.And
+	case syntax.OrAssgn:
+		return syntax.Or
+	case syntax.XorAssgn:
+		return syntax.Xor
+	case syntax.ShlAssgn:
+		return syntax.Shl
+	case syntax.ShrAssgn:
+		return syntax.Shr
+	}
+	panic(fmt.Sprintf("unexpected assignment operator: %q", op))
+}
+
+func intPow(a, b int64) int64 {
+	p := int64(1)
 	for b > 0 {
 		if b&1 != 0 {
 			p *= a
@@ -437,7 +437,9 @@ func intPow(a, b int) int {
 	return p
 }
 
-func binArit(op syntax.BinAritOperator, x, y int) (int, error) {
+// binArit evaluates a binary operator in int64, as assignments store
+// the full result even where int is 32 bits wide.
+func binArit(op syntax.BinAritOperator, x, y int64) (int64, error) {
 	switch op {
 	case syntax.Add:
 		return x + y, nil
@@ -461,17 +463,17 @@ func binArit(op syntax.BinAritOperator, x, y int) (int, error) {
 		}
 		return intPow(x, y), nil
 	case syntax.Eql:
-		return oneIf(x == y), nil
+		return int64(oneIf(x == y)), nil
 	case syntax.Gtr:
-		return oneIf(x > y), nil
+		return int64(oneIf(x > y)), nil
 	case syntax.Lss:
-		return oneIf(x < y), nil
+		return int64(oneIf(x < y)), nil
 	case syntax.Neq:
-		return oneIf(x != y), nil
+		return int64(oneIf(x != y)), nil
 	case syntax.Leq:
-		return oneIf(x <= y), nil
+		return int64(oneIf(x <= y)), nil
 	case syntax.Geq:
-		return oneIf(x >= y), nil
+		return int64(oneIf(x >= y)), nil
 	case syntax.And:
 		return x & y, nil
 	case syntax.Or:
