@@ -15,8 +15,14 @@ import (
 
 // posixSpecialBuiltins are the ones POSIX calls special, listed by `enable -s`.
 var posixSpecialBuiltins = []string{
-	":", ".", "break", "continue", "eval", "exec", "exit", "export",
+	".", ":", "break", "continue", "eval", "exec", "exit", "export",
 	"readonly", "return", "set", "shift", "source", "times", "trap", "unset",
+}
+
+// bashBuiltin reports whether bash has a builtin by this name, which `enable` lists.
+// POSIX lists newgrp as a builtin, but bash leaves it to an external program.
+func bashBuiltin(name string) bool {
+	return IsBuiltin(name) && name != "newgrp"
 }
 
 // isBuiltin is like [IsBuiltin], but leaves out the builtins turned off
@@ -26,10 +32,9 @@ func (r *Runner) isBuiltin(name string) bool {
 }
 
 // runEnable implements the enable builtin. Disabling a builtin makes the shell
-// fall through to the exec handler for that name, which is the point of the
-// builtin in bash too — running the real /bin/echo, say.
+// fall through to the exec handler for that name, like in bash.
 func (r *Runner) runEnable(args []string) exitStatus {
-	var disable, printAll, reusable, specialOnly bool
+	var disable, printAll, specialOnly bool
 	rest := args
 	for len(rest) > 0 && strings.HasPrefix(rest[0], "-") && len(rest[0]) > 1 {
 		flag := rest[0]
@@ -44,7 +49,7 @@ func (r *Runner) runEnable(args []string) exitStatus {
 			case 'a':
 				printAll = true
 			case 'p':
-				reusable = true
+				// Only picks the output format, which is the only one we have.
 			case 's':
 				specialOnly = true
 			case 'd', 'f':
@@ -60,14 +65,18 @@ func (r *Runner) runEnable(args []string) exitStatus {
 	}
 
 	if len(rest) == 0 {
-		names := slices.Sorted(maps.Keys(helpTable))
-		if specialOnly {
-			names = posixSpecialBuiltins
+		names := posixSpecialBuiltins
+		if !specialOnly {
+			names = slices.Sorted(maps.Keys(helpTable))
 		}
 		for _, name := range names {
+			if !bashBuiltin(name) {
+				continue // such as a keyword with its own help entry
+			}
 			off := r.disabledBuiltins[name]
-			// Without -a or -p, bash lists only the enabled builtins.
-			if off && !printAll && !reusable {
+			// Like bash, -a lists all builtins, -n the disabled ones,
+			// and otherwise only the enabled ones are listed.
+			if !printAll && off != disable {
 				continue
 			}
 			if off {
@@ -81,7 +90,7 @@ func (r *Runner) runEnable(args []string) exitStatus {
 
 	exit := exitStatus{}
 	for _, name := range rest {
-		if !IsBuiltin(name) {
+		if !bashBuiltin(name) {
 			r.errf("enable: %s: not a shell builtin\n", name)
 			exit.code = 1
 			continue

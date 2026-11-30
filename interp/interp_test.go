@@ -3623,6 +3623,22 @@ done <<< 2`,
 	},
 
 	// enable
+	{
+		"enable",
+		"enable .\nenable :\nenable [\nenable alias\nenable bg\nenable bind\nenable break\nenable builtin\nenable caller\nenable cd\nenable command\nenable compgen\nenable complete\nenable compopt\nenable continue\nenable declare\nenable dirs\nenable disown\nenable echo\nenable enable\nenable eval\nenable exec\nenable exit\nenable export\nenable false\nenable fc\nenable fg\nenable getopts\nenable hash\nenable help\nenable history\nenable jobs\nenable kill\nenable let\nenable local\nenable logout\nenable mapfile\nenable popd\nenable printf\nenable pushd\nenable pwd\nenable read\nenable readarray\nenable readonly\nenable return\nenable set\nenable shift\nenable shopt\nenable source\nenable suspend\nenable test\nenable times\nenable trap\nenable true\nenable type\nenable typeset\nenable ulimit\nenable umask\nenable unalias\nenable unset\nenable wait\n",
+	},
+	{
+		"enable -s",
+		"enable .\nenable :\nenable break\nenable continue\nenable eval\nenable exec\nenable exit\nenable export\nenable readonly\nenable return\nenable set\nenable shift\nenable source\nenable times\nenable trap\nenable unset\n",
+	},
+	{"enable -n pwd shopt; enable -n", "enable -n pwd\nenable -n shopt\n"},
+	{"enable -n -- shopt; enable -n -p", "enable -n shopt\n"},
+	{"enable -n pwd; enable -n export; enable -n -s", "enable -n export\n"},
+	{"enable -n export; enable -s -a", "enable .\nenable :\nenable break\nenable continue\nenable eval\nenable exec\nenable exit\nenable -n export\nenable readonly\nenable return\nenable set\nenable shift\nenable source\nenable times\nenable trap\nenable unset\n"},
+	{"enable -n shopt; enable -s; enable -p -s", "enable .\nenable :\nenable break\nenable continue\nenable eval\nenable exec\nenable exit\nenable export\nenable readonly\nenable return\nenable set\nenable shift\nenable source\nenable times\nenable trap\nenable unset\nenable .\nenable :\nenable break\nenable continue\nenable eval\nenable exec\nenable exit\nenable export\nenable readonly\nenable return\nenable set\nenable shift\nenable source\nenable times\nenable trap\nenable unset\n"},
+	{"enable nosuch 2>/dev/null; echo $?", "1\n"},
+	{"enable -n for 2>/dev/null; echo $?", "1\n"},
+	{"enable -z 2>/dev/null; echo $?", "2\n"},
 	{"enable -n shopt; shopt -s nullglob 2>/dev/null; echo $?", "127\n"},
 	{"enable -n shopt; command shopt 2>/dev/null; echo $?", "127\n"},
 	{"enable -n shopt; builtin shopt 2>/dev/null; echo $?", "1\n"},
@@ -3635,6 +3651,7 @@ done <<< 2`,
 	{"enable -n readonly; readonly x=1 2>/dev/null; echo $? ${x-unset}", "127 unset\n"},
 	{"f() { local x=1 2>/dev/null; echo $? ${x-unset}; }; enable -n local; f", "127 unset\n"},
 	{"enable -n let; { let x=1; } 2>/dev/null; echo $? ${x-unset}", "127 unset\n"},
+	{"enable -n newgrp 2>/dev/null; echo $?", "1\n"},
 
 	// type
 	{"type", ""},
