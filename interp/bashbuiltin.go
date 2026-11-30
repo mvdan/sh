@@ -9,8 +9,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-
-	"mvdan.cc/sh/v3/syntax"
 )
 
 // posixSpecialBuiltins are the ones POSIX calls special, listed by `enable -s`.
@@ -18,6 +16,10 @@ var posixSpecialBuiltins = []string{
 	".", ":", "break", "continue", "eval", "exec", "exit", "export",
 	"readonly", "return", "set", "shift", "source", "times", "trap", "unset",
 }
+
+// declBuiltins are parsed as declaration or let clauses rather than calls,
+// so `enable -n` cannot turn them off.
+var declBuiltins = []string{"declare", "export", "let", "local", "readonly", "typeset"}
 
 // bashBuiltin reports whether bash has a builtin by this name, which `enable` lists.
 // POSIX lists newgrp as a builtin, but bash leaves it to an external program.
@@ -99,62 +101,15 @@ func (r *Runner) runEnable(args []string) exitStatus {
 			delete(r.disabledBuiltins, name)
 			continue
 		}
+		if slices.Contains(declBuiltins, name) {
+			r.errf("enable: %s: disabling this builtin is not supported\n", name)
+			exit.code = 1
+			continue
+		}
 		if r.disabledBuiltins == nil {
 			r.disabledBuiltins = make(map[string]bool)
 		}
 		r.disabledBuiltins[name] = true
 	}
 	return exit
-}
-
-// declClauseFields rebuilds the arguments of a declaration clause as bash
-// passes them to a command, used once `enable -n` turned its builtin off.
-// Like in bash, assignments are expanded without splitting or globbing,
-// and array values are passed as written.
-func (r *Runner) declClauseFields(cm *syntax.DeclClause) []string {
-	fields := []string{cm.Variant.Value}
-	printer := syntax.NewPrinter()
-	for _, as := range cm.Args {
-		if as.Name == nil {
-			fields = append(fields, r.fields(as.Value)...)
-			continue
-		}
-		var sb strings.Builder
-		if as.Index == nil && as.Array == nil {
-			sb.WriteString(as.Name.Value)
-		} else {
-			// Print the source, from which only an index is kept for a value.
-			printed := &syntax.Assign{Name: as.Name, Index: as.Index, Naked: true}
-			if as.Array != nil {
-				printed = as
-			}
-			printer.Print(&sb, &syntax.CallExpr{Assigns: []*syntax.Assign{printed}})
-		}
-		if !as.Naked && as.Array == nil {
-			if as.Append {
-				sb.WriteString("+")
-			}
-			sb.WriteString("=")
-			if as.Value != nil {
-				sb.WriteString(r.literal(as.Value))
-			}
-		}
-		fields = append(fields, sb.String())
-	}
-	return fields
-}
-
-// letClauseFields rebuilds the arguments of a let clause as bash passes them
-// to a command, used once `enable -n` turned the let builtin off.
-func (r *Runner) letClauseFields(cm *syntax.LetClause) []string {
-	fields := []string{"let"}
-	printer := syntax.NewPrinter()
-	for _, expr := range cm.Exprs {
-		if word, ok := expr.(*syntax.Word); ok {
-			fields = append(fields, r.fields(word)...)
-		} else {
-			fields = append(fields, letExprString(printer, expr))
-		}
-	}
-	return fields
 }

@@ -3633,8 +3633,8 @@ done <<< 2`,
 	},
 	{"enable -n pwd shopt; enable -n", "enable -n pwd\nenable -n shopt\n"},
 	{"enable -n -- shopt; enable -n -p", "enable -n shopt\n"},
-	{"enable -n pwd; enable -n export; enable -n -s", "enable -n export\n"},
-	{"enable -n export; enable -s -a", "enable .\nenable :\nenable break\nenable continue\nenable eval\nenable exec\nenable exit\nenable -n export\nenable readonly\nenable return\nenable set\nenable shift\nenable source\nenable times\nenable trap\nenable unset\n"},
+	{"enable -n pwd; enable -n trap; enable -n -s", "enable -n trap\n"},
+	{"enable -n trap; enable -s -a", "enable .\nenable :\nenable break\nenable continue\nenable eval\nenable exec\nenable exit\nenable export\nenable readonly\nenable return\nenable set\nenable shift\nenable source\nenable times\nenable -n trap\nenable unset\n"},
 	{"enable -n shopt; enable -s; enable -p -s", "enable .\nenable :\nenable break\nenable continue\nenable eval\nenable exec\nenable exit\nenable export\nenable readonly\nenable return\nenable set\nenable shift\nenable source\nenable times\nenable trap\nenable unset\nenable .\nenable :\nenable break\nenable continue\nenable eval\nenable exec\nenable exit\nenable export\nenable readonly\nenable return\nenable set\nenable shift\nenable source\nenable times\nenable trap\nenable unset\n"},
 	{"enable nosuch 2>/dev/null; echo $?", "1\n"},
 	{"enable -n for 2>/dev/null; echo $?", "1\n"},
@@ -3644,13 +3644,14 @@ done <<< 2`,
 	{"enable -n shopt; builtin shopt 2>/dev/null; echo $?", "1\n"},
 	{"enable -n shopt; type shopt 2>/dev/null; type -t shopt; command -v shopt; echo $?", "1\n"},
 	{"enable -n shopt; enable shopt; shopt -q nullglob; echo $?", "1\n"},
-	{"enable -n declare; declare x=1 2>/dev/null; echo $? ${x-unset}", "127 unset\n"},
-	{"enable -n declare; enable declare; declare x=1; echo $x", "1\n"},
-	{"enable -n typeset; typeset x=1 2>/dev/null; echo $? ${x-unset}", "127 unset\n"},
-	{"enable -n export; export x=1 2>/dev/null; echo $? ${x-unset}", "127 unset\n"},
-	{"enable -n readonly; readonly x=1 2>/dev/null; echo $? ${x-unset}", "127 unset\n"},
-	{"f() { local x=1 2>/dev/null; echo $? ${x-unset}; }; enable -n local; f", "127 unset\n"},
-	{"enable -n let; { let x=1; } 2>/dev/null; echo $? ${x-unset}", "127 unset\n"},
+	{"enable -n declare", "enable: declare: disabling this builtin is not supported\nexit status 1 #IGNORE bash can disable declaration builtins"},
+	{"enable -n export", "enable: export: disabling this builtin is not supported\nexit status 1 #IGNORE bash can disable declaration builtins"},
+	{"enable -n let", "enable: let: disabling this builtin is not supported\nexit status 1 #IGNORE bash can disable declaration builtins"},
+	{"enable -n local", "enable: local: disabling this builtin is not supported\nexit status 1 #IGNORE bash can disable declaration builtins"},
+	{"enable -n readonly", "enable: readonly: disabling this builtin is not supported\nexit status 1 #IGNORE bash can disable declaration builtins"},
+	{"enable -n typeset", "enable: typeset: disabling this builtin is not supported\nexit status 1 #IGNORE bash can disable declaration builtins"},
+	{"enable -n pwd declare shopt 2>/dev/null; echo $?; enable -n", "1\nenable -n pwd\nenable -n shopt\n #IGNORE bash can disable declaration builtins"},
+	{"enable -n declare 2>/dev/null; declare x=1; echo $x", "1\n #IGNORE bash can disable declaration builtins"},
 	{"enable -n newgrp 2>/dev/null; echo $?", "1\n"},
 
 	// type
@@ -5589,18 +5590,6 @@ touch go; until [[ -e done ]]; do :; done; cat st; echo "$x"`,
 
 	{"sh() { :; }; sh -c 'echo foo'", ""},
 	{"sh() { :; }; command sh -c 'echo foo'", "foo\n"},
-
-	// A disabled declaration builtin runs as an external program.
-	{
-		`mkdir bin; printf 'for a; do echo "[$a]"; done\n' >bin/declare; chmod +x bin/declare; PATH=$PWD/bin:$PATH
-enable -n declare; x=5 declare -x a=$x "b=2 3" c a[1]=y d=(1 2)`,
-		"[-x]\n[a=]\n[b=2 3]\n[c]\n[a[1]=y]\n[d=(1 2)]\n",
-	},
-	{
-		`mkdir bin; printf 'for a; do echo "[$a]"; done\n' >bin/let; chmod +x bin/let; PATH=$PWD/bin:$PATH
-enable -n let; let "x = 1+2" y++`,
-		"[x = 1+2]\n[y++]\n",
-	},
 
 	// files without a shebang line are run as shell scripts; see issue #1065
 	{

@@ -975,13 +975,6 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 		n, _ := r.arithm(cm.X)
 		r.exit.oneIf(n == 0)
 	case *syntax.LetClause:
-		if r.disabledBuiltins["let"] {
-			fields := r.letClauseFields(cm)
-			trace.call(fields)
-			trace.newLineFlush()
-			r.call(ctx, cm.Pos(), fields)
-			break
-		}
 		if tracingEnabled {
 			trace.string("let")
 			for _, expr := range cm.Exprs {
@@ -1038,19 +1031,6 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 		var temp *overlayEnviron
 		if len(cm.Assigns) > 0 {
 			temp = r.prefixAssigns(cm.Assigns)
-		}
-		if r.disabledBuiltins[cm.Variant.Value] {
-			// Like bash, the arguments are expanded before the temporary environment applies.
-			fields := r.declClauseFields(cm)
-			trace.call(fields)
-			trace.newLineFlush()
-			origEnv := r.writeEnv
-			if temp != nil {
-				r.writeEnv = temp
-			}
-			r.call(ctx, cm.Pos(), fields)
-			r.writeEnv = origEnv
-			break
 		}
 		scope := declPlain
 		named := false
@@ -1450,11 +1430,6 @@ func (r *Runner) letArgString(printer *syntax.Printer, expr syntax.ArithmExpr) s
 	if word, ok := expr.(*syntax.Word); ok {
 		return quoteBash(r.literal(word))
 	}
-	return letExprString(printer, expr)
-}
-
-// letExprString prints one expression of a let clause as written.
-func letExprString(printer *syntax.Printer, expr syntax.ArithmExpr) string {
 	// The printer only prints an arithmetic expression as part of a parent node,
 	// so print a let clause holding just this expression and drop the keyword.
 	// The keyword borrows the expression's position to stay on the same line.
