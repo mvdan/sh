@@ -27,6 +27,48 @@ func TestShebang(t *testing.T) {
 			want: "",
 		},
 		{
+			in:   []byte("#!/usr/bin/env -S zsh -f"),
+			want: "zsh",
+		},
+		{
+			in:   []byte("#!/usr/bin/env -Sbash -e"),
+			want: "bash",
+		},
+		{
+			in:   []byte("#!/usr/bin/env -S\tbash"),
+			want: "bash",
+		},
+		{
+			in:   []byte("#!/usr/bin/env -S FOO=1 BAR= bash -e"),
+			want: "bash",
+		},
+		{
+			in:   []byte("#!/usr/bin/env --split-string=bash -e"),
+			want: "bash",
+		},
+		{
+			in:   []byte("#!/usr/bin/env --split-string=FOO=1 zsh"),
+			want: "zsh",
+		},
+		{
+			in:   []byte("#!/usr/bin/env -S"),
+			want: "",
+		},
+		{
+			// Without -S, env takes "FOO=1 bash" as a single assignment.
+			in:   []byte("#!/usr/bin/env FOO=1 bash"),
+			want: "",
+		},
+		{
+			// Without "=", env takes "--split-string bash" as a single option.
+			in:   []byte("#!/usr/bin/env --split-string bash"),
+			want: "",
+		},
+		{
+			in:   []byte("#!/usr/bin/env -i bash"),
+			want: "",
+		},
+		{
 			in:   []byte("#!/bin/dash"),
 			want: "dash",
 		},

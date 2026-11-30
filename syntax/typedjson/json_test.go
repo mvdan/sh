@@ -51,9 +51,9 @@ var allNodeNames = []string{
 	"CmdSubst", "Comment", "CoprocClause", "DblQuoted", "DeclClause",
 	"ExtGlob", "File", "FlagsArithm", "ForClause", "FuncDecl", "IfClause",
 	"LetClause", "Lit", "ParamExp", "ParenArithm", "ParenTest", "ProcSubst",
-	"Redirect", "SglQuoted", "Stmt", "Subshell", "TestClause", "TestDecl",
-	"TimeClause", "UnaryArithm", "UnaryTest", "WhileClause", "Word",
-	"WordIter",
+	"Redirect", "RepeatClause", "SglQuoted", "Stmt", "Subshell", "TestClause",
+	"TestDecl", "TimeClause", "TryClause", "UnaryArithm", "UnaryTest",
+	"WhileClause", "Word", "WordIter",
 }
 
 // TestRoundtripAnyNode checks that any node can be encoded and decoded,
@@ -88,8 +88,9 @@ coproc foo
 # comment
 `},
 		// FlagsArithm, CallArithm, multiple subscripts, multi-name for loops,
-		// and anonymous functions with arguments only appear with zsh.
-		{syntax.LangZsh, "echo ${a[(r)foo]} ${a[1][(r)b]} $((abs(-1)))\nfor a b in x y; do foo; done\n() { echo $1; } a b\n"},
+		// anonymous functions with arguments, TryClause, RepeatClause, and the alternate
+		// loop forms only appear with zsh.
+		{syntax.LangZsh, "echo ${a[(r)foo]} ${a[1][(r)b]} $((abs(-1)))\nfor a b in x y; do foo; done\n() { echo $1; } a b\n{ foo; } always { bar; }\nrepeat 3 do foo; done\nforeach i (x y) foo; end\nwhile ((x)) { foo }\n"},
 		// TestDecl only appears with bats.
 		{syntax.LangBats, "@test \"name\" {\n\tfoo\n}\n"},
 	}
@@ -168,6 +169,7 @@ func TestDecodeErrors(t *testing.T) {
 		{"ArrayIntoStruct", `{"Type":"File","Stmts":[[]]}`, "cannot decode JSON array into *syntax.Stmt"},
 		{"MismatchedType", `{"Type":"File","Stmts":[{"Cmd":{"Type":"Word"}}]}`, "cannot decode Word into syntax.Command"},
 		{"NoTypeForInterface", `{"Type":"File","Stmts":[{"Cmd":{}}]}`, `missing "Type" to decode a JSON object into syntax.Command`},
+		{"MismatchedValueType", `{"Type":"File","Last":[{"Type":"Lit"}]}`, "cannot decode Lit into syntax.Comment"},
 
 		{"StringIntoPos", `{"Type":"Lit","ValuePos":"x"}`, `cannot decode JSON string into a position`},
 		{"ArrayIntoPos", `{"Type":"Lit","ValuePos":[]}`, `cannot decode JSON array into a position`},
@@ -193,6 +195,18 @@ func TestDecodeErrors(t *testing.T) {
 			qt.Assert(t, qt.StringContains(err.Error(), test.want))
 		})
 	}
+}
+
+// TestDecodeTypedValue checks that a node held by value, like a comment,
+// can carry an explicit Type like any other node, even though the encoder
+// omits it where the type is known from the parent field.
+func TestDecodeTypedValue(t *testing.T) {
+	t.Parallel()
+
+	input := `{"Type":"File","Last":[{"Type":"Comment","Text":"x"}]}`
+	node, err := typedjson.Decode(strings.NewReader(input))
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(node.(*syntax.File).Last[0].Text, "x"))
 }
 
 // FuzzDecode checks that no input can cause the decoder to panic.

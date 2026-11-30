@@ -14,8 +14,10 @@ import (
 )
 
 var (
-	shebangRe = regexp.MustCompile(`^#![ \t]*/(usr/)?bin/(env[ \t]+)?(sh|dash|bash|mksh|bats|zsh)(\s|$)`)
-	extRe     = regexp.MustCompile(`\.(sh|bash|mksh|bats|zsh)$`)
+	shebangRe = regexp.MustCompile(`^#![ \t]*/(?:usr/)?bin/` +
+		`(?:env[ \t]+(?:(?:-S|--split-string=)[ \t]*(?:[A-Za-z_]\w*=\S*[ \t]+)*)?)?` +
+		`(sh|dash|bash|mksh|bats|zsh)(?:\s|$)`)
+	extRe = regexp.MustCompile(`\.(sh|bash|mksh|bats|zsh)$`)
 )
 
 // TODO(v4): remove HasShebang in favor of Shebang.
@@ -30,13 +32,13 @@ func HasShebang(bs []byte) bool {
 // and returns the shell that it points to.
 //
 // For instance, it returns "sh" for "#!/bin/sh",
-// and "bash" for "#!/usr/bin/env bash".
+// and "bash" for "#!/usr/bin/env bash" or "#!/usr/bin/env -S FOO=bar bash -e".
 func Shebang(bs []byte) string {
 	m := shebangRe.FindSubmatch(bs)
 	if m == nil {
 		return ""
 	}
-	return string(m[3])
+	return string(m[1])
 }
 
 // ScriptConfidence defines how likely a file is to be a shell script,

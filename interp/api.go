@@ -4,6 +4,7 @@
 // Package interp implements an interpreter to execute shell programs
 // parsed by the [syntax] package as either [syntax.LangBash]
 // or [syntax.LangPOSIX], behaving like Bash as a result.
+// Other language variants, such as [syntax.LangZsh], are not supported.
 // Output may differ from Bash in style or cosmetic choices, like `declare -p`.
 //
 // Scripts run without a system shell, so they work on any platform including Windows.
@@ -83,6 +84,12 @@ type Runner struct {
 
 	// tempDir is either $TMPDIR from [Runner.Env], or [os.TempDir].
 	tempDir string
+
+	// umask is the file mode creation mask, as set by the umask builtin.
+	// It starts at 022 regardless of the process umask, which the kernel
+	// still applies on top, and only affects files created by redirections,
+	// as external commands do not inherit it.
+	umask os.FileMode
 
 	// Params are the current shell parameters, e.g. from running a shell
 	// file or calling a function. Accessible via the $@/$* family of vars.
@@ -233,6 +240,10 @@ type Runner struct {
 	// bgDropHolds is set on a background job until its statement has set
 	// its standard streams; see [Runner.dropUnusedHolds].
 	bgDropHolds bool
+
+	// execHolds are only used by the current simple command;
+	// see [Runner.execStarted].
+	execHolds []*stmtHold
 
 	// cmdSubst is the innermost command substitution this runner is within,
 	// if any, which stops the runner once it fails; see [Runner.stop].
@@ -481,14 +492,14 @@ func New(opts ...RunnerOption) (*Runner, error) {
 // It can also be applied directly on an existing Runner,
 // such as interp.Params("-e")(runner) or interp.StdIO(nil, w, w)(runner).
 //
-// Note that [Env] and [Dir] only take effect the next time that the runner is
-// reset, as [Runner.Reset] derives state from them, such as the variables and
-// the value of PWD. Since running a node only resets a runner the first time
-// around, applying either option after a run requires an explicit reset.
+// Note that [Env] only takes effect the next time that the runner is reset,
+// as [Runner.Reset] derives state from it, such as the variables. Since running
+// a node only resets a runner the first time around, applying it after a run
+// requires an explicit reset.
 type RunnerOption func(*Runner) error
 
-// TODO(v4): with an options struct, [Env] and [Dir] cannot be applied after
-// a reset, where they are silently held back until the next one.
+// TODO(v4): with an options struct, [Env] cannot be applied after a reset,
+// where it is silently held back until the next one.
 
 // Env sets the interpreter's environment. If nil, a copy of the current
 // process's environment is used.
@@ -504,34 +515,52 @@ func Env(env expand.Environ) RunnerOption {
 
 // Dir sets the interpreter's working directory. If empty, the process's current
 // directory is used.
+//
+// After a reset, such as on a copy made by [Runner.Subshell], it acts like the
+// cd builtin, resolving a relative path against the current directory and
+// updating PWD and OLDPWD. [Runner.Reset] restores the initial directory.
 func Dir(path string) RunnerOption {
 	return func(r *Runner) error {
+		path := path // the option may be applied more than once
 		if path == "" {
-			path, err := os.Getwd()
-			if err != nil {
-				if runtime.GOOS == "js" {
-					// js/wasm has no working directory; virtual
-					// filesystems set Runner.Dir themselves
-					r.Dir = "/"
-					return nil
-				}
+			wd, err := os.Getwd()
+			switch {
+			case err == nil:
+				path = wd
+			case runtime.GOOS == "js":
+				// js/wasm has no working directory; virtual
+				// filesystems set Runner.Dir themselves
+				path = "/"
+			default:
 				return fmt.Errorf("could not get current dir: %w", err)
 			}
+		} else if !r.didReset {
+			var err error
+			if path, err = filepath.Abs(path); err != nil {
+				return fmt.Errorf("could not get absolute dir: %w", err)
+			}
+			info, err := os.Stat(path)
+			if err != nil {
+				return fmt.Errorf("could not stat: %w", err)
+			}
+			if !info.IsDir() {
+				return fmt.Errorf("%s is not a directory", path)
+			}
+		}
+		if !r.didReset {
 			r.Dir = path
 			return nil
 		}
-		path, err := filepath.Abs(path)
+		path, err := r.checkDir(context.Background(), path)
 		if err != nil {
-			return fmt.Errorf("could not get absolute dir: %w", err)
+			return err
 		}
-		info, err := os.Stat(path)
-		if err != nil {
-			return fmt.Errorf("could not stat: %w", err)
+		for _, name := range [...]string{"PWD", "OLDPWD"} {
+			if _, vr := r.resolveName(name); vr.ReadOnly {
+				return fmt.Errorf("%s: %w", name, errReadOnly)
+			}
 		}
-		if !info.IsDir() {
-			return fmt.Errorf("%s is not a directory", path)
-		}
-		r.Dir = path
+		r.setDir(path)
 		return nil
 	}
 }
@@ -576,7 +605,7 @@ func BackgroundContext(ctx context.Context) RunnerOption {
 // See [BashOpts] for the Bash options which "set" cannot change.
 func Params(args ...string) RunnerOption {
 	return func(r *Runner) error {
-		fp := flagParser{remaining: args}
+		fp := flagParser{remaining: args, plus: true}
 		for fp.more() {
 			flag := fp.flag()
 			if flag == "-" || flag == "+" {
@@ -1102,6 +1131,7 @@ func (r *Runner) Reset() {
 	*r = Runner{
 		Env:                  r.Env,
 		tempDir:              r.tempDir,
+		umask:                0o022,
 		callHandler:          r.callHandler,
 		execHandler:          r.execHandler,
 		execHandlerIsDefault: r.execHandlerIsDefault,
@@ -1380,7 +1410,8 @@ func (r *Runner) WaitBackground() {
 // Subshell makes a copy of the given [Runner], suitable for use concurrently
 // with the original. The copy will have the same environment, including
 // variables and functions, but they can all be modified without affecting the
-// original.
+// original. Resetting the copy via [Runner.Reset] returns it to the same
+// initial state that resetting the original would.
 //
 // Subshell is not safe to use concurrently with [Run]. Orchestrating this is
 // left up to the caller; no locking is performed.
@@ -1407,8 +1438,10 @@ func (r *Runner) subshell(background bool) *Runner {
 	// Keep in sync with the Runner type. Manually copy fields, to not copy
 	// sensitive ones like [errgroup.Group], and to do deep copies of slices.
 	r2 := &Runner{
+		Env:                  r.Env,
 		Dir:                  r.Dir,
 		tempDir:              r.tempDir,
+		umask:                r.umask,
 		Params:               r.Params,
 		callHandler:          r.callHandler,
 		execHandler:          r.execHandler,
@@ -1437,7 +1470,14 @@ func (r *Runner) subshell(background bool) *Runner {
 		holds:                r.inheritedHolds(),
 		cmdSubst:             r.cmdSubst,
 
-		origStdout: r.origStdout, // used for process substitutions
+		// Used by Reset, by Run after redirections by the exec builtin,
+		// and by process substitutions.
+		origDir:    r.origDir,
+		origParams: r.origParams,
+		origOpts:   r.origOpts,
+		origStdin:  r.origStdin,
+		origStdout: r.origStdout,
+		origStderr: r.origStderr,
 	}
 	// Variables, funcs, and aliases might be modified. A subshell which
 	// does not run alongside the parent shell only copies them once it

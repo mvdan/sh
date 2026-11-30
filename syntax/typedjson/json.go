@@ -14,7 +14,14 @@
 // described above must be first in each JSON object.
 //
 // shfmt exposes this format via its --to-json and --from-json flags.
+//
+// The format is described by the JSON Schema in schema.json,
+// which is generated from schema.cue in this package's directory.
+// CUE users can import the latter as "github.com/mvdan/sh/syntax/typedjson@v3"
+// from the CUE Central Registry, with definitions such as #File and #Node.
 package typedjson
+
+//go:generate go tool -modfile=../../internal/tools/go.mod cue export --out jsonschema -e "#Node" -f -o schema.json schema.cue
 
 import (
 	"encoding"
@@ -317,9 +324,11 @@ var nodeByName = map[string]reflect.Type{
 	"BinaryCmd":    reflect.TypeFor[syntax.BinaryCmd](),
 	"IfClause":     reflect.TypeFor[syntax.IfClause](),
 	"ForClause":    reflect.TypeFor[syntax.ForClause](),
+	"RepeatClause": reflect.TypeFor[syntax.RepeatClause](),
 	"WhileClause":  reflect.TypeFor[syntax.WhileClause](),
 	"CaseClause":   reflect.TypeFor[syntax.CaseClause](),
 	"Block":        reflect.TypeFor[syntax.Block](),
+	"TryClause":    reflect.TypeFor[syntax.TryClause](),
 	"Subshell":     reflect.TypeFor[syntax.Subshell](),
 	"FuncDecl":     reflect.TypeFor[syntax.FuncDecl](),
 	"TestClause":   reflect.TypeFor[syntax.TestClause](),
@@ -358,10 +367,12 @@ func decodeValue(val reflect.Value, enc any) error {
 			if nodeType == nil {
 				return fmt.Errorf("unknown type: %q", typeName)
 			}
-			if !reflect.PointerTo(nodeType).AssignableTo(typ) {
+			switch {
+			case reflect.PointerTo(nodeType).AssignableTo(typ):
+				val.Set(reflect.New(nodeType))
+			case nodeType != typ: // a node held by value, like Comment
 				return fmt.Errorf("cannot decode %s into %s", typeName, typ)
 			}
-			val.Set(reflect.New(nodeType))
 		} else if val.Kind() == reflect.Pointer && val.IsNil() {
 			val.Set(reflect.New(typ.Elem()))
 		}

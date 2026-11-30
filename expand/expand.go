@@ -307,8 +307,8 @@ func (e *expander) envSet(name, value string) error {
 }
 
 // Literal expands a single shell word. It is similar to [Fields], but the result
-// is a single string. This is the behavior when a word is used as the value in
-// a shell variable assignment, for example.
+// is a single string. This is the behavior when a word is used as the operand
+// of a test expression, for example.
 //
 // The config specifies shell expansion options; nil behaves the same as an
 // empty config.
@@ -318,11 +318,30 @@ func Literal(cfg *Config, word *syntax.Word) (string, error) {
 	return e.literal(word)
 }
 
+// AssignValue expands a single shell word as the value in a shell variable
+// assignment. It is similar to [Literal], but tilde expansion also happens
+// after each unquoted colon, as in PATH=$PATH:~/bin.
+//
+// The config specifies shell expansion options; nil behaves the same as an
+// empty config.
+func AssignValue(cfg *Config, word *syntax.Word) (string, error) {
+	if word == nil {
+		return "", nil
+	}
+	e := newExpander(cfg)
+	defer e.release()
+	field, err := e.wordField(word.Parts, quoteNone, true)
+	if err != nil {
+		return "", err
+	}
+	return e.fieldJoin(field)
+}
+
 func (e *expander) literal(word *syntax.Word) (string, error) {
 	if word == nil {
 		return "", nil
 	}
-	field, err := e.wordField(word.Parts, quoteNone)
+	field, err := e.wordField(word.Parts, quoteNone, false)
 	if err != nil {
 		return "", err
 	}
@@ -341,7 +360,7 @@ func Document(cfg *Config, word *syntax.Word) (string, error) {
 	}
 	e := newExpander(cfg)
 	defer e.release()
-	field, err := e.wordField(word.Parts, quoteHeredoc)
+	field, err := e.wordField(word.Parts, quoteHeredoc, false)
 	if err != nil {
 		return "", err
 	}
@@ -349,7 +368,7 @@ func Document(cfg *Config, word *syntax.Word) (string, error) {
 }
 
 // Pattern expands a single shell word as a pattern, using [pattern.QuoteMeta]
-// on any non-quoted parts of the input word. The result can be used on
+// on any quoted parts of the input word. The result can be used on
 // [pattern.Regexp] directly.
 //
 // The config specifies shell expansion options; nil behaves the same as an
@@ -364,10 +383,16 @@ func (e *expander) pattern(word *syntax.Word) (string, error) {
 	if word == nil {
 		return "", nil
 	}
-	field, err := e.wordField(word.Parts, quoteNone)
+	field, err := e.wordField(word.Parts, quoteNone, false)
 	if err != nil {
 		return "", err
 	}
+	return e.patternField(field)
+}
+
+// patternField joins an expanded field into a pattern, quoting the
+// metacharacters in its quoted parts.
+func (e *expander) patternField(field []fieldPart) (string, error) {
 	sb := e.strBuilder()
 	for _, part := range field {
 		if part.quote > quoteNone {
@@ -387,8 +412,14 @@ func (e *expander) pattern(word *syntax.Word) (string, error) {
 //
 // The resulting string is returned, along with the number of arguments used.
 // Note that the resulting string may contain null bytes, for example
-// if the format string used `\x00`. The caller should terminate the string
-// at the first null byte if needed, such as when expanding for `$'foo\x00bar'`.
+// if the format string used `\x00`.
+//
+// A `\c` escape in a `%b` argument, or anywhere if args is nil,
+// stops all further output and uses all arguments,
+// so that a caller repeating the format until all arguments are used stops too.
+//
+// To decode an ANSI-C quoted string like `$'foo'`, which supports escapes
+// such as `\cX` that printf does not, use [Literal].
 //
 // The config specifies shell expansion options; nil behaves the same as an
 // empty config.
@@ -401,7 +432,7 @@ func Format(cfg *Config, format string, args []string) (string, int, error) {
 func (e *expander) format(format string, args []string) (string, int, error) {
 	sb := e.strBuilder()
 
-	consumed, err := formatInto(sb, format, args)
+	consumed, _, err := formatInto(sb, format, args, false)
 	if err != nil {
 		return "", 0, err
 	}
@@ -409,7 +440,19 @@ func (e *expander) format(format string, args []string) (string, int, error) {
 	return sb.String(), consumed, err
 }
 
-func formatInto(sb *strings.Builder, format string, args []string) (int, error) {
+// ansiCQuoted decodes the contents of an ANSI-C quoted string like $'...',
+// which ends at the first null byte.
+func (e *expander) ansiCQuoted(s string) string {
+	sb := e.strBuilder()
+	formatInto(sb, s, nil, true) // cannot error or stop
+	s, _, _ = strings.Cut(sb.String(), "\x00")
+	return s
+}
+
+// formatInto implements [Format], also reporting whether a `\c` escape
+// stopped all output. With ansiC, it decodes an ANSI-C quoted string instead,
+// where `\cX` is a control character.
+func formatInto(sb *strings.Builder, format string, args []string, ansiC bool) (consumed int, stop bool, _ error) {
 	var fmts []byte
 	initialArgs := len(args)
 
@@ -464,6 +507,25 @@ func formatInto(sb *strings.Builder, format string, args []string) (int, error) 
 				// if digits don't fit in 8 bits, 0xff via strconv
 				n, _ := strconv.ParseUint(digits, 8, 8)
 				sb.WriteByte(byte(n))
+			case 'c':
+				if !ansiC && args == nil {
+					return 0, true, nil // stop output, as in echo -e
+				}
+				if !ansiC || i+1 >= len(format) {
+					sb.WriteString(`\c`)
+					break
+				}
+				// control character; a backslash may be escaped as \c\\
+				i++
+				c = format[i]
+				if c == '\\' && i+1 < len(format) && format[i+1] == '\\' {
+					i++
+				}
+				if c == '?' {
+					sb.WriteByte(0x7f)
+				} else {
+					sb.WriteByte(c & 0x1f)
+				}
 			case 'x', 'u', 'U':
 				i++
 				max := 2
@@ -508,7 +570,7 @@ func formatInto(sb *strings.Builder, format string, args []string) (int, error) 
 				fmts = nil
 			case '+', '-', ' ':
 				if len(fmts) > 1 {
-					return 0, fmt.Errorf("invalid format char: %c", c)
+					return 0, false, fmt.Errorf("invalid format char: %c", c)
 				}
 				fmts = append(fmts, c)
 			case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
@@ -523,9 +585,12 @@ func formatInto(sb *strings.Builder, format string, args []string) (int, error) 
 					// Passing in nil for args ensures that % format
 					// strings aren't processed; only escape sequences
 					// will be handled.
-					_, err := formatInto(sb, arg, nil)
+					_, stop, err := formatInto(sb, arg, nil, false)
 					if err != nil {
-						return 0, err
+						return 0, false, err
+					}
+					if stop {
+						return initialArgs, true, nil
 					}
 				} else if c != 's' {
 					n, _ := strconv.ParseInt(arg, 0, 0)
@@ -545,7 +610,7 @@ func formatInto(sb *strings.Builder, format string, args []string) (int, error) 
 					// fail properly on those over the limit.
 					width, _ := strconv.Atoi(strings.TrimLeft(string(fmts[1:]), "+- "))
 					if width > internal.MaxExpandSize {
-						return 0, errTooLarge
+						return 0, false, errTooLarge
 					}
 					fmts = append(fmts, c)
 					fmt.Fprintf(sb, string(fmts), farg)
@@ -553,10 +618,10 @@ func formatInto(sb *strings.Builder, format string, args []string) (int, error) 
 				fmts = nil
 				// A format can repeat a large argument or width many times.
 				if sb.Len() > internal.MaxExpandSize {
-					return 0, errTooLarge
+					return 0, false, errTooLarge
 				}
 			default:
-				return 0, fmt.Errorf("invalid format char: %c", c)
+				return 0, false, fmt.Errorf("invalid format char: %c", c)
 			}
 		case args != nil && c == '%':
 			// if args == nil, we are not doing format
@@ -567,9 +632,9 @@ func formatInto(sb *strings.Builder, format string, args []string) (int, error) 
 		}
 	}
 	if len(fmts) > 0 {
-		return 0, fmt.Errorf("missing format char")
+		return 0, false, fmt.Errorf("missing format char")
 	}
-	return initialArgs - len(args), nil
+	return initialArgs - len(args), false, nil
 }
 
 // fieldJoin joins the parts of a field, failing if the result would exceed
@@ -740,7 +805,9 @@ const (
 	quoteSingle
 )
 
-func (e *expander) wordField(wps []syntax.WordPart, ql quoteLevel) ([]fieldPart, error) {
+// wordField expands a word into a single field. With assign set, tilde
+// prefixes may also follow and end at unquoted colons, as in an assignment.
+func (e *expander) wordField(wps []syntax.WordPart, ql quoteLevel, assign bool) ([]fieldPart, error) {
 	e.depth++
 	defer func() { e.depth-- }()
 	var field []fieldPart
@@ -748,13 +815,30 @@ func (e *expander) wordField(wps []syntax.WordPart, ql quoteLevel) ([]fieldPart,
 		switch wp := wp.(type) {
 		case *syntax.Lit:
 			s := wp.Value
-			if i == 0 && ql == quoteNone {
-				if prefix, rest := e.expandUser(s, len(wps) > 1); prefix != "" {
-					field = append(field, fieldPart{val: prefix})
-					s = rest
-				}
-			}
 			if ql == quoteNone {
+				more := i < len(wps)-1
+				tilde := i == 0
+				for {
+					if tilde {
+						// The home directory may be empty, so check whether the tilde was consumed.
+						if prefix, rest := e.expandUser(s, more, assign); rest != s {
+							// Quoted, so that patterns match the home directory literally.
+							field = append(field, fieldPart{quote: quoteSingle, val: prefix})
+							s = rest
+						}
+					}
+					j := -1
+					if assign {
+						j = colonTilde(s)
+					}
+					if j < 0 {
+						break
+					}
+					var head string
+					field, head = appendUnescaped(field, s[:j])
+					field = append(field, fieldPart{val: head})
+					s, tilde = s[j:], true
+				}
 				field, s = appendUnescaped(field, s)
 			}
 			if (ql == quoteDouble || ql == quoteHeredoc) && strings.Contains(s, "\\") {
@@ -782,8 +866,7 @@ func (e *expander) wordField(wps []syntax.WordPart, ql quoteLevel) ([]fieldPart,
 		case *syntax.SglQuoted:
 			fp := fieldPart{quote: quoteSingle, val: wp.Value}
 			if wp.Dollar {
-				fp.val, _, _ = e.format(fp.val, nil)
-				fp.val, _, _ = strings.Cut(fp.val, "\x00") // cut the string if format included \x00
+				fp.val = e.ansiCQuoted(fp.val)
 			}
 			field = append(field, fp)
 		case *syntax.DblQuoted:
@@ -804,11 +887,11 @@ func (e *expander) wordField(wps []syntax.WordPart, ql quoteLevel) ([]fieldPart,
 			}
 			field = append(field, fieldPart{val: val})
 		case *syntax.ArithmExp:
-			n, err := e.arithmExp(wp.X)
+			val, err := e.arithmExpansion(wp)
 			if err != nil {
 				return nil, err
 			}
-			field = append(field, fieldPart{val: strconv.Itoa(n)})
+			field = append(field, fieldPart{val: val})
 		case *syntax.ProcSubst:
 			path, err := e.procSubst(wp)
 			if err != nil {
@@ -832,6 +915,17 @@ func (e *expander) procSubst(ps *syntax.ProcSubst) (string, error) {
 		return "", UnexpectedProcessError{Node: ps}
 	}
 	return e.ProcSubst(ps)
+}
+
+func (e *expander) arithmExpansion(ae *syntax.ArithmExp) (string, error) {
+	if ae.Unsigned { // mksh's $((# expr))
+		return "", internal.Fatalf("unsupported")
+	}
+	n, err := e.arithmExp(ae.X)
+	if err != nil {
+		return "", err
+	}
+	return strconv.Itoa(n), nil
 }
 
 func (e *expander) cmdSubst(cs *syntax.CmdSubst) (string, error) {
@@ -892,7 +986,7 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 		case *syntax.Lit:
 			s := wp.Value
 			if i == 0 {
-				prefix, rest := e.expandUser(s, len(wps) > 1)
+				prefix, rest := e.expandUser(s, len(wps) > 1, false)
 				curField = append(curField, fieldPart{
 					quote: quoteSingle,
 					val:   prefix,
@@ -905,8 +999,7 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 			allowEmpty = true
 			fp := fieldPart{quote: quoteSingle, val: wp.Value}
 			if wp.Dollar {
-				fp.val, _, _ = e.format(fp.val, nil)
-				fp.val, _, _ = strings.Cut(fp.val, "\x00") // cut the string if format included \x00
+				fp.val = e.ansiCQuoted(fp.val)
 			}
 			curField = append(curField, fp)
 		case *syntax.DblQuoted:
@@ -1024,11 +1117,11 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 				return nil, errTooManyFields
 			}
 		case *syntax.ArithmExp:
-			n, err := e.arithmExp(wp.X)
+			val, err := e.arithmExpansion(wp)
 			if err != nil {
 				return nil, err
 			}
-			curField = append(curField, fieldPart{val: strconv.Itoa(n)})
+			curField = append(curField, fieldPart{val: val})
 		case *syntax.ProcSubst:
 			path, err := e.procSubst(wp)
 			if err != nil {
@@ -1100,9 +1193,23 @@ func (e *expander) listElems(pe *syntax.ParamExp, p param) (elems []string, star
 	return nil, false, false
 }
 
+// colonTilde returns the index of the first tilde in an unquoted literal
+// which follows a colon not escaped by a backslash, or -1 if there is none.
+func colonTilde(s string) int {
+	for i := 0; i < len(s)-1; i++ {
+		switch {
+		case s[i] == '\\':
+			i++
+		case s[i] == ':' && s[i+1] == '~':
+			return i + 1
+		}
+	}
+	return -1
+}
+
 // appendDblQuoted appends the field parts of a double-quoted string.
 func (e *expander) appendDblQuoted(field []fieldPart, wps []syntax.WordPart) ([]fieldPart, error) {
-	wfield, err := e.wordField(wps, quoteDouble)
+	wfield, err := e.wordField(wps, quoteDouble, false)
 	if err != nil {
 		return nil, err
 	}
@@ -1154,12 +1261,12 @@ func (e *expander) quotedElemFields(pe *syntax.ParamExp, p param) (elems []strin
 		}
 		return nil, false, nil
 	}
-	if nodeLit(p.index) == "@" && !overridingUnset(pe) && !p.vr.IsSet() {
-		// An unset "${name[@]}" produces zero fields, like an empty array.
-		return []string{}, false, nil
-	}
 	elems, star, ok := e.listElems(pe, p)
 	if !ok {
+		if nodeLit(p.index) == "@" && !overridingUnset(pe) && !p.vr.IsSet() {
+			// An unset "${name[@]}" produces zero fields, like an empty array.
+			return []string{}, false, nil
+		}
 		return nil, false, nil
 	}
 	if elems == nil {
@@ -1178,13 +1285,8 @@ func (e *expander) quotedElemFields(pe *syntax.ParamExp, p param) (elems []strin
 				return nil, false, UnsetParameterError{Node: pe, Message: arg}
 			}
 		case syntax.OtherParamOps:
-			if _, ok, _ := transformOp(arg, ""); !ok {
-				if arg != "a" {
-					// Operators like @A describe the variable as one word.
-					return nil, false, nil
-				}
-				// @a gives the attributes once per element.
-				elems = slices.Repeat([]string{p.orig.Flags()}, len(elems))
+			if elems, err = listParamOp(arg, p, elems, star); err != nil {
+				return nil, false, err
 			}
 		}
 	}
@@ -1256,16 +1358,22 @@ func (e *expander) sliceElems(pe *syntax.ParamExp, elems []string, indexes []int
 	return elems
 }
 
-func (e *expander) expandUser(field string, moreFields bool) (prefix, rest string) {
+// expandUser expands a tilde prefix at the start of an unquoted literal,
+// which ends at the first slash, or also at a colon with assign set.
+func (e *expander) expandUser(field string, moreFields, assign bool) (prefix, rest string) {
 	name, ok := strings.CutPrefix(field, "~")
 	if !ok {
 		// No tilde prefix to expand, e.g. "foo".
 		return "", field
 	}
-	i := strings.IndexByte(name, '/')
+	end := "/"
+	if assign {
+		end = "/:"
+	}
+	i := strings.IndexAny(name, end)
 	if i < 0 && moreFields {
 		// There is a tilde prefix, but followed by more fields, e.g. "~'foo'".
-		// We only proceed if an unquoted slash was found in this field, e.g. "~/'foo'".
+		// We only proceed if the prefix ended in this field, e.g. "~/'foo'".
 		return "", field
 	}
 	if i >= 0 {
@@ -1305,11 +1413,18 @@ func (e *expander) expandUser(field string, moreFields bool) (prefix, rest strin
 }
 
 // compilePattern compiles a shell pattern into a regular expression,
-// or returns nil if it cannot.
-func compilePattern(pat string) *regexp.Regexp {
+// or returns nil if it cannot. An anchor of '#' or '%' anchors the
+// pattern at the start or end of the string.
+func compilePattern(pat string, anchor byte) *regexp.Regexp {
 	expr, err := pattern.Regexp(pat, 0)
 	if err != nil {
 		return nil
+	}
+	switch anchor {
+	case '#':
+		expr = "^(?:" + expr + ")"
+	case '%':
+		expr = "(?:" + expr + ")$"
 	}
 	rx, err := regexp.Compile(expr)
 	if err != nil {

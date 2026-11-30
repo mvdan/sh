@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"iter"
 	"os"
 	"os/exec"
 	"reflect"
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/go-quicktest/qt"
@@ -130,17 +132,47 @@ func TestParseConfirm(t *testing.T) {
 	}
 }
 
-func TestParseBashKeepComments(t *testing.T) {
+// TestKeywordsConfirm checks that the reserved words of real shells are keywords.
+func TestKeywordsConfirm(t *testing.T) {
+	if testing.Short() {
+		t.Skip("calling external shells is slow")
+	}
 	t.Parallel()
-	p := NewParser(KeepComments(true))
-	for i, c := range fileTestsKeepComments {
-		want, _ := c.byLangIndex[LangBash.index()].(*File)
-		if want == nil {
-			continue
-		}
-		for j, in := range c.inputs {
-			t.Run(fmt.Sprintf("%03d-%d", i, j), singleParse(p, in, want))
-		}
+	for _, tc := range []struct {
+		lang LangVariant
+		args []string
+	}{
+		{LangBash, []string{"-c", "compgen -k"}},
+		{LangZsh, []string{"-f", "-c", "zmodload zsh/parameter; print -rl -- ${(k)reswords}"}},
+	} {
+		t.Run(tc.lang.String(), func(t *testing.T) {
+			t.Parallel()
+			ext := externalShells[tc.lang]
+			ext.require(t)
+			out, err := exec.Command(ext.cmd, tc.args...).Output()
+			qt.Assert(t, qt.IsNil(err))
+			for w := range strings.FieldsSeq(string(out)) {
+				qt.Check(t, qt.IsTrue(isKeyword(w, tc.lang, true)), qt.Commentf("%q", w))
+			}
+		})
+	}
+}
+
+func TestParseKeepComments(t *testing.T) {
+	t.Parallel()
+	for lang := range langResolvedVariants.bits() {
+		t.Run(lang.String(), func(t *testing.T) {
+			p := NewParser(Variant(lang), KeepComments(true))
+			for i, c := range fileTestsKeepComments {
+				want, _ := c.byLangIndex[lang.index()].(*File)
+				if want == nil {
+					continue
+				}
+				for j, in := range c.inputs {
+					t.Run(fmt.Sprintf("%03d-%d", i, j), singleParse(p, in, want))
+				}
+			}
+		})
 	}
 }
 
@@ -202,6 +234,39 @@ func TestParsePosOverflow(t *testing.T) {
 			if got != test.want {
 				t.Fatalf("want error %q, got %q", test.want, got)
 			}
+		})
+	}
+}
+
+func TestPrintPosOverflow(t *testing.T) {
+	t.Parallel()
+
+	// Both the line and the column overflow, so positions only have an offset.
+	prefix := strings.Repeat("\n", lineMax) + strings.Repeat(" ", colMax)
+	tests := []struct {
+		lang     LangVariant
+		in, want string
+	}{
+		{LangBash, "a; b", "a; b"},
+		{LangBash, "for i in a b; do foo; done", "for i in a b; do foo; done"},
+		{LangBash, "if a; then b; elif c; then d; fi", "if a; then b; elif c; then d; fi"},
+		{LangZsh, "for i (a b) foo", "for i (a b); do foo; done"},
+		{LangZsh, "while ((x)) { foo }", "while ((x)); do foo; done"},
+		{LangZsh, "foreach i (a b) foo; end", "for i (a b); do foo; done"},
+	}
+	for _, test := range tests {
+		t.Run("", func(t *testing.T) {
+			t.Parallel()
+
+			f, err := NewParser(Variant(test.lang)).Parse(strings.NewReader(prefix+test.in), "")
+			got := ""
+			if err != nil {
+				got = err.Error()
+			} else {
+				got, err = strPrint(NewPrinter(SingleLine(true)), f)
+				qt.Assert(t, qt.IsNil(err))
+			}
+			qt.Assert(t, qt.Equals(strings.TrimSpace(got), test.want))
 		})
 	}
 }
@@ -410,7 +475,7 @@ func singleParse(p *Parser, in string, want *File) func(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Unexpected error: %v", err)
 		}
-		Walk(got, sanityChecker{tb: t, src: in}.visit)
+		Walk(got, sanityChecker{tb: t, src: in, lang: p.lang}.visit)
 		qt.Assert(t, qt.CmpEquals(got, want, cmpOpt))
 	}
 }
@@ -589,6 +654,29 @@ var errorCases = []errorCase{
 	errCase(
 		"foo }",
 		langErr("1:5: `}` can only be used to close a block", LangZsh),
+	),
+	errCase(
+		"{ foo; } always",
+		langErr("1:10: `always` must be followed by `{`", LangZsh),
+		langErr("1:10: `always` blocks are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+	),
+	errCase(
+		"{ foo; } always foo",
+		langErr("1:10: `always` must be followed by `{`", LangZsh),
+		langErr("1:10: `always` blocks are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+	),
+	errCase(
+		"{ foo; } >a always { bar; }",
+		langErr("1:13: statements must be separated by &, ; or a newline"),
+	),
+	errCase(
+		"{ foo; }\nalways { bar; }",
+		langErr("2:15: `}` can only be used to close a block"),
+	),
+	errCase(
+		"f() { foo; } always { bar; }",
+		langErr("1:14: `always` cannot follow a function body", LangZsh),
+		langErr("1:14: `always` blocks are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
 	),
 	errCase(
 		"then",
@@ -867,6 +955,14 @@ var errorCases = []errorCase{
 		langErr("1:1: `<<` must be followed by a word"),
 	),
 	errCase(
+		"`<<`",
+		langErr("1:2: `<<` must be followed by a word"),
+	),
+	errCase(
+		"echo `cat <<",
+		langErr("1:11: `<<` must be followed by a word"),
+	),
+	errCase(
 		"<<EOF",
 		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
 	),
@@ -968,12 +1064,12 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"while",
-		langErr("1:1: `while` must be followed by a statement list"),
-		langErr("1:1: `while <cond>` must be followed by `do`", LangZsh|LangMirBSDKorn),
+		langErr("1:1: `while` must be followed by a statement list", LangPOSIX|LangBash|LangBats),
+		langErr("1:1: `while <cond>` must be followed by `do`", LangMirBSDKorn),
 	),
 	errCase(
 		"while true;",
-		langErr("1:1: `while <cond>` must be followed by `do`"),
+		langErr("1:1: `while <cond>` must be followed by `do`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
 	),
 	errCase(
 		"while true; do bar",
@@ -985,12 +1081,12 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"until",
-		langErr("1:1: `until` must be followed by a statement list"),
-		langErr("1:1: `until <cond>` must be followed by `do`", LangZsh|LangMirBSDKorn),
+		langErr("1:1: `until` must be followed by a statement list", LangPOSIX|LangBash|LangBats),
+		langErr("1:1: `until <cond>` must be followed by `do`", LangMirBSDKorn),
 	),
 	errCase(
 		"until true;",
-		langErr("1:1: `until <cond>` must be followed by `do`"),
+		langErr("1:1: `until <cond>` must be followed by `do`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
 	),
 	errCase(
 		"until true; do bar",
@@ -1006,19 +1102,26 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"for i",
-		langErr("1:1: `for foo` must be followed by `in`, `do`, `;`, or a newline"),
+		langErr("1:1: `for foo` must be followed by `in`, `do`, `;`, or a newline", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+		langErr("1:1: `for foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
 	),
 	errCase(
 		"for i in;",
-		langErr("1:1: `for foo [in words]` must be followed by `do`"),
+		langErr("1:1: `for foo [in words]` must be followed by `do`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
 	),
 	errCase(
 		"for i in 1 2 3;",
-		langErr("1:1: `for foo [in words]` must be followed by `do`"),
+		langErr("1:1: `for foo [in words]` must be followed by `do`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
 	),
 	errCase(
 		"for i in 1 2 &",
-		langErr("1:1: `for foo [in words]` must be followed by `do`"),
+		langErr("1:1: `for foo [in words]` must be followed by `do`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+		langErr("1:1: `for foo in words` must be followed by `;` or a newline", LangZsh),
+	),
+	errCase(
+		"for i in 1 2",
+		langErr("1:1: `for foo [in words]` must be followed by `do`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+		langErr("1:1: `for foo in words` must be followed by `;` or a newline", LangZsh),
 	),
 	errCase(
 		"for i in 1 2 (",
@@ -1031,7 +1134,7 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"for i in 1 2 3; echo $i;",
-		langErr("1:1: `for foo [in words]` must be followed by `do`"),
+		langErr("1:1: `for foo [in words]` must be followed by `do`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
 	),
 	errCase(
 		"for 'i' in 1 2 3; do echo $i; done",
@@ -1039,7 +1142,8 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"for in 1 2 3; do echo $i; done",
-		langErr("1:1: `for foo` must be followed by `in`, `do`, `;`, or a newline"),
+		langErr("1:1: `for foo` must be followed by `in`, `do`, `;`, or a newline", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+		langErr("1:1: `for foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
 	),
 	errCase(
 		"select",
@@ -1047,15 +1151,16 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"select i",
-		langErr("1:1: `select foo` must be followed by `in`, `do`, `;`, or a newline", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: `select foo` must be followed by `in`, `do`, `;`, or a newline", LangBash|LangMirBSDKorn),
+		langErr("1:1: `select foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
 	),
 	errCase(
 		"select i in;",
-		langErr("1:1: `select foo [in words]` must be followed by `do`", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: `select foo [in words]` must be followed by `do`", LangBash|LangMirBSDKorn),
 	),
 	errCase(
 		"select i in 1 2 3;",
-		langErr("1:1: `select foo [in words]` must be followed by `do`", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: `select foo [in words]` must be followed by `do`", LangBash|LangMirBSDKorn),
 	),
 	errCase(
 		"select i in 1 2 3; do echo $i;",
@@ -1063,7 +1168,7 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"select i in 1 2 3; echo $i;",
-		langErr("1:1: `select foo [in words]` must be followed by `do`", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: `select foo [in words]` must be followed by `do`", LangBash|LangMirBSDKorn),
 	),
 	errCase(
 		"select 'i' in 1 2 3; do echo $i; done",
@@ -1071,7 +1176,91 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"select in 1 2 3; do echo $i; done",
-		langErr("1:1: `select foo` must be followed by `in`, `do`, `;`, or a newline", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: `select foo` must be followed by `in`, `do`, `;`, or a newline", LangBash|LangMirBSDKorn),
+		langErr("1:1: `select foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
+	),
+	errCase(
+		"for a repeat in 1 2; do echo $a; done",
+		langErr("1:1: `for foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
+		langErr("1:1: multi-name for loops are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+	),
+	errCase(
+		"for a typeset in 1 2; do echo $a; done",
+		langErr("1:1: `for foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
+		langErr("1:1: multi-name for loops are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+	),
+	errCase(
+		"repeat",
+		langErr("1:1: `repeat` must be followed by a word", LangZsh),
+	),
+	errCase(
+		"repeat 3 fi",
+		langErr("1:10: `fi` can only be used to end an `if`", LangZsh),
+	),
+	errCase(
+		"{ repeat 3 else }",
+		langErr("1:12: `else` can only be used in an `if`", LangZsh),
+	),
+	errCase(
+		"end",
+		langErr("1:1: `end` can only be used to end a `foreach`", LangZsh),
+	),
+	errCase(
+		"foreach i (a) foo; end; end",
+		langErr("1:25: `end` can only be used to end a `foreach`", LangZsh),
+	),
+	errCase(
+		"for i (a b) foo",
+		langErr("1:1: `for foo` must be followed by `in`, `do`, `;`, or a newline", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+	),
+	errCase(
+		"while (a) b",
+		langErr("1:11: statements must be separated by &, ; or a newline", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+	),
+	errCase(
+		"while (a) { b; }",
+		langErr("1:11: statements must be separated by &, ; or a newline", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+		flipConfirm(LangMirBSDKorn), // undocumented; mksh only means to allow it in for loops
+	),
+	errCase(
+		"for i (a b",
+		langErr("1:7: reached EOF without matching `(` with `)`", LangZsh),
+	),
+	errCase(
+		"for i (a | b) foo",
+		langErr("1:10: word list can only contain words", LangZsh),
+	),
+	errCase(
+		"for i (a b) & foo",
+		langErr("1:13: `&` can only immediately follow a statement", LangZsh),
+	),
+	errCase(
+		"foreach i (a b) foo",
+		langErr("1:1: `foreach` statement must end with `end`", LangZsh),
+	),
+	errCase(
+		"foreach i (a b) foo; done",
+		langErr("1:22: `done` can only be used to end a loop", LangZsh),
+	),
+	errCase(
+		"while ((x)) { foo",
+		langErr("1:1: `while` statement must end with `}`", LangZsh),
+	),
+	errCase(
+		"repeat 3 foo; done",
+		langErr("1:15: `done` can only be used to end a loop", LangZsh),
+	),
+	errCase(
+		"repeat 3; do foo",
+		langErr("1:1: `repeat` statement must end with `done`", LangZsh),
+	),
+	errCase(
+		"repeat 3 { foo",
+		langErr("1:1: `repeat` statement must end with `}`", LangZsh),
+	),
+	errCase(
+		"repeat 3 { foo; done",
+		langErr("1:17: `done` can only be used to end a loop", LangZsh),
 	),
 	errCase(
 		"echo foo &\n;",
@@ -1430,6 +1619,10 @@ var errorCases = []errorCase{
 		langErr("1:12: case patterns must consist of words"),
 	),
 	errCase(
+		"case i in (",
+		langErr("1:11: case patterns must consist of words"),
+	),
+	errCase(
 		"case i {",
 		langErr("1:1: `case i {` is a mksh feature; tried parsing as LANG"),
 		langErr("1:1: `case` statement must end with `}`", LangMirBSDKorn),
@@ -1502,7 +1695,7 @@ var errorCases = []errorCase{
 	errCase(
 		"]] )",
 		langErr("1:1: `]]` can only be used to close a test"),
-		langErr("1:4: a command can only contain words and redirects; encountered `)`", LangPOSIX),
+		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
 	errCase(
 		"((foo",
@@ -1691,6 +1884,7 @@ var errorCases = []errorCase{
 	errCase(
 		"[[ (a) == b ]]",
 		langErr("1:8: expected `&&`, `||` or `]]` after complex expr", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
 	errCase(
 		"[[ a =~ ; ]]",
@@ -1736,11 +1930,13 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"a=([)",
-		langErr("1:4: `[` must be followed by an expression", LangBash|LangZsh),
+		langErr("1:4: `[` must be followed by an expression", LangBash),
+		langErr("1:4: reached EOF without matching `[` with `]`", LangZsh),
 	),
 	errCase(
 		"a=([i)",
-		langErr("1:4: reached `)` without matching `[` with `]`", LangBash|LangZsh),
+		langErr("1:4: reached `)` without matching `[` with `]`", LangBash),
+		langErr("1:4: reached EOF without matching `[` with `]`", LangZsh),
 	),
 	errCase(
 		"a=([i])",
@@ -1808,6 +2004,10 @@ var errorCases = []errorCase{
 		langErr("1:1: `foo()` must be followed by a statement", LangBash|LangMirBSDKorn|LangZsh),
 	),
 	errCase(
+		">f function foo { a; }",
+		langErr("1:22: `}` can only be used to close a block", LangPOSIX),
+	),
+	errCase(
 		"@test",
 		langErr("1:1: `@test` must be followed by a description word", LangBats),
 	),
@@ -1821,7 +2021,8 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"a[",
-		langErr("1:2: `[` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:2: `[` must be followed by an expression", LangBash|LangMirBSDKorn),
+		langErr("1:2: reached EOF without matching `[` with `]`", LangZsh),
 	),
 	errCase(
 		"a[b",
@@ -1834,15 +2035,18 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"a[[",
-		langErr("1:3: `[` must follow a name like a[i]", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:3: `[` must follow a name like a[i]", LangBash|LangMirBSDKorn),
+		langErr("1:2: reached EOF without matching `[` with `]`", LangZsh),
 	),
 	errCase(
 		"echo $((a[))",
-		langErr("1:10: `[` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:10: `[` must be followed by an expression", LangBash|LangMirBSDKorn),
+		langErr("1:10: reached EOF without matching `[` with `]`", LangZsh),
 	),
 	errCase(
 		"echo $((a[b))",
-		langErr("1:10: reached `)` without matching `[` with `]`", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:10: reached `)` without matching `[` with `]`", LangBash|LangMirBSDKorn),
+		langErr("1:10: reached EOF without matching `[` with `]`", LangZsh),
 	),
 	errCase(
 		"echo $((a[]))",
@@ -1852,7 +2056,7 @@ var errorCases = []errorCase{
 	errCase(
 		"echo $((x$t[",
 		langErr("1:12: `[` must follow a name like a[i]", LangBash|LangMirBSDKorn),
-		langErr("1:12: `[` must be followed by an expression", LangZsh),
+		langErr("1:12: reached EOF without matching `[` with `]`", LangZsh),
 	),
 	errCase(
 		"a[1]",
@@ -1920,11 +2124,16 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"echo ${foo[1 2]}",
-		langErr("1:14: not a valid arithmetic operator: `2`", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:14: not a valid arithmetic operator: `2`", LangBash|LangMirBSDKorn),
 	),
 	errCase(
 		"echo ${foo[}",
-		langErr("1:11: `[` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:11: `[` must be followed by an expression", LangBash|LangMirBSDKorn),
+		langErr("1:11: reached EOF without matching `[` with `]`", LangZsh),
+	),
+	errCase(
+		"echo ${foo[a[b]}",
+		langErr("1:11: reached EOF without matching `[` with `]`", LangZsh),
 	),
 	errCase(
 		"echo ${foo]}",
@@ -2050,7 +2259,7 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"for i in 1 2 3; { echo; }",
-		langErr("1:17: for loops with braces are a bash/mksh feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:17: for loops with braces are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
 	errCase(
 		"echo !(a)",
@@ -2270,6 +2479,90 @@ func TestParseStmtsSeqError(t *testing.T) {
 	}
 }
 
+func TestParseSeqStopEarly(t *testing.T) {
+	t.Parallel()
+	for _, lang := range []LangVariant{LangBash, LangMirBSDKorn} {
+		for _, in := range []string{
+			"foo\nbar\n",
+			"foo; )",
+			"if true; then\n",
+			"foo 'incomp\n",
+			"cat <<EOF\n",
+			"cat <<EOF;\n",
+			"cat <<EOF;\nbody",
+			"cat <<EOF;\nbody\nEOF\n",
+		} {
+			t.Run(fmt.Sprintf("%s/%q", lang, in), func(t *testing.T) {
+				p := NewParser(Variant(lang))
+				stopAnywhere(func() iter.Seq2[*Stmt, error] {
+					return p.StmtsSeq(strings.NewReader(in))
+				})
+				stopAnywhere(func() iter.Seq2[[]*Stmt, error] {
+					return p.InteractiveSeq(strings.NewReader(in))
+				})
+			})
+		}
+	}
+}
+
+func TestParseInteractiveSeq(t *testing.T) {
+	t.Parallel()
+	// Each yield shows the number of statements, followed by ">" if
+	// the parser is waiting for more lines to complete a statement.
+	tests := []struct {
+		in   string
+		want []string
+	}{
+		{"", nil},
+		{"\n", []string{"0"}},
+		{"echo foo\n", []string{"1"}},
+		{"foo; bar\nbaz\n", []string{"2", "1"}},
+		{"if true\nthen :\nfi\n", []string{"0>", "0>", "1"}},
+		{"cat <<EOF\nbody\nEOF\n", []string{"0>", "0>", "1"}},
+		{"cat <<EOF;\nbody\nEOF\n", []string{"0>", "0>", "1"}},
+		// Like Bash, run a last line without a newline.
+		{"echo foo", []string{"1"}},
+		{"foo\nbar", []string{"1", "1"}},
+		// Like Bash, EOF ends a heredoc.
+		{"cat <<EOF\n", []string{"0>", "1"}},
+		{"cat <<EOF;\n", []string{"0>", "1"}},
+		{"cat <<EOF;\nbody\n", []string{"0>", "0>", "1"}},
+		{"cat <<EOF;\nbody", []string{"0>", "1"}},
+	}
+	for _, tc := range tests {
+		t.Run(fmt.Sprintf("%q", tc.in), func(t *testing.T) {
+			p := NewParser()
+			var got []string
+			for stmts, err := range p.InteractiveSeq(iotest.OneByteReader(strings.NewReader(tc.in))) {
+				qt.Assert(t, qt.IsNil(err))
+				s := fmt.Sprint(len(stmts))
+				if p.Incomplete() {
+					s += ">"
+				}
+				got = append(got, s)
+			}
+			qt.Assert(t, qt.DeepEquals(got, tc.want))
+		})
+	}
+}
+
+// stopAnywhere breaks out of a sequence after each of its yields in turn.
+// The runtime panics if the sequence yields again after a break.
+func stopAnywhere[V any](seq func() iter.Seq2[V, error]) {
+	total := 0
+	for range seq() {
+		total++
+	}
+	for n := 1; n <= total; n++ {
+		i := 0
+		for range seq() {
+			if i++; i == n {
+				break
+			}
+		}
+	}
+}
+
 func TestParseWords(t *testing.T) {
 	t.Parallel()
 	p := NewParser()
@@ -2296,6 +2589,18 @@ func TestParseWords(t *testing.T) {
 	if err := <-errc; err != nil {
 		t.Fatalf("Expected no error: %v", err)
 	}
+}
+
+func TestParseWordsZsh(t *testing.T) {
+	t.Parallel()
+	p := NewParser(Variant(LangZsh))
+	var got []string
+	for w, err := range p.WordsSeq(strings.NewReader(`a}} {b} c}d "e"}`)) {
+		qt.Assert(t, qt.IsNil(err))
+		got = append(got, w.Lit())
+	}
+	// Like zsh's ${(z)x}, split an unmatched '}' off the end of a word.
+	qt.Assert(t, qt.DeepEquals(got, []string{"a}", "}", "{b}", "c}d", "", "}"}))
 }
 
 func TestParseWordsStopEarly(t *testing.T) {
@@ -2650,6 +2955,85 @@ func TestPosEdgeCases(t *testing.T) {
 	qt.Check(t, qt.Equals(f.Stmts[1].End().String(), "2:9"))
 }
 
+func TestLitEndEscapedNewline(t *testing.T) {
+	t.Parallel()
+	// A literal does not include trailing escaped newlines,
+	// but it does include those followed by more of the literal.
+	tests := []struct {
+		lang     LangVariant
+		in, lit  string
+		want     string
+		wantOffs uint
+	}{
+		{LangBash, "foo \\\n\tbar", "foo", "1:4", 3},
+		{LangBash, "fo\\\no bar", "foo", "2:2", 5},
+		{LangZsh, "a\\\n[(i)b]=x", "i", "2:4", 6},
+		{LangBash, "cat <<'EOF'\nfoo\\\n", "foo\\\n", "3:1", 17},
+		{LangBash, "cat <<EOF\n\\\n$foo\nEOF", "", "3:1", 12},
+		{LangBash, "foo\\\n\tbar", "foo", "1:4", 3},
+		{LangBash, "foo\\\r\n\tbar", "foo", "1:4", 3},
+		{LangBash, "foo\\\n\\\n\tbar", "foo", "1:4", 3},
+		{LangBash, "foo\\\n", "foo", "1:4", 3},
+		{LangBash, "foo\\\n$bar", "foo", "1:4", 3},
+		{LangBash, "foo\\\n\"bar\"", "foo", "1:4", 3},
+		{LangBash, "echo $foo\\\n\tbar", "foo", "1:10", 9},
+		{LangBash, "a=b\\\n\tc", "b", "1:4", 3},
+		{LangBash, "echo \"foo\\\nbar\"", "foo", "1:10", 9},
+		{LangBash, "`echo foo\\\\\n bar`", "foo", "1:10", 9},
+		{LangZsh, "{ foo\\\n}", "foo", "1:6", 5},
+		{LangZsh, "a=b}\\\n\techo", "b}", "1:5", 4},
+		{LangZsh, "{ let x=1\\\n}", "1", "1:10", 9},
+		{LangZsh, "${(\\\n)a}", "", "1:4", 4},
+	}
+	for _, tc := range tests {
+		t.Run("", func(t *testing.T) {
+			for _, r := range []io.Reader{
+				strings.NewReader(tc.in),
+				iotest.OneByteReader(strings.NewReader(tc.in)),
+			} {
+				f, err := NewParser(Variant(tc.lang)).Parse(r, "")
+				qt.Assert(t, qt.IsNil(err))
+				Walk(f, sanityChecker{tb: t, src: tc.in, lang: tc.lang}.visit)
+				var lit *Lit
+				Walk(f, func(node Node) bool {
+					if l, ok := node.(*Lit); ok && l.Value == tc.lit {
+						lit = l
+					}
+					return lit == nil
+				})
+				qt.Assert(t, qt.IsNotNil(lit))
+				qt.Check(t, qt.Equals(lit.End().String(), tc.want))
+				qt.Check(t, qt.Equals(lit.End().Offset(), tc.wantOffs))
+			}
+		})
+	}
+}
+
+func TestStmtEndHeredoc(t *testing.T) {
+	t.Parallel()
+	// A statement ends after the bodies of its heredocs,
+	// even when a separator like `;` follows the redirect.
+	tests := []struct {
+		in   string
+		want string // as printed by [Pos.String]
+	}{
+		{"cat <<EOF\nbody\nEOF\n", "3:4"},
+		{"cat <<EOF;\nbody\nEOF\n", "3:4"},
+		{"cat <<EOF &\nbody\nEOF\n", "3:4"},
+		{"cat <<EOF; echo\nbody\nEOF\n", "3:4"},
+		{"cat <<EOF;\nbody", "2:5"},
+		{"cat <<EOF >out\nbody\nEOF\n", "3:4"},
+		{"cat <<EOF >out;\nbody\nEOF\n", "3:4"},
+	}
+	for _, tc := range tests {
+		t.Run(fmt.Sprintf("%q", tc.in), func(t *testing.T) {
+			f, err := NewParser().Parse(strings.NewReader(tc.in), "")
+			qt.Assert(t, qt.IsNil(err))
+			qt.Assert(t, qt.Equals(f.Stmts[0].End().String(), tc.want))
+		})
+	}
+}
+
 func TestPosAddCol(t *testing.T) {
 	t.Parallel()
 
@@ -2741,13 +3125,45 @@ func TestNodeEndPos(t *testing.T) {
 	f, err = p.Parse(strings.NewReader("case x { a) b ;; }"), "")
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(f.Stmts[0].Cmd.(*CaseClause).End().Offset(), uint(18)))
+
+	// The short forms of zsh repeat loops end with their body, if any.
+	p = NewParser(Variant(LangZsh), RecoverErrors(1))
+	f, err = p.Parse(strings.NewReader("repeat 3 foo"), "")
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.Equals(f.Stmts[0].Cmd.(*RepeatClause).End().Offset(), uint(12)))
+
+	f, err = p.Parse(strings.NewReader("repeat 3"), "")
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.Equals(f.Stmts[0].Cmd.(*RepeatClause).End().Offset(), uint(8)))
+
+	// The long form ends with its recovered "done", not its last statement.
+	f, err = p.Parse(strings.NewReader("repeat 3; do foo"), "")
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.IsTrue(f.Stmts[0].Cmd.(*RepeatClause).End().IsRecovered()))
+
+	// So do the short forms of zsh's other loops.
+	for _, tc := range []struct {
+		src  string
+		want uint
+	}{
+		{"for i (a b) foo", 15},
+		{"for i (a b)", 11},
+		{"foreach i (a b) foo; end", 24},
+		{"while ((x))", 11},
+		{"while", 5},
+	} {
+		f, err = p.Parse(strings.NewReader(tc.src), "")
+		qt.Assert(t, qt.IsNil(err))
+		qt.Check(t, qt.Equals(f.Stmts[0].Cmd.End().Offset(), tc.want), qt.Commentf("%q", tc.src))
+	}
 }
 
 func TestParseRecoverErrors(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		src string
+		src  string
+		lang LangVariant
 
 		wantErr     bool
 		wantMissing int
@@ -2803,6 +3219,26 @@ func TestParseRecoverErrors(t *testing.T) {
 			wantMissing: 1,
 		},
 		{
+			src:         "repeat",
+			lang:        LangZsh,
+			wantMissing: 1,
+		},
+		{
+			src:         "repeat 3; do foo",
+			lang:        LangZsh,
+			wantMissing: 1,
+		},
+		{
+			src:         "foreach i (a b) foo",
+			lang:        LangZsh,
+			wantMissing: 1,
+		},
+		{
+			src:         "for i (a b",
+			lang:        LangZsh,
+			wantMissing: 1,
+		},
+		{
 			src:         `"incomp`,
 			wantMissing: 1,
 		},
@@ -2839,15 +3275,23 @@ func TestParseRecoverErrors(t *testing.T) {
 			wantMissing: 3,
 		},
 		{
+			src:         "case x in (",
+			wantMissing: 2,
+		},
+		{
 			src:     "badsyntax)",
 			wantErr: true,
 		},
 	}
-	parser := NewParser(RecoverErrors(3))
 	printer := NewPrinter()
 	for _, tc := range tests {
 		t.Run("", func(t *testing.T) {
 			t.Logf("input: %s", tc.src)
+			lang := tc.lang
+			if lang == 0 {
+				lang = LangBash
+			}
+			parser := NewParser(RecoverErrors(3), Variant(lang))
 			r := strings.NewReader(tc.src)
 			f, err := parser.Parse(r, "")
 			if tc.wantErr {

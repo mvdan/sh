@@ -116,7 +116,6 @@ type param struct {
 	name  string
 	index syntax.ArithmExpr // [i], or a "@" or "*" word for $@ and $*
 	vr    Variable          // with any nameref followed
-	orig  Variable          // before following any nameref, for ${var@a}
 }
 
 // indirectExp reports whether an expansion like ${!name} refers to the
@@ -132,21 +131,50 @@ func namesExp(pe *syntax.ParamExp) bool {
 	return pe.Excl && (pe.Names != 0 || listIndex(pe.Index))
 }
 
+// unsupportedParam reports whether an expansion uses syntax
+// which only other language variants parse, such as zsh's.
+func unsupportedParam(pe *syntax.ParamExp) bool {
+	switch {
+	case pe.Param == nil, len(pe.Subscripts) > 0: // ${} or ${a[1][2]}
+		return true
+	case pe.Flags != nil, len(pe.Modifiers) > 0: // ${(U)a} or ${a:h}
+		return true
+	case pe.Short && pe.Index != nil && pe.Dollar.IsValid(): // $a[1], unlike a[1] in arithmetic
+		return true
+	case pe.Short && pe.Length: // $#a
+		return true
+	case pe.Width, pe.IsSet: // ${%a} or ${+a}
+		return true
+	case pe.Split != syntax.OptUnset, pe.GlobSubst != syntax.OptUnset,
+		pe.RcExpand != syntax.OptUnset: // ${=a}, ${~a}, or ${^a}
+		return true
+	}
+	if pe.Exp != nil {
+		switch pe.Exp.Op {
+		case syntax.MatchEmpty, syntax.ArrayExclude, syntax.ArrayIntersect: // ${a:#x}, ${a:|b}, or ${a:*b}
+			return true
+		case syntax.OtherParamOps: // ${a@#}
+			return pe.Exp.Word != nil && pe.Exp.Word.Lit() == "#"
+		}
+	}
+	return false
+}
+
 // resolveParam finds the parameter which an expansion refers to. For an
 // indirect expansion like ${!n}, that is the parameter named by the value
 // of n, which may be a list like @ or a subscripted name like a[1], so
 // that any operators apply to that parameter.
 func (e *expander) resolveParam(pe *syntax.ParamExp) (param, error) {
-	if pe.Param == nil || len(pe.Subscripts) > 0 { // e.g. zsh's ${} or ${a[1][2]}
+	if unsupportedParam(pe) {
 		return param{}, fmt.Errorf("unsupported")
 	}
 	p := e.lookupParam(pe, pe.Param.Value, pe.Index)
 	if !indirectExp(pe) {
 		return p, nil
 	}
-	if p.orig.Kind == NameRef {
+	if ref := e.Env.Get(pe.Param.Value); ref.Kind == NameRef {
 		// ${!ref} on a nameref expands to the name it refers to.
-		p.vr = Variable{Set: true, Kind: String, Str: p.orig.Str}
+		p.vr = Variable{Set: true, Kind: String, Str: ref.Str}
 		p.index = nil
 		return p, nil
 	}
@@ -228,7 +256,6 @@ func (e *expander) lookupParam(pe *syntax.ParamExp, name string, index syntax.Ar
 	if p.vr.Kind == Unknown {
 		p.vr = e.Env.Get(name)
 	}
-	p.orig = p.vr
 	if n, v := p.vr.Resolve(e.Env); n != "" {
 		p.name, p.vr = n, v
 	}
@@ -267,7 +294,7 @@ func overridingUnset(pe *syntax.ParamExp) bool {
 // an empty string. An element like ${a[i]} is replaced in p by its value,
 // so that its subscript is not evaluated again.
 func (e *expander) operandWord(pe *syntax.ParamExp, p *param) (*syntax.Word, bool, error) {
-	if pe.Exp == nil || pe.Length || pe.Width || pe.IsSet || namesExp(pe) {
+	if pe.Exp == nil || pe.Length || namesExp(pe) {
 		return nil, false, nil
 	}
 	switch pe.Exp.Op {
@@ -312,7 +339,7 @@ func (e *expander) paramExp(pe *syntax.ParamExp, quoted bool) (string, error) {
 // [expander.wordFields], does not evaluate any subscript again.
 func (e *expander) paramExpResolved(pe *syntax.ParamExp, p param, quoted bool) (string, error) {
 	var err error
-	name, index, vr, orig := p.name, p.index, p.vr, p.orig
+	name, index, vr := p.name, p.index, p.vr
 	// "*" expansions like ${*}, ${arr[*]}, or ${!prefix*} join their
 	// elements with the first IFS character; others use a space.
 	star := nodeLit(index) == "*" || pe.Names == syntax.NamesPrefix
@@ -354,6 +381,12 @@ func (e *expander) paramExpResolved(pe *syntax.ParamExp, p param, quoted bool) (
 		if err != nil {
 			return "", err
 		}
+		// Like Bash, an unset element is unbound too,
+		// except for ${#a[i]} and arithmetic like $((a[i])).
+		arithElem := pe.Short && pe.Index != nil
+		if e.NoUnset && !set && !pe.Length && !arithElem && !overridingUnset(pe) {
+			return "", UnsetParameterError{Node: pe, Message: "unbound variable"}
+		}
 		if !listIndex(index) || vr.Kind != Unknown {
 			// Other than an unset "${x[@]}", which is an empty list,
 			// the single value is the only element.
@@ -381,10 +414,6 @@ func (e *expander) paramExpResolved(pe *syntax.ParamExp, p param, quoted bool) (
 			strs = []string{"0"}
 		}
 		return join(strs)
-	case pe.Width:
-		return "", fmt.Errorf("unsupported")
-	case pe.IsSet:
-		return "", fmt.Errorf("unsupported")
 	case pe.Slice != nil:
 		if !isList {
 			// The offset and length are in characters, not bytes.
@@ -455,46 +484,13 @@ func (e *expander) paramExpResolved(pe *syntax.ParamExp, p param, quoted bool) (
 			return join(elems)
 		case syntax.OtherParamOps:
 			if isList {
-				if str, err = join(elems); err != nil {
+				// Joined into one word, like a "*" form.
+				if elems, err = listParamOp(arg, p, elems, true); err != nil {
 					return "", err
 				}
+				return join(elems)
 			}
-			if s, ok, err := transformOp(arg, str); err != nil {
-				return "", err
-			} else if ok {
-				return s, nil
-			}
-			switch arg {
-			case "a":
-				// ${var@a} returns variable attribute flags.
-				// We use orig (before nameref resolve) for the attributes.
-				str = orig.Flags()
-			case "A":
-				// ${var@A} returns a declare statement that recreates the variable.
-				// The value may be quoted differently than in Bash.
-				flags := orig.Flags()
-				quoted, err := syntax.Quote(str, syntax.LangBash)
-				if err != nil {
-					return "", err
-				}
-				switch {
-				case !set && flags == "":
-					str = ""
-				case !set:
-					str = fmt.Sprintf("declare -%s %s", flags, name)
-				case flags == "":
-					str = fmt.Sprintf("%s=%s", name, quoted)
-				default:
-					str = fmt.Sprintf("declare -%s %s=%s", flags, name, quoted)
-				}
-			case "K", "k":
-				// TODO: implement, like @A but listing keys for assoc arrays.
-			case "#": // mksh's hash of the value
-				return "", fmt.Errorf("unsupported")
-			default:
-				panic(fmt.Sprintf("unexpected @%s param expansion", arg))
-			}
-			return str, nil
+			return paramOp(arg, p, str, set)
 		}
 	}
 	if isList {
@@ -554,25 +550,20 @@ func (e *expander) perElemOps(pe *syntax.ParamExp, arg string, elems []string) (
 		case syntax.UpperFirst, syntax.UpperAll,
 			syntax.LowerFirst, syntax.LowerAll:
 			return e.caseConvElems(op, arg, elems)
-		case syntax.OtherParamOps:
-			// The caller handles the operators which do not transform.
-			return mapElems(elems, func(elem string) (string, error) {
-				s, _, err := transformOp(arg, elem)
-				return s, err
-			})
 		}
 	}
 	return elems, nil
 }
 
-// transformOp applies a ${var@op} operator which transforms the value,
-// such as Q or U. ok is false for the operators which describe the
-// variable instead, such as a or A.
-func transformOp(op, str string) (_ string, ok bool, _ error) {
+// paramOp applies a ${var@op} operator to str, the single value of p,
+// where set reports whether the value is set.
+func paramOp(op string, p param, str string, set bool) (string, error) {
 	switch op {
-	case "Q":
-		quoted, err := syntax.Quote(str, syntax.LangBash)
-		return quoted, true, err
+	case "Q", "K", "k": // [listParamOp] lists the keys of arrays
+		if !set {
+			return "", nil // like Bash, an unset value is not quoted
+		}
+		return syntax.Quote(str, syntax.LangBash)
 	case "E":
 		tail := str
 		var rns []rune
@@ -581,22 +572,128 @@ func transformOp(op, str string) (_ string, ok bool, _ error) {
 			rn, _, tail, _ = strconv.UnquoteChar(tail, 0)
 			rns = append(rns, rn)
 		}
-		return string(rns), true, nil
+		return string(rns), nil
 	case "P":
 		// TODO: implement prompt expansion (\u, \h, \w, etc.).
-		return str, true, nil
+		return str, nil
 	case "U":
-		return strings.ToUpper(str), true, nil
+		return strings.ToUpper(str), nil
 	case "u":
 		rs := []rune(str)
 		if len(rs) > 0 {
 			rs[0] = unicode.ToUpper(rs[0])
 		}
-		return string(rs), true, nil
+		return string(rs), nil
 	case "L":
-		return strings.ToLower(str), true, nil
+		return strings.ToLower(str), nil
+	case "a", "A":
+		if specialParam(p.name) {
+			// Like Bash; these have no attributes.
+			return "", nil
+		}
+		flags := p.vr.Flags()
+		if op == "a" {
+			return flags, nil
+		}
+		// A declare command which recreates the variable.
+		quoted, err := syntax.Quote(str, syntax.LangBash)
+		if err != nil {
+			return "", err
+		}
+		switch {
+		case !set && flags == "":
+			return "", nil
+		case !set:
+			return fmt.Sprintf("declare -%s %s", flags, p.name), nil
+		case flags == "":
+			return fmt.Sprintf("%s=%s", p.name, quoted), nil
+		default:
+			return fmt.Sprintf("declare -%s %s=%s", flags, p.name, quoted), nil
+		}
 	}
-	return str, false, nil
+	panic(fmt.Sprintf("unexpected @%s param expansion", op))
+}
+
+// listParamOp applies a ${var@op} operator to a list like ${a[@]} or $@,
+// returning its words. @A gives a set or declare command, as one word with
+// join; unlike Bash, its words are not split on IFS.
+func listParamOp(op string, p param, elems []string, join bool) ([]string, error) {
+	positional := specialParam(p.name)
+	var words []string
+	switch {
+	case op == "A" && positional:
+		if len(elems) == 0 {
+			return []string{}, nil
+		}
+		quoted, err := quoteElems(elems)
+		if err != nil {
+			return nil, err
+		}
+		words = append([]string{"set", "--"}, quoted...)
+	case op == "A":
+		words = []string{"declare", "-" + p.vr.Flags(), p.name}
+		if p.vr.IsSet() {
+			list, err := arrayAssign(p.vr)
+			if err != nil {
+				return nil, err
+			}
+			words[2] += "=" + list
+		}
+	case op == "k" && !positional:
+		return arrayPairs(p.vr), nil
+	case op == "K" && !positional:
+		// One word with the keys and quoted values.
+		pairs, err := quoteElems(arrayPairs(p.vr))
+		if err != nil || len(pairs) == 0 {
+			return pairs, err
+		}
+		words, join = pairs, true
+	default:
+		return mapElems(elems, func(elem string) (string, error) {
+			return paramOp(op, p, elem, true)
+		})
+	}
+	if join {
+		joined, err := joinLimited(words, " ")
+		return []string{joined}, err
+	}
+	return words, nil
+}
+
+// arrayPairs returns the keys and values of an array, interleaved.
+func arrayPairs(vr Variable) []string {
+	var keys, vals []string
+	if vr.Kind == Associative {
+		keys, vals = vr.assocKeys(), vr.assocVals()
+	} else {
+		keys, vals = vr.indexedKeys(), vr.List
+	}
+	pairs := make([]string, 0, 2*len(keys))
+	for i, key := range keys {
+		pairs = append(pairs, key, vals[i])
+	}
+	return pairs
+}
+
+// arrayAssign returns a list like ([0]=x [1]=y) which recreates an array.
+func arrayAssign(vr Variable) (string, error) {
+	quoted, err := quoteElems(arrayPairs(vr))
+	if err != nil {
+		return "", err
+	}
+	elems := make([]string, 0, len(quoted)/2)
+	for i := 0; i < len(quoted); i += 2 {
+		elems = append(elems, "["+quoted[i]+"]="+quoted[i+1])
+	}
+	joined, err := joinLimited(elems, " ")
+	return "(" + joined + ")", err
+}
+
+// quoteElems quotes each element as a single Bash word.
+func quoteElems(elems []string) ([]string, error) {
+	return mapElems(elems, func(elem string) (string, error) {
+		return syntax.Quote(elem, syntax.LangBash)
+	})
 }
 
 // expArg expands the operand of a parameter expansion operator, such as
@@ -616,7 +713,7 @@ func (e *expander) expArg(exp *syntax.Expansion, quoted bool) (string, error) {
 	if !quoted || exp.Word == nil {
 		return e.literal(exp.Word)
 	}
-	field, err := e.wordField(exp.Word.Parts, quoteDouble)
+	field, err := e.wordField(exp.Word.Parts, quoteDouble, false)
 	if err != nil {
 		return "", err
 	}
@@ -625,18 +722,31 @@ func (e *expander) expArg(exp *syntax.Expansion, quoted bool) (string, error) {
 
 // replaceElems applies a ${var/pattern/repl} replacement to each element.
 func (e *expander) replaceElems(repl *syntax.Replace, elems []string) ([]string, error) {
-	orig, err := e.pattern(repl.Orig)
+	if repl.Orig == nil {
+		return elems, nil // nothing to replace
+	}
+	field, err := e.wordField(repl.Orig.Parts, quoteNone, false)
 	if err != nil {
 		return nil, err
 	}
-	if orig == "" {
+	// Only a single replacement may be anchored; with //, Bash treats
+	// a leading '#' or '%' as part of the pattern.
+	var anchor byte
+	if !repl.All {
+		anchor = cutAnchor(field)
+	}
+	orig, err := e.patternField(field)
+	if err != nil {
+		return nil, err
+	}
+	if orig == "" && anchor == 0 {
 		return elems, nil // nothing to replace
 	}
 	with, err := e.literal(repl.With)
 	if err != nil {
 		return nil, err
 	}
-	rx := compilePattern(orig)
+	rx := compilePattern(orig, anchor)
 	if rx == nil {
 		return elems, nil
 	}
@@ -663,6 +773,22 @@ func (e *expander) replaceElems(repl *syntax.Replace, elems []string) ([]string,
 		}
 		return elem, nil
 	})
+}
+
+// cutAnchor removes and returns the first byte of an expanded pattern
+// if it is an unquoted '#' or '%', as in ${var/#pattern/string}.
+func cutAnchor(field []fieldPart) byte {
+	for i, part := range field {
+		if part.val == "" {
+			continue
+		}
+		if b := part.val[0]; part.quote == quoteNone && (b == '#' || b == '%') {
+			field[i].val = part.val[1:]
+			return b
+		}
+		break
+	}
+	return 0
 }
 
 // removePatternElems applies a pattern removal operator to each element.
@@ -705,7 +831,7 @@ func (e *expander) caseConvElems(op syntax.ParExpOperator, arg string, elems []s
 	all := op == syntax.UpperAll || op == syntax.LowerAll
 
 	// empty string means '?'; nothing to do there
-	rx := compilePattern(arg)
+	rx := compilePattern(arg, 0)
 	if rx == nil {
 		return elems, nil
 	}

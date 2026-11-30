@@ -32,6 +32,15 @@ quick look at its default style. For example:
 For more information, see [its manpage](cmd/shfmt/shfmt.1.scd), which can be
 viewed directly as Markdown or rendered with [scdoc].
 
+`shfmt --to-json` and `--from-json` convert between shell and a JSON syntax
+tree, also available in Go via the [typedjson package](https://pkg.go.dev/mvdan.cc/sh/v3/syntax/typedjson).
+The format is described by [schema.json](syntax/typedjson/schema.json),
+generated from the [CUE](https://cuelang.org/) schema in [schema.cue](syntax/typedjson/schema.cue),
+which is also published to the CUE Central Registry:
+
+	shfmt --to-json <script.sh |
+		cue vet -c -d '#Node' github.com/mvdan/sh/syntax/typedjson@latest json: -
+
 Packages are available on [Alpine], [Arch], [Debian], [Docker], [Fedora], [FreeBSD],
 [Homebrew], [MacPorts], [NixOS], [OpenSUSE], [PyPI], [Scoop], [Snapcraft], [Void] and [webi].
 
@@ -68,6 +77,9 @@ $ echo '${array[dash-string]}' | shfmt
 ${array[dash - string]}
 ```
 
+  This does not apply to Zsh, which only decides at run time whether a
+  subscript is a key or arithmetic, so the parser keeps subscripts as written.
+
 * `$((` and `((` ambiguity is not supported. Backtracking would complicate the
   parser and make streaming support via `io.Reader` impossible. The POSIX spec
   recommends to [space the operands][posix-ambiguity] if `$( (` is meant.
@@ -76,6 +88,10 @@ ${array[dash - string]}
 $ echo '$((foo); (bar))' | shfmt
 1:1: reached ) without matching $(( with ))
 ```
+
+* Unlike Bash, arithmetic expressions are parsed before their words are
+  expanded, so `$((1 ? 1 : $(cmd)))` never runs `cmd`, with `a='1 + 2'`
+  `$(($a * 2))` is 6 rather than 5, and `$((1 $op 2))` is a syntax error.
 
 * `export`, `let`, and `declare` are parsed as keywords.
   This allows statically building their syntax tree,

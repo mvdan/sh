@@ -23,6 +23,11 @@ If any EditorConfig files are found, they will be used to apply formatting
 options. If any parser or printer flags are given to the tool, no EditorConfig
 formatting options will be used. A default like *-i=0* can be used for this purpose.
 
+A fallback EditorConfig file at *$XDG_CONFIG_HOME/shfmt/editorconfig*,
+or the platform's equivalent, fills in properties left unset by a script's
+EditorConfig files, even past *root = true*. Its section patterns
+cannot contain slashes, as the file has no directory of its own.
+
 shfmt's default shell formatting was chosen to be consistent, common, and
 predictable. Some aspects of the format can be configured via printer flags.
 
@@ -131,7 +136,10 @@ predictable. Some aspects of the format can be configured via printer flags.
 	paths are separated by a newline or a null character if -f=0.
 
 *--to-json*
-	Print syntax tree to stdout as a typed JSON.
+	Print syntax tree to stdout as a typed JSON. Its format is described by
+	syntax/typedjson/schema.json in the source of the same shfmt version at
+	<https://github.com/mvdan/sh>, generated from a CUE schema which is also
+	published to the CUE Central Registry.
 
 *--from-json*
 	Read syntax tree from stdin as a typed JSON.

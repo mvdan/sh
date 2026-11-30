@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"unicode"
@@ -215,14 +216,21 @@ type colCounter struct {
 	*bufio.Writer
 	column    int
 	lineStart bool
+	escaped   bool // within a tabwriter escape sequence
 }
 
 func (c *colCounter) addByte(b byte) {
 	switch b {
-	case '\n':
+	case '\n', '\f':
+		if c.escaped {
+			c.lineStart = false // literal content, not a line break
+			break
+		}
 		c.column = 0
 		c.lineStart = true
-	case '\t', ' ', tabwriter.Escape:
+	case tabwriter.Escape:
+		c.escaped = !c.escaped
+	case '\t', '\v', ' ':
 	default:
 		c.lineStart = false
 	}
@@ -251,6 +259,7 @@ func (c *colCounter) WriteString(s string) (int, error) {
 func (c *colCounter) Reset(w io.Writer) {
 	c.column = 1
 	c.lineStart = true
+	c.escaped = false
 	c.Writer.Reset(w)
 }
 
@@ -275,7 +284,7 @@ type Printer struct {
 
 	wantNewline bool // newline is wanted for pretty-printing; ignored by singleLine; ignored by singleLine
 	mustNewline bool // newline is required to keep shell syntax valid
-	wroteSemi   bool // wrote ';' for the current statement
+	wroteSemi   bool // the last token written, such as ';' or ';;', ends a statement
 
 	// pendingComments are any comments in the current line or statement
 	// that we have yet to print. This is useful because that way, we can
@@ -293,11 +302,26 @@ type Printer struct {
 	lastLevel uint
 	// level is the current level of indentation.
 	level uint
-	// levelIncs records which indentation level increments actually
-	// took place, to revert them once their section ends.
-	levelIncs []bool
+	// levelIncs records, for each section started by [Printer.incLevel],
+	// whether it holds an increment of level to revert once it ends.
+	levelIncs []levelInc
 
 	nestedBinary bool
+
+	// keepParamBraces is set within a zsh nested parameter expansion,
+	// where minifying must not drop the braces of a parameter expansion.
+	keepParamBraces bool
+
+	// escapeArithmNewlines is set within array indices and slices,
+	// where newlines in arithmetic expressions must be escaped,
+	// even within a nested arithmetic expansion.
+	escapeArithmNewlines bool
+
+	// letArithm is set within let, whose arithmetic expressions are
+	// single words which spaces would split. Even an escaped newline
+	// would be preceded by a space or followed by indentation,
+	// so the lines are joined.
+	letArithm bool
 
 	// pendingHdocs is the list of pending heredocs to write.
 	pendingHdocs []*Redirect
@@ -318,6 +342,9 @@ func (p *Printer) reset() {
 	p.lastLevel, p.level = 0, 0
 	p.levelIncs = p.levelIncs[:0]
 	p.nestedBinary = false
+	p.keepParamBraces = false
+	p.escapeArithmNewlines = false
+	p.letArithm = false
 	p.pendingHdocs = p.pendingHdocs[:0]
 }
 
@@ -390,7 +417,7 @@ func (p *Printer) bslashNewlIfWanted(pos Pos) {
 
 func (p *Printer) spacedString(s string, pos Pos) {
 	p.spacePad(pos)
-	p.w.WriteString(s)
+	p.writeLit(s)
 	p.wantSpace = spaceRequired
 }
 
@@ -407,6 +434,7 @@ func (p *Printer) spacedToken(s string, pos Pos) {
 
 func (p *Printer) semiOrNewl(s string, pos Pos) {
 	if p.wantsNewline(Pos{}, false) || len(p.pendingHdocs) > 0 {
+		p.dedentUnused()
 		p.newline(pos)
 		p.indent()
 	} else {
@@ -420,35 +448,71 @@ func (p *Printer) semiOrNewl(s string, pos Pos) {
 	}
 	p.w.WriteString(s)
 	p.wantSpace = spaceRequired
+	p.wroteSemi = false
 }
 
+// litEscaper wraps each byte which the tabwriter would otherwise treat as a
+// cell or line terminator in [tabwriter.Escape], which is "\xff".
+var (
+	litEscaper       = strings.NewReplacer("\t", "\xff\t\xff", "\v", "\xff\v\xff", "\f", "\xff\f\xff")
+	litEscaperNoTabs = strings.NewReplacer("\v", "\xff\v\xff", "\f", "\xff\f\xff")
+)
+
+// writeLit writes literal text, escaping it via [litEscaper]. Tabs are left
+// alone when writing to an extraIndenter, which tells the leading tabs of a
+// '<<-' heredoc body line apart from literal ones itself.
 func (p *Printer) writeLit(s string) {
-	// When writing to an extraIndenter, it escapes any tabs itself while
-	// reindenting '<<-' heredoc body lines.
-	if _, ok := p.w.(*extraIndenter); !ok && strings.Contains(s, "\t") {
-		p.w.WriteByte(tabwriter.Escape)
-		defer p.w.WriteByte(tabwriter.Escape)
+	if _, ok := p.w.(*extraIndenter); ok {
+		litEscaperNoTabs.WriteString(p.w, s)
+	} else {
+		litEscaper.WriteString(p.w, s)
 	}
-	p.w.WriteString(s)
+}
+
+type levelInc struct {
+	inc      bool // holds an increment of level
+	borrowed bool // took the increment over from the parent section
 }
 
 func (p *Printer) incLevel() {
-	inc := false
+	var inc levelInc
 	if p.level <= p.lastLevel || len(p.levelIncs) == 0 {
 		p.level++
-		inc = true
-	} else if last := &p.levelIncs[len(p.levelIncs)-1]; *last {
-		*last = false
-		inc = true
+		inc.inc = true
+	} else if last := &p.levelIncs[len(p.levelIncs)-1]; last.inc {
+		// No line was indented at the current level yet,
+		// so share the increment rather than indenting twice.
+		last.inc = false
+		inc = levelInc{inc: true, borrowed: true}
 	}
 	p.levelIncs = append(p.levelIncs, inc)
 }
 
 func (p *Printer) decLevel() {
-	if p.levelIncs[len(p.levelIncs)-1] {
+	n := len(p.levelIncs)
+	inc := p.levelIncs[n-1]
+	p.levelIncs = p.levelIncs[:n-1]
+	if !inc.inc {
+		return
+	}
+	if inc.borrowed && p.lastLevel < p.level {
+		// No line was indented with the borrowed increment,
+		// as in "foo=$(bar) \", so give it back.
+		p.levelIncs[n-2].inc = true
+		return
+	}
+	p.level--
+}
+
+// dedentUnused drops the current section's increment of level if no line
+// was indented with it. Tokens such as "do", "esac", or ")" call it before
+// starting a new line, so that they line up with their compound command,
+// as with "esac" in "foo=$(case bar in baz) ;;\nesac)".
+func (p *Printer) dedentUnused() {
+	if n := len(p.levelIncs); n > 0 && p.levelIncs[n-1].inc && p.lastLevel < p.level {
+		p.levelIncs[n-1].inc = false
 		p.level--
 	}
-	p.levelIncs = p.levelIncs[:len(p.levelIncs)-1]
 }
 
 func (p *Printer) indent() {
@@ -475,10 +539,23 @@ func (p *Printer) indent() {
 func (p *Printer) newline(pos Pos) {
 	p.flushHeredocs()
 	p.flushComments()
-	p.w.WriteByte('\n')
+	p.lineBreak()
 	p.wantSpace = spaceWritten
 	p.wantNewline, p.mustNewline = false, false
 	p.advanceLine(pos.Line())
+}
+
+// lineBreak ends the current line, with a formfeed when the indentation
+// changes so that the tabwriter only aligns trailing comments at the same
+// level. Lines which never carry a comment, like blank lines, write a newline
+// directly. Minified output has no comments to align, and does not track
+// the indentation level.
+func (p *Printer) lineBreak() {
+	if !p.minify && p.level != p.lastLevel {
+		p.w.WriteByte('\f')
+	} else {
+		p.w.WriteByte('\n')
+	}
 }
 
 func (p *Printer) advanceLine(line uint) {
@@ -490,7 +567,8 @@ func (p *Printer) flushHeredocs() {
 		return
 	}
 	hdocs := p.pendingHdocs
-	p.pendingHdocs = p.pendingHdocs[:0]
+	// Don't reuse the backing array, as the bodies may hold more heredocs.
+	p.pendingHdocs = nil
 	coms := p.pendingComments
 	p.pendingComments = nil
 	if len(coms) > 0 {
@@ -511,7 +589,9 @@ func (p *Printer) flushHeredocs() {
 
 	for _, r := range hdocs {
 		p.line++
-		p.w.WriteByte('\n')
+		// The body's first line may carry a comment, as in "$({ # c",
+		// so end the column block as with an indentation change.
+		p.w.WriteByte('\f')
 		p.wantSpace = spaceWritten
 		p.wantNewline, p.mustNewline = false, false
 		if r.Op == DashHdoc && p.indentSpaces == 0 && !p.minify {
@@ -568,6 +648,16 @@ func (p *Printer) flushHeredocs() {
 	p.mustNewline = true
 }
 
+// holdHeredocs calls f to print a substitution, holding back the pending
+// heredocs as its newlines cannot start their bodies, as in
+// `cat <<EOF | tee $(a; b)`.
+func (p *Printer) holdHeredocs(f func()) {
+	outer := p.pendingHdocs
+	p.pendingHdocs = nil
+	f()
+	p.pendingHdocs = append(outer, p.pendingHdocs...)
+}
+
 // hasUnclosedHdoc reports whether s has a heredoc without its closing word.
 func hasUnclosedHdoc(s *Stmt) bool {
 	found := false
@@ -578,6 +668,63 @@ func hasUnclosedHdoc(s *Stmt) bool {
 		return !found
 	})
 	return found
+}
+
+// hdocsEndBefore reports whether s is a simple command or pipeline, such as
+// `$(cat <<EOF`, whose heredocs directly follow the first operator's line
+// and end right before closing. Lines the printer adds to that line, such as
+// within `cat <<EOF | tee $(a; b)`, or before the operator move the body alike.
+func hdocsEndBefore(s *Stmt, closing Pos) bool {
+	var first *Redirect
+	var end uint // line of the last closing word
+	var words []*Word
+	var visit func(s *Stmt) bool
+	visit = func(s *Stmt) bool {
+		switch cmd := s.Cmd.(type) {
+		case *BinaryCmd:
+			return visit(cmd.X) && visit(cmd.Y)
+		case nil, *CallExpr:
+		default:
+			return false // may be printed across multiple lines
+		}
+		Walk(s, func(node Node) bool {
+			switch node := node.(type) {
+			case *Word:
+				words = append(words, node)
+				return false
+			case *Redirect:
+				words = append(words, node.Word)
+				if node.Op == Hdoc || node.Op == DashHdoc {
+					if first == nil {
+						first = node
+					}
+					end = max(end, node.ClosePos.Line())
+				}
+				return false // skip the heredoc body
+			}
+			return true
+		})
+		return true
+	}
+	if !visit(s) || first == nil {
+		return false
+	}
+	body := first.ClosePos // an empty body has no Hdoc
+	if first.Hdoc != nil {
+		body = first.Hdoc.Pos()
+	}
+	// Bash starts the body right after the operator's line, so any line
+	// break before it must be within a word, such as a substitution,
+	// rather than an escaped newline which the printer may move.
+	line := first.OpPos.Line()
+	for _, w := range words {
+		if w.Pos().After(first.OpPos) && body.After(w.Pos()) {
+			line += w.End().Line() - w.Pos().Line()
+		}
+	}
+	// Any token between the last heredoc and the closing token would also
+	// move the body down.
+	return line+1 == body.Line() && end+1 == closing.Line()
 }
 
 // hdocBody prints a heredoc's body, ending it with a newline if it lacks one,
@@ -621,7 +768,7 @@ func (p *Printer) newlines(pos Pos) {
 	}
 	p.flushHeredocs()
 	p.flushComments()
-	p.w.WriteByte('\n')
+	p.lineBreak()
 	p.wantSpace = spaceWritten
 	p.wantNewline, p.mustNewline = false, false
 
@@ -633,21 +780,27 @@ func (p *Printer) newlines(pos Pos) {
 	p.indent()
 }
 
+// rightParenNewline reports whether [Printer.rightParen] starts a new line.
+func (p *Printer) rightParenNewline(pos Pos) bool {
+	return (len(p.pendingHdocs) > 0 || !p.minify) && p.wantsNewline(pos, false)
+}
+
 func (p *Printer) rightParen(pos Pos) {
-	if len(p.pendingHdocs) > 0 || !p.minify {
+	if p.rightParenNewline(pos) {
+		p.dedentUnused()
 		p.newlines(pos)
 	}
 	p.w.WriteByte(')')
 	p.wantSpace = spaceRequired
+	p.wroteSemi = false
 }
 
 // closingParen prints a closing parenthesis at closePos, separating it from a
 // preceding closing parenthesis on the same line to mirror the `( (` spacing
 // that startsWithLparen adds to the matching opening parenthesis.
-func (p *Printer) closingParen(stmts []*Stmt, last []Comment, openPos, closePos Pos) {
+func (p *Printer) closingParen(stmts []*Stmt, closePos Pos) {
 	p.wantSpace = spaceNotRequired
-	if len(last) == 0 && len(stmts) == 1 && endsWithRparen(stmts[0]) &&
-		(p.singleLine || openPos.Line() == closePos.Line()) {
+	if len(stmts) == 1 && endsWithRparen(stmts[0]) && !p.rightParenNewline(closePos) {
 		p.wantSpace = spaceRequired
 	}
 	p.spacePad(closePos)
@@ -656,6 +809,7 @@ func (p *Printer) closingParen(stmts []*Stmt, last []Comment, openPos, closePos 
 
 func (p *Printer) semiRsrv(s string, pos Pos) {
 	if p.wantsNewline(pos, false) {
+		p.dedentUnused()
 		p.newlines(pos)
 	} else {
 		if !p.wroteSemi {
@@ -667,6 +821,7 @@ func (p *Printer) semiRsrv(s string, pos Pos) {
 	}
 	p.w.WriteString(s)
 	p.wantSpace = spaceRequired
+	p.wroteSemi = false
 }
 
 func (p *Printer) flushComments() {
@@ -684,7 +839,7 @@ func (p *Printer) flushComments() {
 		cline := c.Hash.Line()
 		switch {
 		case p.mustNewline, i > 0, cline > p.line && p.line > 0:
-			p.w.WriteByte('\n')
+			p.lineBreak()
 			if cline > p.line+1 {
 				p.w.WriteByte('\n')
 			}
@@ -695,7 +850,9 @@ func (p *Printer) flushComments() {
 			if p.keepPadding {
 				p.spacePad(c.Pos())
 			} else {
-				p.w.WriteByte('\t')
+				// A vertical tab ends a tabwriter cell like a tab,
+				// without an extraIndenter escaping it as a literal tab.
+				p.w.WriteByte('\v')
 			}
 		case p.wantSpace != spaceWritten:
 			p.space()
@@ -714,7 +871,7 @@ func (p *Printer) comments(comments ...Comment) {
 	if p.minify {
 		for _, c := range comments {
 			if fileutil.Shebang([]byte("#"+c.Text)) != "" && c.Hash.Col() == 1 && c.Hash.Line() == 1 {
-				p.w.WriteString(strings.TrimRightFunc("#"+c.Text, unicode.IsSpace))
+				p.writeLit(strings.TrimRightFunc("#"+c.Text, unicode.IsSpace))
 				p.w.WriteString("\n")
 				p.line++
 			}
@@ -748,6 +905,9 @@ func (p *Printer) wordParts(wps []WordPart, quoted bool) {
 			p.w.WriteString("\\\n")
 			p.line++
 		}
+		if !quoted {
+			p.advanceLine(wp.Pos().Line())
+		}
 		p.wordPart(wp, next)
 		p.advanceLine(wp.End().Line())
 	}
@@ -776,13 +936,13 @@ func (p *Printer) wordPart(wp, next WordPart) {
 		p.dblQuoted(wp)
 	case *CmdSubst:
 		p.advanceLine(wp.Pos().Line())
-		p.cmdSubst(wp)
+		p.holdHeredocs(func() { p.cmdSubst(wp) })
 	case *ParamExp:
 		litCont := ";"
 		if nextLit, ok := next.(*Lit); ok && nextLit.Value != "" {
 			litCont = nextLit.Value[:1]
 		}
-		if p.minify && !wp.Short && wp.simple() {
+		if p.minify && !p.keepParamBraces && !wp.Short && wp.simple() {
 			name := wp.Param.Value
 			switch {
 			case len(name) > 1 && !ValidName(name): // ${10}
@@ -798,7 +958,8 @@ func (p *Printer) wordPart(wp, next WordPart) {
 	case *ArithmExp:
 		p.w.WriteString("$((")
 		if wp.Unsigned {
-			p.w.WriteString("# ")
+			p.w.WriteByte('#')
+			p.arithmSpace(wp.X)
 		}
 		p.arithmExpr(wp.X, false, false)
 		p.w.WriteString("))")
@@ -807,13 +968,12 @@ func (p *Printer) wordPart(wp, next WordPart) {
 		p.writeLit(wp.Pattern.Value)
 		p.w.WriteByte(')')
 	case *ProcSubst:
-		// avoid conflict with << and others
-		if p.wantSpace == spaceRequired {
-			p.space()
-		}
 		p.w.WriteString(wp.Op.String())
-		p.nestedStmts(wp.Stmts, wp.Last, wp.Rparen)
-		p.rightParen(wp.Rparen)
+		p.wantSpace = spaceNotRequired
+		p.holdHeredocs(func() {
+			p.nestedStmts(wp.Stmts, wp.Last, wp.Rparen)
+			p.rightParen(wp.Rparen)
+		})
 	}
 }
 
@@ -838,13 +998,40 @@ func (p *Printer) wroteIndex(index ArithmExpr) bool {
 		return false
 	}
 	p.w.WriteByte('[')
-	// Note that e.g. foo[1,3]=$bar in Zsh does not allow any spaces around the comma,
-	// as that breaks the assignment word.
-	binary, ok := index.(*BinaryArithm)
-	compact := ok && binary.Op == Comma
-	p.arithmExpr(index, compact, false)
+	saved := p.escapeArithmNewlines
+	p.escapeArithmNewlines = true
+	// Spaces around a comma would split an assignment word like a[1,3]=x,
+	// so keep Bash and mksh commas compact. Zsh subscripts are words,
+	// printed as they were written.
+	switch index := index.(type) {
+	case *Word:
+		p.nestedWord(index)
+	case *FlagsArithm:
+		p.w.WriteByte('(')
+		p.writeLit(index.Flags.Value)
+		p.w.WriteByte(')')
+		if w, ok := index.X.(*Word); ok {
+			p.nestedWord(w)
+		} else if index.X != nil {
+			p.arithmExpr(index.X, false, false)
+		}
+	default:
+		binary, ok := index.(*BinaryArithm)
+		compact := p.letArithm || (ok && binary.Op == Comma)
+		p.arithmExpr(index, compact, false)
+	}
+	p.escapeArithmNewlines = saved
 	p.w.WriteByte(']')
 	return true
+}
+
+// nestedWord prints a word within a parameter expansion,
+// such as the one in `${a:-b}` or a zsh subscript, like a double-quoted string.
+// Escaped newlines are kept as they are, as any spaces or indentation
+// added around them would become part of the word.
+func (p *Printer) nestedWord(w *Word) {
+	p.wordParts(w.Parts, true)
+	p.wantSpace = spaceRequired
 }
 
 func (p *Printer) paramExp(pe *ParamExp) {
@@ -894,10 +1081,10 @@ func (p *Printer) paramExp(pe *ParamExp) {
 	case pe.NestedParam != nil:
 		// Note that Zsh supports ${${nested}} but not ${$nested},
 		// so we need to avoid that simplification here.
-		saved := p.minify
-		p.minify = false
+		saved := p.keepParamBraces
+		p.keepParamBraces = true
 		p.wordPart(pe.NestedParam, nil)
-		p.minify = saved
+		p.keepParamBraces = saved
 	}
 	p.wroteIndex(pe.Index)
 	for _, sub := range pe.Subscripts {
@@ -907,33 +1094,36 @@ func (p *Printer) paramExp(pe *ParamExp) {
 	case len(pe.Modifiers) > 0:
 		for _, lit := range pe.Modifiers {
 			p.w.WriteByte(':')
-			p.w.WriteString(lit.Value)
+			p.writeLit(lit.Value)
 		}
 	case pe.Slice != nil:
+		saved := p.escapeArithmNewlines
+		p.escapeArithmNewlines = true
 		p.w.WriteByte(':')
 		p.arithmExpr(pe.Slice.Offset, true, true)
 		if pe.Slice.Length != nil {
 			p.w.WriteByte(':')
 			p.arithmExpr(pe.Slice.Length, true, false)
 		}
+		p.escapeArithmNewlines = saved
 	case pe.Repl != nil:
 		if pe.Repl.All {
 			p.w.WriteByte('/')
 		}
 		p.w.WriteByte('/')
 		if pe.Repl.Orig != nil {
-			p.word(pe.Repl.Orig)
+			p.nestedWord(pe.Repl.Orig)
 		}
 		p.w.WriteByte('/')
 		if pe.Repl.With != nil {
-			p.word(pe.Repl.With)
+			p.nestedWord(pe.Repl.With)
 		}
 	case pe.Names != 0:
 		p.writeLit(pe.Names.String())
 	case pe.Exp != nil:
 		p.w.WriteString(pe.Exp.Op.String())
 		if pe.Exp.Word != nil {
-			p.word(pe.Exp.Word)
+			p.nestedWord(pe.Exp.Word)
 		}
 	}
 	if !pe.Short {
@@ -958,7 +1148,7 @@ func (p *Printer) cmdSubst(cs *CmdSubst) {
 	case cs.Backquotes && len(cs.Stmts) == 0 &&
 		len(cs.Last) == 1 && cs.Right.Line() == p.line:
 		p.w.WriteString("`#")
-		p.w.WriteString(cs.Last[0].Text)
+		p.writeLit(cs.Last[0].Text)
 		p.w.WriteString("`")
 	default:
 		p.w.WriteString("$(")
@@ -967,9 +1157,6 @@ func (p *Printer) cmdSubst(cs *CmdSubst) {
 		} else {
 			p.wantSpace = spaceNotRequired
 		}
-		// TODO: with a closing backquote right after a heredoc's closing word,
-		// as in "`cat <<EOF\nfoo\nEOF`", we print "$(cat <<EOF" on one line,
-		// but formatting that result again puts "cat" on a new line.
 		if cs.Backquotes && len(cs.Stmts) > 0 && hasUnclosedHdoc(cs.Stmts[len(cs.Stmts)-1]) {
 			// Force a newline if the closing backquote ended a heredoc,
 			// as the heredoc's closing line will be printed before it:
@@ -978,7 +1165,7 @@ func (p *Printer) cmdSubst(cs *CmdSubst) {
 			p.wantNewline = true
 		}
 		p.nestedStmts(cs.Stmts, cs.Last, cs.Right)
-		p.closingParen(cs.Stmts, cs.Last, cs.Left, cs.Right)
+		p.closingParen(cs.Stmts, cs.Right)
 	}
 }
 
@@ -996,7 +1183,25 @@ func (p *Printer) loop(loop Loop) {
 				p.writeLit(name.Value)
 			}
 		}
-		if loop.InPos.IsValid() {
+		switch {
+		case loop.Lparen.IsValid():
+			p.spacedString(" (", Pos{})
+			p.wantSpace = spaceNotRequired
+			coms, after := p.holdComments(loop.Lparen, loop.Rparen)
+			p.incLevel()
+			for _, w := range loop.Items {
+				// Like in arrays, newlines between the words need no escaping.
+				p.heldSeparate(w.Pos(), &coms)
+				p.word(w)
+			}
+			p.closingComments(coms)
+			p.decLevel()
+			if len(loop.Items) == 0 && !p.rightParenNewline(loop.Rparen) {
+				p.space() // `()` would be an anonymous function
+			}
+			p.rightParen(loop.Rparen)
+			p.pendingComments = append(p.pendingComments, after...)
+		case loop.InPos.IsValid():
 			p.spacedString(" in", Pos{})
 			p.wordJoin(loop.Items)
 		}
@@ -1006,9 +1211,11 @@ func (p *Printer) loop(loop Loop) {
 			p.space()
 		}
 		p.arithmExpr(loop.Init, false, false)
-		p.w.WriteString("; ")
+		p.w.WriteByte(';')
+		p.arithmSpace(loop.Cond)
 		p.arithmExpr(loop.Cond, false, false)
-		p.w.WriteString("; ")
+		p.w.WriteByte(';')
+		p.arithmSpace(loop.Post)
 		p.arithmExpr(loop.Post, false, false)
 		p.w.WriteString("))")
 	}
@@ -1021,7 +1228,40 @@ func (p *Printer) arithmExpr(expr ArithmExpr, compact, spacePlusMinus bool) {
 	p.arithmExprRecurse(expr, compact, spacePlusMinus)
 }
 
+// arithmWantsNewline is like [Printer.wantsNewline] for arithmetic
+// expressions, which never start a new line within let.
+func (p *Printer) arithmWantsNewline(pos Pos) bool {
+	return !p.letArithm && p.wantsNewline(pos, true)
+}
+
+// arithmNewl starts a new line within an arithmetic expression.
+func (p *Printer) arithmNewl() {
+	if p.escapeArithmNewlines {
+		p.bslashNewl()
+	} else {
+		p.w.WriteByte('\n')
+		p.indent()
+		p.wantSpace = spaceWritten
+	}
+}
+
+// arithmSpace writes a space before x, unless x starts a plain new line.
+func (p *Printer) arithmSpace(x ArithmExpr) {
+	if x == nil || p.escapeArithmNewlines || !p.arithmWantsNewline(x.Pos()) {
+		p.space()
+	}
+}
+
 func (p *Printer) arithmExprRecurse(expr ArithmExpr, compact, spacePlusMinus bool) {
+	// A binary expression starts with its X operand,
+	// whose own call starts any new line.
+	if _, ok := expr.(*BinaryArithm); !ok && expr != nil {
+		pos := expr.Pos()
+		if p.arithmWantsNewline(pos) {
+			p.arithmNewl()
+		}
+		p.advanceLine(pos.Line())
+	}
 	switch expr := expr.(type) {
 	case *Word:
 		p.word(expr)
@@ -1032,20 +1272,18 @@ func (p *Printer) arithmExprRecurse(expr ArithmExpr, compact, spacePlusMinus boo
 			p.arithmExprRecurse(expr.Y, compact, false)
 		} else {
 			p.arithmExprRecurse(expr.X, compact, spacePlusMinus)
-			// Escaped newlines, as some contexts require them,
-			// such as C-style loops.
 			nextLine := p.binNextLine && expr.Op != Comma &&
-				p.wantsNewline(expr.Y.Pos(), true)
+				p.arithmWantsNewline(expr.Y.Pos())
 			switch {
 			case nextLine:
 				p.incLevel()
-				p.bslashNewl()
+				p.arithmNewl()
 				p.advanceLine(expr.Y.Pos().Line())
 			case expr.Op != Comma:
 				p.space()
 			}
 			p.w.WriteString(expr.Op.String())
-			p.space()
+			p.arithmSpace(expr.Y)
 			p.arithmExprRecurse(expr.Y, compact, false)
 			if nextLine {
 				p.decLevel()
@@ -1066,7 +1304,7 @@ func (p *Printer) arithmExprRecurse(expr ArithmExpr, compact, spacePlusMinus boo
 			if expr.Op == Not && !compact {
 				// "!" followed by a word triggers history expansion
 				// in interactive shells; a space prevents that.
-				p.space()
+				p.arithmSpace(expr.X)
 			}
 			p.arithmExprRecurse(expr.X, compact, false)
 		}
@@ -1076,7 +1314,7 @@ func (p *Printer) arithmExprRecurse(expr ArithmExpr, compact, spacePlusMinus boo
 		p.w.WriteByte(')')
 	case *FlagsArithm:
 		p.w.WriteByte('(')
-		p.w.WriteString(expr.Flags.Value)
+		p.writeLit(expr.Flags.Value)
 		p.w.WriteByte(')')
 		if expr.X != nil {
 			p.arithmExprRecurse(expr.X, compact, false)
@@ -1087,7 +1325,7 @@ func (p *Printer) arithmExprRecurse(expr ArithmExpr, compact, spacePlusMinus boo
 		for i, arg := range expr.Args {
 			if i > 0 {
 				p.w.WriteByte(',')
-				p.space()
+				p.arithmSpace(arg)
 			}
 			p.arithmExprRecurse(arg, false, false)
 		}
@@ -1098,45 +1336,75 @@ func (p *Printer) arithmExprRecurse(expr ArithmExpr, compact, spacePlusMinus boo
 	}
 }
 
-func (p *Printer) testExpr(expr TestExpr) {
+// testExpr prints a test expression,
+// where coms holds the comments inside the test yet to be printed.
+func (p *Printer) testExpr(expr TestExpr, coms *[]Comment) {
 	// Multi-line test expressions don't need to escape newlines.
-	if expr.Pos().Line() > p.line {
-		p.newlines(expr.Pos())
-		p.spacePad(expr.Pos())
+	p.heldSeparate(expr.Pos(), coms)
+	p.testExprSameLine(expr, coms)
+}
+
+// holdComments holds back the pending comments between left and right,
+// so that each is printed at the line break after it rather than at the first one,
+// which may be inside a command substitution.
+// The caller adds the comments after right back once it has printed right.
+func (p *Printer) holdComments(left, right Pos) (held, after []Comment) {
+	before, held := splitComments(p.pendingComments, left)
+	held, after = splitComments(held, right)
+	p.pendingComments = before
+	return held, after
+}
+
+// heldSeparate separates the next item at pos from what was printed so far,
+// printing the held back comments in coms, if any, if pos is on a later line.
+func (p *Printer) heldSeparate(pos Pos, coms *[]Comment) {
+	if pos.Line() > p.line {
+		p.heldNewlines(pos, coms)
+		p.spacePad(pos)
 	} else if p.wantSpace == spaceRequired {
 		p.space()
 	}
-	p.testExprSameLine(expr)
 }
 
-func (p *Printer) testExprSameLine(expr TestExpr) {
+// heldNewlines is like [Printer.newlines],
+// first printing the held back comments in coms which come before pos.
+func (p *Printer) heldNewlines(pos Pos, coms *[]Comment) {
+	if coms != nil {
+		var before []Comment
+		before, *coms = splitComments(*coms, pos)
+		p.comments(before...)
+	}
+	p.newlines(pos)
+}
+
+func (p *Printer) testExprSameLine(expr TestExpr, coms *[]Comment) {
 	p.advanceLine(expr.Pos().Line())
 	switch expr := expr.(type) {
 	case *Word:
 		p.word(expr)
 	case *BinaryTest:
-		p.testExprSameLine(expr.X)
+		p.testExprSameLine(expr.X, coms)
 		switch expr.Op {
 		case AndTest, OrTest:
 			if p.binNextLine && p.wantsNewline(expr.Y.Pos(), false) {
 				// No need to escape the newlines here.
-				p.newlines(expr.Y.Pos())
+				p.heldNewlines(expr.Y.Pos(), coms)
 			} else {
 				p.space()
 			}
 			p.w.WriteString(expr.Op.String())
 			p.wantSpace = spaceRequired
-			p.testExpr(expr.Y)
+			p.testExpr(expr.Y, coms)
 		default:
 			p.space()
 			p.w.WriteString(expr.Op.String())
 			p.space()
-			p.testExprSameLine(expr.Y)
+			p.testExprSameLine(expr.Y, coms)
 		}
 	case *UnaryTest:
 		p.w.WriteString(expr.Op.String())
 		p.space()
-		p.testExprSameLine(expr.X)
+		p.testExprSameLine(expr.X, coms)
 	case *ParenTest:
 		p.w.WriteByte('(')
 		if startsWithLparen(expr.X) {
@@ -1144,10 +1412,19 @@ func (p *Printer) testExprSameLine(expr TestExpr) {
 		} else {
 			p.wantSpace = spaceNotRequired
 		}
-		p.testExpr(expr.X)
+		p.testExpr(expr.X, coms)
 		p.w.WriteByte(')')
 	}
 	p.advanceLine(expr.End().Line())
+}
+
+// splitComments splits coms, sorted by position, at pos.
+func splitComments(coms []Comment, pos Pos) (before, after []Comment) {
+	i := 0
+	for i < len(coms) && pos.After(coms[i].Pos()) {
+		i++
+	}
+	return coms[:i:i], coms[i:]
 }
 
 func (p *Printer) word(w *Word) {
@@ -1155,25 +1432,11 @@ func (p *Printer) word(w *Word) {
 	p.wantSpace = spaceRequired
 }
 
+// unquotedWord prints a heredoc's closing word,
+// which must match how the parser finds the end of its body.
 func (p *Printer) unquotedWord(w *Word) {
-	for _, wp := range w.Parts {
-		switch wp := wp.(type) {
-		case *SglQuoted:
-			p.writeLit(wp.Value)
-		case *DblQuoted:
-			p.wordParts(wp.Parts, true)
-		case *Lit:
-			for i := 0; i < len(wp.Value); i++ {
-				if b := wp.Value[i]; b == '\\' {
-					if i++; i < len(wp.Value) {
-						p.w.WriteByte(wp.Value[i])
-					}
-				} else {
-					p.w.WriteByte(b)
-				}
-			}
-		}
-	}
+	stop, _ := unquotedWordBytes(w)
+	p.writeLit(string(stop))
 }
 
 func (p *Printer) wordJoin(ws []*Word) {
@@ -1197,10 +1460,6 @@ func (p *Printer) wordJoin(ws []*Word) {
 func (p *Printer) casePatternJoin(pats []*Word) {
 	anyNewline := false
 	for i, w := range pats {
-		// Only valid situation for a literal 'esac' here is with a preceding left paran.
-		if i == 0 && w.Lit() == "esac" {
-			p.w.WriteString("(")
-		}
 		if i > 0 {
 			p.spacedToken("|", Pos{})
 		}
@@ -1232,12 +1491,7 @@ func (p *Printer) elemJoin(elems []*ArrayElem, last []Comment) {
 			p.comments(c)
 		}
 		// Multi-line array expressions don't need to escape newlines.
-		if el.Pos().Line() > p.line {
-			p.newlines(el.Pos())
-			p.spacePad(el.Pos())
-		} else if p.wantSpace == spaceRequired {
-			p.space()
-		}
+		p.heldSeparate(el.Pos(), nil)
 		if p.wroteIndex(el.Index) {
 			p.w.WriteByte('=')
 		}
@@ -1246,11 +1500,17 @@ func (p *Printer) elemJoin(elems []*ArrayElem, last []Comment) {
 		}
 		p.comments(left...)
 	}
-	if len(last) > 0 {
-		p.comments(last...)
+	p.closingComments(last)
+	p.decLevel()
+}
+
+// closingComments prints the comments in a multi-line list before its closing token,
+// indented like the list's elements.
+func (p *Printer) closingComments(coms []Comment) {
+	if len(coms) > 0 {
+		p.comments(coms...)
 		p.flushComments()
 	}
-	p.decLevel()
 }
 
 func (p *Printer) stmt(s *Stmt) {
@@ -1268,22 +1528,7 @@ func (p *Printer) stmt(s *Stmt) {
 		if p.wantsNewline(r.OpPos, true) {
 			p.bslashNewl()
 		}
-		if p.wantSpace == spaceRequired {
-			p.spacePad(r.Pos())
-		}
-		if r.N != nil {
-			p.writeLit(r.N.Value)
-		}
-		p.w.WriteString(r.Op.String())
-		if p.spaceRedirects && (r.Op != DplIn && r.Op != DplOut) {
-			p.space()
-		} else {
-			p.wantSpace = spaceRequired
-		}
-		// TODO: a heredoc is flushed at the next newline, even one within
-		// a later redirect's word, as in `cat <<EOF <$(\n\techo\n)`,
-		// placing the heredoc's body inside the command substitution.
-		p.word(r.Word)
+		p.redirect(r)
 		if r.Op == Hdoc || r.Op == DashHdoc {
 			p.pendingHdocs = append(p.pendingHdocs, r)
 		}
@@ -1310,24 +1555,31 @@ func (p *Printer) stmt(s *Stmt) {
 	p.decLevel()
 }
 
+func (p *Printer) redirect(r *Redirect) {
+	if p.wantSpace == spaceRequired {
+		p.spacePad(r.Pos())
+	}
+	if r.N != nil {
+		p.writeLit(r.N.Value)
+	}
+	p.w.WriteString(r.Op.String())
+	// A process substitution always needs a space,
+	// as `< <(a)` would otherwise become the heredoc `<<(a)`.
+	if _, ok := r.Word.Parts[0].(*ProcSubst); ok ||
+		(p.spaceRedirects && r.Op != DplIn && r.Op != DplOut) {
+		p.space()
+	} else {
+		p.wantSpace = spaceRequired
+	}
+	p.word(r.Word)
+}
+
 func (p *Printer) printRedirsUntil(redirs []*Redirect, startRedirs int, pos Pos) int {
 	for _, r := range redirs[startRedirs:] {
 		if r.Pos().After(pos) || r.Op == Hdoc || r.Op == DashHdoc {
 			break
 		}
-		if p.wantSpace == spaceRequired {
-			p.spacePad(r.Pos())
-		}
-		if r.N != nil {
-			p.writeLit(r.N.Value)
-		}
-		p.w.WriteString(r.Op.String())
-		if p.spaceRedirects && (r.Op != DplIn && r.Op != DplOut) {
-			p.space()
-		} else {
-			p.wantSpace = spaceRequired
-		}
-		p.word(r.Word)
+		p.redirect(r)
 		startRedirs++
 	}
 	return startRedirs
@@ -1358,6 +1610,10 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		p.wantNewline = p.wantNewline || p.funcNextLine
 		p.nestedStmts(cmd.Stmts, cmd.Last, cmd.Rbrace)
 		p.semiRsrv("}", cmd.Rbrace)
+	case *TryClause:
+		p.command(cmd.Try, nil)
+		p.spacedString("always", cmd.AlwaysPos)
+		p.command(cmd.Always, nil)
 	case *IfClause:
 		p.ifClause(cmd, false)
 	case *Subshell:
@@ -1374,17 +1630,18 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 					p.mustNewline = true
 				}
 			}
-		} else if len(stmts) == 0 {
-			// Zsh allows empty subshells, but prevent `()`
-			// from looking like `() { anon-func; }`.
-			p.wantSpace = spaceRequired
 		} else {
 			p.wantSpace = spaceNotRequired
 		}
 
 		p.spacePad(stmtsPos(cmd.Stmts, cmd.Last))
 		p.nestedStmts(cmd.Stmts, cmd.Last, cmd.Rparen)
-		p.closingParen(cmd.Stmts, cmd.Last, cmd.Lparen, cmd.Rparen)
+		if len(stmts) == 0 && !p.rightParenNewline(cmd.Rparen) {
+			// Zsh allows empty subshells, but prevent `()`
+			// from looking like `() { anon-func; }`.
+			p.space()
+		}
+		p.closingParen(cmd.Stmts, cmd.Rparen)
 	case *WhileClause:
 		if cmd.Until {
 			p.spacedString("until", cmd.Pos())
@@ -1393,12 +1650,7 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		}
 		condLine := p.line
 		p.nestedStmts(cmd.Cond, cmd.CondLast, Pos{})
-		if p.blockNewline(cmd.Do, cmd.DoLast, cmd.DonePos) || p.keepBlockNewline(condLine, cmd.DoPos) {
-			p.wantNewline = true
-		}
-		p.semiOrNewl("do", cmd.DoPos)
-		p.nestedStmts(cmd.Do, cmd.DoLast, cmd.DonePos)
-		p.semiRsrv("done", cmd.DonePos)
+		p.doBlock(condLine, cmd.Short, cmd.DoPos, cmd.Do, cmd.DoLast, cmd.DonePos)
 	case *ForClause:
 		if cmd.Select {
 			p.w.WriteString("select ")
@@ -1407,52 +1659,69 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		}
 		loopLine := p.line
 		p.loop(cmd.Loop)
-		if p.blockNewline(cmd.Do, cmd.DoLast, cmd.DonePos) || p.keepBlockNewline(loopLine, cmd.DoPos) {
-			p.wantNewline = true
-		}
-		p.semiOrNewl("do", cmd.DoPos)
-		p.nestedStmts(cmd.Do, cmd.DoLast, cmd.DonePos)
-		p.semiRsrv("done", cmd.DonePos)
+		p.doBlock(loopLine, cmd.Short, cmd.DoPos, cmd.Do, cmd.DoLast, cmd.DonePos)
+	case *RepeatClause:
+		p.w.WriteString("repeat ")
+		countLine := p.line
+		p.word(cmd.Count)
+		p.doBlock(countLine, cmd.Short, cmd.DoPos, cmd.Do, cmd.DoLast, cmd.DonePos)
 	case *BinaryCmd:
+		// Only binary operands continue a chain which is already indented,
+		// so that chains within other operands such as blocks are indented.
+		// Every operand gets the flag right before it is printed,
+		// so it needs no resetting.
+		nested := p.nestedBinary
+		_, xBinary := cmd.X.Cmd.(*BinaryCmd)
+		_, yBinary := cmd.Y.Cmd.(*BinaryCmd)
+		p.nestedBinary = nested && xBinary
 		p.stmt(cmd.X)
+		coms := cmd.Y.Comments
+		var indent bool
 		if p.minify || p.singleLine || cmd.Y.Pos().Line() <= p.line {
-			// leave p.nestedBinary untouched
 			p.spacedToken(cmd.Op.String(), cmd.OpPos)
-			p.advanceLine(cmd.Y.Pos().Line())
-			p.stmt(cmd.Y)
-			break
-		}
-		indent := !p.nestedBinary
-		if indent {
-			p.incLevel()
-		}
-		if p.binNextLine {
-			if len(p.pendingHdocs) == 0 {
-				p.bslashNewl()
+			// If X ended on a continuation line, such as the last operand
+			// of a split chain, indent Y as if it followed a line break.
+			indent = p.lastLevel > p.level
+			if indent {
+				p.incLevel()
 			}
-			p.spacedToken(cmd.Op.String(), cmd.OpPos)
-			if len(cmd.Y.Comments) > 0 {
-				p.wantSpace = spaceNotRequired
-				p.newline(cmd.Y.Pos())
-				p.indent()
-				p.comments(cmd.Y.Comments...)
+		} else {
+			indent = !nested
+			if indent {
+				p.incLevel()
+			}
+			// Only the comments before cmd.Y go on the lines before it;
+			// any inside it, such as in a multi-line test, are printed with it.
+			var lead []Comment
+			lead, coms = splitComments(coms, cmd.Y.Pos())
+			if p.binNextLine {
+				if len(p.pendingHdocs) == 0 {
+					p.bslashNewl()
+				}
+				p.spacedToken(cmd.Op.String(), cmd.OpPos)
+				if len(lead) > 0 {
+					p.wantSpace = spaceNotRequired
+					p.newline(cmd.Y.Pos())
+					p.indent()
+					p.comments(lead...)
+					p.newline(Pos{})
+					p.indent()
+				}
+			} else {
+				p.spacedToken(cmd.Op.String(), cmd.OpPos)
+				p.advanceLine(cmd.OpPos.Line())
+				p.comments(lead...)
 				p.newline(Pos{})
 				p.indent()
 			}
-		} else {
-			p.spacedToken(cmd.Op.String(), cmd.OpPos)
-			p.advanceLine(cmd.OpPos.Line())
-			p.comments(cmd.Y.Comments...)
-			p.newline(Pos{})
-			p.indent()
 		}
 		p.advanceLine(cmd.Y.Pos().Line())
-		_, p.nestedBinary = cmd.Y.Cmd.(*BinaryCmd)
+		p.comments(coms...)
+		p.nestedBinary = (nested || indent) && yBinary
 		p.stmt(cmd.Y)
 		if indent {
 			p.decLevel()
 		}
-		p.nestedBinary = false
 	case *FuncDecl:
 		if cmd.RsrvWord {
 			p.spacedString("function", Pos{})
@@ -1473,6 +1742,7 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		block, _ := cmd.Body.Cmd.(*Block)
 		braceNextLine := block != nil && p.blockNewline(block.Stmts, block.Last, block.Rbrace)
 		if p.funcNextLine || braceNextLine {
+			p.dedentUnused()
 			p.newline(Pos{})
 			p.indent()
 			if braceNextLine {
@@ -1500,6 +1770,11 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 			// Apparently "case x in; esac" is invalid shell.
 			p.mustNewline = true
 		}
+		// Keep the optional opening parens only if all items use them,
+		// and drop them when minifying.
+		keepLparens := !p.minify && !slices.ContainsFunc(cmd.Items, func(ci *CaseItem) bool {
+			return !ci.Lparen.IsValid()
+		})
 		for i, ci := range cmd.Items {
 			var last []Comment
 			for i, c := range ci.Comments {
@@ -1509,11 +1784,22 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 				}
 				p.comments(c)
 			}
-			p.newlines(ci.Pos())
-			p.spacePad(ci.Pos())
+			// A literal 'esac' pattern is only valid with a preceding left paren.
+			lparen := keepLparens || ci.Patterns[0].Lit() == "esac"
+			// Lay out the item from the "(" only if we print it.
+			pos := ci.Patterns[0].Pos()
+			if lparen {
+				pos = ci.Pos()
+			}
+			p.newlines(pos)
+			p.spacePad(pos)
+			if lparen {
+				p.w.WriteByte('(')
+			}
 			p.casePatternJoin(ci.Patterns)
 			p.w.WriteByte(')')
-			if !p.minify {
+			// zsh reads "(esac)foo" as a single pattern.
+			if !p.minify || lparen {
 				p.wantSpace = spaceRequired
 			} else {
 				p.wantSpace = spaceNotRequired
@@ -1530,6 +1816,12 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 				p.advanceLine(ci.OpPos.Line())
 				// avoid ; directly after tokens like ;;
 				p.wroteSemi = true
+			} else if len(ci.Stmts) == 0 {
+				// "case x in y);esac" is invalid; print "y)esac".
+				if lparen && !p.wantsNewline(cmd.Esac, false) {
+					p.space()
+				}
+				p.wroteSemi = true
 			}
 			p.comments(last...)
 			p.flushComments()
@@ -1544,16 +1836,25 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 	case *ArithmCmd:
 		p.w.WriteString("((")
 		if cmd.Unsigned {
-			p.w.WriteString("# ")
+			p.w.WriteByte('#')
+			p.arithmSpace(cmd.X)
 		}
 		p.arithmExpr(cmd.X, false, false)
 		p.w.WriteString("))")
 	case *TestClause:
-		p.w.WriteString("[[ ")
+		p.w.WriteString("[[")
+		p.wantSpace = spaceRequired
+		coms, after := p.holdComments(cmd.Left, cmd.Right)
 		p.incLevel()
-		p.testExpr(cmd.X)
+		p.testExpr(cmd.X, &coms)
 		p.decLevel()
+		if len(coms) > 0 {
+			// Comments right before "]]" must end their line.
+			p.comments(coms...)
+			p.newlines(cmd.Right)
+		}
 		p.spacedString("]]", cmd.Right)
+		p.pendingComments = append(p.pendingComments, after...)
 	case *DeclClause:
 		if len(cmd.Assigns) > 0 {
 			p.assigns(cmd.Assigns)
@@ -1579,10 +1880,13 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		p.stmt(cmd.Stmt)
 	case *LetClause:
 		p.spacedString("let", cmd.Pos())
+		saved := p.letArithm
+		p.letArithm = true
 		for _, n := range cmd.Exprs {
 			p.space()
 			p.arithmExpr(n, true, false)
 		}
+		p.letArithm = saved
 	case *TestDecl:
 		p.spacedString("@test", cmd.Pos())
 		p.space()
@@ -1727,15 +2031,24 @@ func (p *Printer) stmtsForceNewline(stmts []*Stmt, last []Comment, closing Pos) 
 		//     { stmt; stmt; }
 		return true
 	case closing.Line() > p.line && len(stmts) > 0 &&
-		stmtsEnd(stmts, last).Line() < closing.Line():
+		stmtsEnd(stmts, last).Line() < closing.Line() &&
+		!hdocsEndBefore(stmts[0], closing):
 		// Force a newline if we find:
 		//     { stmt
 		//     }
+		// unless only its heredocs separate it from the closing token.
 		return true
 	case len(p.pendingComments) > 0 && len(stmts) > 0:
 		// Force a newline if we find:
 		//     for i in a b # stmt
 		//     do foo; done
+		return true
+	case !p.minify && len(stmts) > 0 && len(stmts[0].Comments) > 0 &&
+		stmts[0].Comments[0].Pos().Line() < p.line:
+		// Force a newline if a comment precedes the opening token
+		// which moved up to the current line, as in:
+		//     { foo; } always # stmt
+		//     { bar; }
 		return true
 	}
 	return false
@@ -1760,6 +2073,23 @@ func (p *Printer) keepBlockNewline(startLine uint, pos Pos) bool {
 		return false
 	}
 	return p.line > startLine && pos.Line() > p.line
+}
+
+// doBlock prints the body of a loop whose header started at startLine,
+// as `do` and `done` with the statements nested between them.
+func (p *Printer) doBlock(startLine uint, short bool, doPos Pos, do []*Stmt, last []Comment, donePos Pos) {
+	// Zsh's forms without `do` must not keep it on its own line,
+	// so that they all print alike after a multi-line header.
+	if p.blockNewline(do, last, donePos) || p.keepBlockNewline(startLine, doPos) {
+		p.wantNewline = true
+	}
+	if short && len(do) > 0 {
+		// Place the missing `do` right before the body.
+		doPos = do[0].Pos()
+	}
+	p.semiOrNewl("do", doPos)
+	p.nestedStmts(do, last, donePos)
+	p.semiRsrv("done", donePos)
 }
 
 func (p *Printer) nestedStmts(stmts []*Stmt, last []Comment, closing Pos) {
@@ -1827,16 +2157,27 @@ type extraIndenter struct {
 	firstIndent int
 	firstChange int
 	curLine     []byte
+	escaped     bool // within a tabwriter escape sequence
 }
 
 func (e *extraIndenter) WriteByte(b byte) error {
+	switch {
+	case b == tabwriter.Escape:
+		e.escaped = !e.escaped
+	case b == '\t' && !e.escaped && len(bytes.TrimLeft(e.curLine, "\t")) > 0:
+		// A tab after the leading indentation is literal content.
+		e.curLine = append(e.curLine, tabwriter.Escape, '\t', tabwriter.Escape)
+		return nil
+	}
 	e.curLine = append(e.curLine, b)
-	if b != '\n' {
+	// A line ends with a newline, or with an unescaped formfeed
+	// from [Printer.lineBreak]; an escaped one is literal content.
+	if b != '\n' && (b != '\f' || e.escaped) {
 		return nil
 	}
 	trimmed := bytes.TrimLeft(e.curLine, "\t")
 	if len(trimmed) == 1 {
-		// no tabs if this is an empty line, i.e. "\n"
+		// no tabs if this is an empty line, i.e. "\n" or "\f"
 		e.bufWriter.Write(trimmed)
 		e.curLine = e.curLine[:0]
 		return nil
@@ -1864,30 +2205,9 @@ func (e *extraIndenter) WriteByte(b byte) error {
 		e.bufWriter.WriteByte('\t')
 	}
 	e.bufWriter.WriteByte(tabwriter.Escape)
-	e.writeEscapingTabs(trimmed)
+	e.bufWriter.Write(trimmed)
 	e.curLine = e.curLine[:0]
 	return nil
-}
-
-// writeEscapingTabs writes a line, wrapping any tab outside an existing
-// escape sequence in [tabwriter.Escape] so that the tabwriter treats it as
-// literal content rather than a column separator turned into spaces.
-func (e *extraIndenter) writeEscapingTabs(line []byte) {
-	escaped := false
-	for _, b := range line {
-		switch b {
-		case tabwriter.Escape:
-			escaped = !escaped
-		case '\t':
-			if !escaped {
-				e.bufWriter.WriteByte(tabwriter.Escape)
-				e.bufWriter.WriteByte('\t')
-				e.bufWriter.WriteByte(tabwriter.Escape)
-				continue
-			}
-		}
-		e.bufWriter.WriteByte(b)
-	}
 }
 
 // sink returns the writer that this indenter, and any enclosing indenters

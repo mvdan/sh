@@ -25,12 +25,12 @@ func Walk(node Node, f func(Node) bool) {
 		walkComments(node.Last, f)
 	case *Comment:
 	case *Stmt:
-		for _, c := range node.Comments {
+		for i, c := range node.Comments {
 			if !node.End().After(c.Pos()) {
-				defer Walk(&c, f)
+				defer walkComments(node.Comments[i:], f)
 				break
 			}
-			Walk(&c, f)
+			Walk(&node.Comments[i], f)
 		}
 		if node.Cmd != nil {
 			Walk(node.Cmd, f)
@@ -54,6 +54,9 @@ func Walk(node Node, f func(Node) bool) {
 	case *Block:
 		walkList(node.Stmts, f)
 		walkComments(node.Last, f)
+	case *TryClause:
+		Walk(node.Try, f)
+		Walk(node.Always, f)
 	case *IfClause:
 		walkList(node.Cond, f)
 		walkComments(node.CondLast, f)
@@ -68,6 +71,10 @@ func Walk(node Node, f func(Node) bool) {
 		walkComments(node.DoLast, f)
 	case *ForClause:
 		Walk(node.Loop, f)
+		walkList(node.Do, f)
+		walkComments(node.DoLast, f)
+	case *RepeatClause:
+		Walk(node.Count, f)
 		walkList(node.Do, f)
 		walkComments(node.DoLast, f)
 	case *WordIter:
@@ -92,6 +99,8 @@ func Walk(node Node, f func(Node) bool) {
 	case *SglQuoted:
 	case *DblQuoted:
 		walkList(node.Parts, f)
+	case *BraceExp:
+		walkList(node.Elems, f)
 	case *CmdSubst:
 		walkList(node.Stmts, f)
 		walkComments(node.Last, f)
@@ -143,12 +152,12 @@ func Walk(node Node, f func(Node) bool) {
 		walkList(node.Items, f)
 		walkComments(node.Last, f)
 	case *CaseItem:
-		for _, c := range node.Comments {
+		for i, c := range node.Comments {
 			if c.Pos().After(node.Pos()) {
-				defer Walk(&c, f)
+				defer walkComments(node.Comments[i:], f)
 				break
 			}
-			Walk(&c, f)
+			Walk(&node.Comments[i], f)
 		}
 		walkList(node.Patterns, f)
 		walkList(node.Stmts, f)
@@ -162,12 +171,12 @@ func Walk(node Node, f func(Node) bool) {
 		walkList(node.Elems, f)
 		walkComments(node.Last, f)
 	case *ArrayElem:
-		for _, c := range node.Comments {
+		for i, c := range node.Comments {
 			if c.Pos().After(node.Pos()) {
-				defer Walk(&c, f)
+				defer walkComments(node.Comments[i:], f)
 				break
 			}
-			Walk(&c, f)
+			Walk(&node.Comments[i], f)
 		}
 		walkNilable(node.Index, f)
 		walkNilable(node.Value, f)
