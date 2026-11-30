@@ -5,10 +5,13 @@ package syntax
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/go-quicktest/qt"
 )
 
 func TestWalk(t *testing.T) {
@@ -114,6 +117,86 @@ func TestWalk(t *testing.T) {
 			if !tseen {
 				t.Errorf("type not seen: %s", tstr)
 			}
+		}
+	}
+}
+
+// TestWalkFileTests checks that Walk visits every node which is reachable
+// from a parsed file via reflection, and each node's children in source order.
+func TestWalkFileTests(t *testing.T) {
+	t.Parallel()
+	unvisited := make(map[string]bool)
+	unordered := make(map[string]bool)
+	for lang := range langResolvedVariants.bits() {
+		p := NewParser(Variant(lang), KeepComments(true))
+		for _, c := range slices.Concat(fileTests, fileTestsNoPrint, fileTestsKeepComments) {
+			if _, ok := c.byLangIndex[lang.index()].(*File); !ok {
+				continue
+			}
+			for _, in := range c.inputs {
+				f, err := p.Parse(strings.NewReader(in), "")
+				qt.Assert(t, qt.IsNil(err), qt.Commentf("%s: %q", lang, in))
+				reachable := make(map[Node]string)
+				reachableNodes(reflect.ValueOf(f), "File", reachable)
+
+				var parents []Node
+				lastChild := make(map[Node]Node)
+				Walk(f, func(node Node) bool {
+					if node == nil {
+						parents = parents[:len(parents)-1]
+						return true
+					}
+					delete(reachable, node)
+					if len(parents) > 0 {
+						parent := parents[len(parents)-1]
+						// A statement's comments and redirections
+						// may come before or after its command.
+						_, isStmt := parent.(*Stmt)
+						if last := lastChild[parent]; !isStmt && last != nil && node.Pos().Offset() < last.Pos().Offset() {
+							unordered[fmt.Sprintf("%T", parent)] = true
+						}
+						lastChild[parent] = node
+					}
+					parents = append(parents, node)
+					return true
+				})
+				for _, field := range reachable {
+					unvisited[field] = true
+				}
+			}
+		}
+	}
+	// These should be empty.
+	qt.Check(t, qt.DeepEquals(slices.Sorted(maps.Keys(unvisited)), []string{"DeclClause.Variant", "ParamExp.Modifiers"}))
+	qt.Check(t, qt.DeepEquals(slices.Sorted(maps.Keys(unordered)), []string{"*syntax.Assign"}))
+}
+
+var nodeType = reflect.TypeFor[Node]()
+
+// reachableNodes adds the nodes reachable from v to nodes,
+// recording the struct field which holds each of them.
+func reachableNodes(v reflect.Value, field string, nodes map[Node]string) {
+	switch v.Kind() {
+	case reflect.Interface, reflect.Pointer:
+		if v.IsNil() {
+			return
+		}
+		if v.Kind() == reflect.Pointer && v.Type().Implements(nodeType) {
+			nodes[v.Interface().(Node)] = field
+		}
+		reachableNodes(v.Elem(), field, nodes)
+	case reflect.Slice:
+		for i := range v.Len() {
+			elem := v.Index(i)
+			if elem.Kind() == reflect.Struct {
+				elem = elem.Addr() // like []Comment
+			}
+			reachableNodes(elem, field, nodes)
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			name := v.Type().Name() + "." + v.Type().Field(i).Name
+			reachableNodes(v.Field(i), name, nodes)
 		}
 	}
 }
