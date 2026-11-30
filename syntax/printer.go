@@ -1476,14 +1476,8 @@ func (p *Printer) casePatternJoin(pats []*Word) {
 func (p *Printer) elemJoin(elems []*ArrayElem, last []Comment) {
 	p.incLevel()
 	for _, el := range elems {
-		var left []Comment
-		for _, c := range el.Comments {
-			if c.Pos().After(el.Pos()) {
-				left = append(left, c)
-				break
-			}
-			p.comments(c)
-		}
+		before, left := splitComments(el.Comments, el.Pos())
+		p.comments(before...)
 		// Multi-line array expressions don't need to escape newlines.
 		p.heldSeparate(el.Pos(), nil)
 		if p.wroteIndex(el.Index) {
@@ -1766,14 +1760,8 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 			return !ci.Lparen.IsValid()
 		})
 		for i, ci := range cmd.Items {
-			var last []Comment
-			for i, c := range ci.Comments {
-				if c.Pos().After(ci.Pos()) {
-					last = ci.Comments[i:]
-					break
-				}
-				p.comments(c)
-			}
+			before, last := splitComments(ci.Comments, ci.Pos())
+			p.comments(before...)
 			// A literal 'esac' pattern is only valid with a preceding left paren.
 			lparen := keepLparens || ci.Patterns[0].Lit() == "esac"
 			// Lay out the item from the "(" only if we print it.
@@ -1915,14 +1903,8 @@ func (p *Printer) ifClause(ic *IfClause, elif bool) {
 	if el == nil {
 		p.comments(ic.Last...)
 	} else {
-		var left []Comment
-		for _, c := range ic.Last {
-			if c.Pos().After(el.Position) {
-				left = append(left, c)
-				break
-			}
-			p.comments(c)
-		}
+		before, left := splitComments(ic.Last, el.Position)
+		p.comments(before...)
 		p.semiRsrv("else", el.Position)
 		p.comments(left...)
 		p.nestedStmts(el.Then, el.ThenLast, ic.FiPos)
