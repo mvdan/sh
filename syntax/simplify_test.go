@@ -24,12 +24,11 @@ var simplifyTests = [...]simplifyTest{
 	{"$(((b - c)))", "$((b - c))"},
 	{"(((b - c)))", "((b - c))"},
 	{"${foo:(1):(2)}", "${foo:1:2}"},
-	// Parentheses in an index are part of an associative array's key,
-	// so removing them in the first four cases changes the key.
-	{"${foo[(1)]}", "${foo[1]}"},
-	{"a[(1)]=2", "a[1]=2"},
-	{"a[((1))]=2", "a[1]=2"},
-	{"${a[($x)]}", "${a[$x]}"},
+	// Parentheses in an index are part of an associative array's key.
+	noSimple("${foo[(1)]}"),
+	noSimple("a[(1)]=2"),
+	noSimple("a[((1))]=2"),
+	noSimple("${a[($x)]}"),
 	noSimple("a=([(1)]=2)"),
 	{"$(($a + ${b}))", "$((a + b))"},
 	noSimple("$((${!a} + ${#b}))"),
