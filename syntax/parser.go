@@ -673,7 +673,6 @@ func (p *Parser) reset() {
 	p.hdocStops = nil
 	p.openBquotes = 0
 	p.openBquoteDbls = 0
-	p.accComs = nil
 	p.accComs, p.curComs = nil, &p.accComs
 	p.litBatch = nil
 	p.wordBatch = nil
@@ -810,7 +809,7 @@ const (
 	arrayElems
 
 	allKeepSpaces = runeByRune | paramExpRepl | dblQuotes | hdocBody |
-		hdocBodyTabs | paramExpRepl | paramExpExp | zshSubscript
+		hdocBodyTabs | paramExpExp | zshSubscript
 	allRegTokens = noState | subCmd | subCmdBckquo | subCmdBraces |
 		hdocWord | switchCase | arrayElems | testExpr
 	allArithmExpr = arithmExpr | arithmExprLet | arithmExprCmd |
@@ -1222,11 +1221,6 @@ func (e LangError) Error() string {
 }
 
 func (p *Parser) posErr(pos Pos, format string, args ...any) {
-	// for i, arg := range args {
-	// 	if arg, ok := arg.(fmt.Stringer); ok && arg != _EOF {
-	// 		args[i] = quotedToken(arg)
-	// 	}
-	// }
 	p.errPass(ParseError{
 		Filename:   p.f.Name,
 		Pos:        pos,
@@ -1904,7 +1898,7 @@ func (p *Parser) nestedParameterStart(pe *ParamExp) (left token, quotePos Pos) {
 		p.pos = p.nextPos()
 		p.checkLang(p.pos, LangZsh, "nested parameter expansions")
 		if p.err != nil {
-			return illegalTok, Pos{} // xxx given that we overwrite p.tok below
+			return illegalTok, Pos{}
 		}
 		p.rune()
 		p.rune()
@@ -1923,7 +1917,6 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
 		var wp WordPart
 		switch p.tok = left; p.tok {
 		case dollBrace: // ${#${nested parameter}}
-			p.tok = dollBrace
 			p.enterNode()
 			wp = p.paramExp()
 			p.leaveNode()
