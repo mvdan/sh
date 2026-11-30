@@ -877,6 +877,22 @@ var runTests = []runTest{
 		`a='"\n'; printf "%s %s" "${a}" "${a@E}"`,
 		"\"\\n \"\n",
 	},
+	{
+		`a='a\qb\e\x41\cAc'; echo "${a@E}"`,
+		"a\x00\n #IGNORE ${a@E} stops at unknown escapes",
+	},
+	{
+		`a="a\\'b"; echo "${a@E}"`,
+		"a\x00\n #IGNORE ${a@E} stops at unknown escapes",
+	},
+	{
+		`a='a\0b'; echo "${a@E}"`,
+		"a\x00\n #IGNORE ${a@E} keeps null bytes",
+	},
+	{
+		`a=('a\tb' 'c\qd'); printf '<%s>' "${a[@]@E}"`,
+		"<a\tb><c\x00> #IGNORE ${a@E} stops at unknown escapes",
+	},
 
 	// ${var@a} and ${var@A}
 	{
