@@ -19,9 +19,7 @@ func parseWord(t *testing.T, src string, opts ...syntax.ParserOption) *syntax.Wo
 	t.Helper()
 	p := syntax.NewParser(opts...)
 	word, err := p.Document(strings.NewReader(src))
-	if err != nil {
-		t.Fatal(err)
-	}
+	qt.Assert(t, qt.IsNil(err))
 	return word
 }
 
@@ -56,12 +54,8 @@ func TestConfigNils(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			word := parseWord(t, tc.src)
 			got, err := Literal(tc.cfg, word)
-			if err != nil {
-				t.Fatalf("did not want error, got %v", err)
-			}
-			if got != tc.want {
-				t.Fatalf("wanted %q, got %q", tc.want, got)
-			}
+			qt.Assert(t, qt.IsNil(err))
+			qt.Assert(t, qt.Equals(got, tc.want))
 		})
 	}
 }
@@ -103,9 +97,7 @@ func TestFieldsIdempotency(t *testing.T) {
 		word := parseWord(t, tc.src)
 		for range 2 {
 			got, err := Fields(nil, word)
-			if err != nil {
-				t.Fatalf("did not want error, got %v", err)
-			}
+			qt.Assert(t, qt.IsNil(err))
 			qt.Assert(t, qt.DeepEquals(got, tc.want))
 		}
 	}
@@ -182,9 +174,7 @@ func Test_glob(t *testing.T) {
 			cfg := baseCfg
 			cfg.NoCaseGlob = tc.noCaseGlob
 			got, err := newExpander(&cfg).glob("/", tc.pat)
-			if err != nil {
-				t.Fatalf("did not want error, got %v", err)
-			}
+			qt.Assert(t, qt.IsNil(err))
 			qt.Assert(t, qt.DeepEquals(got, tc.want))
 		})
 	}

@@ -6,6 +6,8 @@ package fileutil
 import (
 	"strings"
 	"testing"
+
+	"github.com/go-quicktest/qt"
 )
 
 func TestShebang(t *testing.T) {
@@ -101,9 +103,7 @@ func TestShebang(t *testing.T) {
 	for _, test := range tests {
 		name := strings.ReplaceAll(strings.ReplaceAll(string(test.in), "\f", "\\f"), "\t", "\\t")
 		t.Run(name, func(t *testing.T) {
-			if got := Shebang(test.in); got != test.want {
-				t.Fatalf("want %q, got %q", test.want, got)
-			}
+			qt.Assert(t, qt.Equals(Shebang(test.in), test.want))
 		})
 	}
 }

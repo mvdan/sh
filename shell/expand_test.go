@@ -4,7 +4,7 @@
 package shell
 
 import (
-	"fmt"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -46,12 +46,8 @@ func TestExpand(t *testing.T) {
 		t.Run("", func(t *testing.T) {
 			t.Parallel()
 			got, err := Expand(tc.in, tc.env)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got != tc.want {
-				t.Fatalf("\nwant: %q\ngot:  %q", tc.want, got)
-			}
+			qt.Assert(t, qt.IsNil(err))
+			qt.Assert(t, qt.Equals(got, tc.want))
 		})
 	}
 }
@@ -75,10 +71,7 @@ func TestUnexpectedSubst(t *testing.T) {
 			return err
 		}, "unexpected process substitution at 1:5"},
 	} {
-		got := fmt.Sprint(tc.fn())
-		if !strings.Contains(got, tc.want) {
-			t.Fatalf("wanted error %q, got: %s", tc.want, got)
-		}
+		qt.Assert(t, qt.ErrorMatches(tc.fn(), ".*"+regexp.QuoteMeta(tc.want)+".*"))
 	}
 }
 
@@ -119,9 +112,7 @@ func TestFields(t *testing.T) {
 		t.Run("", func(t *testing.T) {
 			t.Parallel()
 			got, err := Fields(tc.in, tc.env)
-			if err != nil {
-				t.Fatal(err)
-			}
+			qt.Assert(t, qt.IsNil(err))
 			qt.Assert(t, qt.DeepEquals(got, tc.want))
 		})
 	}

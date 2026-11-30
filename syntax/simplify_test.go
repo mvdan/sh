@@ -7,6 +7,8 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/go-quicktest/qt"
 )
 
 type simplifyTest struct {
@@ -96,23 +98,14 @@ func TestSimplify(t *testing.T) {
 		parser := NewParser(Variant(lang))
 		for _, tc := range tests {
 			t.Run("", func(t *testing.T) {
+				comment := qt.Commentf("input: %q", tc.in)
 				prog, err := parser.Parse(strings.NewReader(tc.in), "")
-				if err != nil {
-					t.Fatal(err)
-				}
+				qt.Assert(t, qt.IsNil(err), comment)
 				simplified := Simplify(prog)
 				var buf bytes.Buffer
 				printer.Print(&buf, prog)
-				want := tc.want + "\n"
-				if got := buf.String(); got != want {
-					t.Fatalf("Simplify mismatch of %q\nwant: %q\ngot:  %q",
-						tc.in, want, got)
-				}
-				if simplified && tc.in == tc.want {
-					t.Fatalf("returned true but did not simplify")
-				} else if !simplified && tc.in != tc.want {
-					t.Fatalf("returned false but did simplify")
-				}
+				qt.Assert(t, qt.Equals(buf.String(), tc.want+"\n"), comment)
+				qt.Assert(t, qt.Equals(simplified, tc.in != tc.want), qt.Commentf("Simplify return value for %q", tc.in))
 			})
 		}
 	}

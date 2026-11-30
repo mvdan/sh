@@ -84,11 +84,9 @@ func TestWalk(t *testing.T) {
 					return false
 				}
 				tstr := reflect.TypeOf(node).String()
-				if _, ok := seen[tstr]; !ok {
-					t.Errorf("unexpected type: %s", tstr)
-				} else {
-					seen[tstr] = true
-				}
+				_, ok := seen[tstr]
+				qt.Check(t, qt.IsTrue(ok), qt.Commentf("unexpected type: %s", tstr))
+				seen[tstr] = true
 				switch node := node.(type) {
 				case *Word:
 					// The parser never produces BraceExp nodes.
@@ -101,11 +99,8 @@ func TestWalk(t *testing.T) {
 					return true
 				}
 				offs := node.Pos().Offset()
-				if offs >= lastOffs {
-					lastOffs = offs
-				} else {
-					t.Errorf("comment offset goes back")
-				}
+				qt.Check(t, qt.IsTrue(offs >= lastOffs), qt.Commentf("comment offset goes back"))
+				lastOffs = max(lastOffs, offs)
 				return true
 			})
 		})
@@ -113,11 +108,13 @@ func TestWalk(t *testing.T) {
 	// If we're running a subset of the tests,
 	// we can't expect to have seen all node types.
 	if countRan == len(allStrs) {
+		var unseen []string
 		for tstr, tseen := range seen {
 			if !tseen {
-				t.Errorf("type not seen: %s", tstr)
+				unseen = append(unseen, tstr)
 			}
 		}
+		qt.Check(t, qt.DeepEquals(unseen, nil))
 	}
 }
 
@@ -224,18 +221,14 @@ func TestWalkComments(t *testing.T) {
 	}
 	for _, test := range tests {
 		prog, err := NewParser(KeepComments(true)).Parse(strings.NewReader(test.in), "")
-		if err != nil {
-			t.Fatal(err)
-		}
+		qt.Assert(t, qt.IsNil(err))
 		var comments []string
 		for node := range Preorder(prog) {
 			if c, ok := node.(*Comment); ok {
 				comments = append(comments, c.Text)
 			}
 		}
-		if !slices.Equal(comments, test.want) {
-			t.Errorf("walked comments %q in %q, want %q", comments, test.in, test.want)
-		}
+		qt.Check(t, qt.DeepEquals(comments, test.want), qt.Commentf("input: %q", test.in))
 	}
 }
 
@@ -243,9 +236,7 @@ func TestPreorder(t *testing.T) {
 	t.Parallel()
 	in := "echo ${foo:-bar}; { baz >f; } # comment"
 	prog, err := NewParser(KeepComments(true)).Parse(strings.NewReader(in), "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	qt.Assert(t, qt.IsNil(err))
 	describe := func(node Node) string {
 		return fmt.Sprintf("%T@%d", node, node.Pos().Offset())
 	}
@@ -260,9 +251,7 @@ func TestPreorder(t *testing.T) {
 	for node := range Preorder(prog) {
 		collected = append(collected, describe(node))
 	}
-	if !slices.Equal(collected, walked) {
-		t.Errorf("Preorder visited %q, Walk visited %q in preorder", collected, walked)
-	}
+	qt.Check(t, qt.DeepEquals(collected, walked))
 	var stopped []string
 	for node := range Preorder(prog) {
 		stopped = append(stopped, describe(node))
@@ -270,9 +259,7 @@ func TestPreorder(t *testing.T) {
 			break
 		}
 	}
-	if !slices.Equal(stopped, walked[:3]) {
-		t.Errorf("stopping early visited %q, want %q", stopped, walked[:3])
-	}
+	qt.Check(t, qt.DeepEquals(stopped, walked[:3]))
 }
 
 type newNode struct{}
@@ -282,12 +269,9 @@ func (newNode) End() Pos { return Pos{} }
 
 func TestWalkUnexpectedType(t *testing.T) {
 	t.Parallel()
-	defer func() {
-		if r := recover(); r == nil {
-			t.Errorf("did not panic")
-		}
-	}()
-	Walk(newNode{}, func(node Node) bool {
-		return true
-	})
+	qt.Check(t, qt.PanicMatches(func() {
+		Walk(newNode{}, func(node Node) bool {
+			return true
+		})
+	}, `syntax.Walk: unexpected node type syntax.newNode`))
 }

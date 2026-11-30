@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"testing"
 
@@ -237,20 +238,15 @@ func TestInteractive(t *testing.T) {
 				outWriter.Close()
 			}()
 
-			if err := readString(outReader, "$ "); err != nil {
-				t.Fatal(err)
-			}
+			qt.Assert(t, qt.IsNil(readString(outReader, "$ ")))
 
 			line := 1
 			for len(tc.pairs) > 0 {
 				t.Logf("write %q", tc.pairs[0])
-				if _, err := io.WriteString(inWriter, tc.pairs[0]); err != nil {
-					t.Fatal(err)
-				}
+				_, err := io.WriteString(inWriter, tc.pairs[0])
+				qt.Assert(t, qt.IsNil(err))
 				t.Logf("read %q", tc.pairs[1])
-				if err := readString(outReader, tc.pairs[1]); err != nil {
-					t.Fatal(err)
-				}
+				qt.Assert(t, qt.IsNil(readString(outReader, tc.pairs[1])))
 
 				line++
 				tc.pairs = tc.pairs[2:]
@@ -264,10 +260,10 @@ func TestInteractive(t *testing.T) {
 			outReader.Close()
 
 			err = <-errc
-			if err != nil && tc.wantErr == "" {
-				t.Fatalf("unexpected error: %v", err)
-			} else if tc.wantErr != "" && fmt.Sprint(err) != tc.wantErr {
-				t.Fatalf("want error %q, got: %v", tc.wantErr, err)
+			if tc.wantErr == "" {
+				qt.Assert(t, qt.IsNil(err))
+			} else {
+				qt.Assert(t, qt.ErrorMatches(err, regexp.QuoteMeta(tc.wantErr)))
 			}
 		})
 	}
@@ -284,9 +280,7 @@ func TestInteractiveExit(t *testing.T) {
 	}()
 	w := io.Discard
 	runner, _ := interp.New(interp.Interactive(true), interp.StdIO(inReader, w, w))
-	if err := runInteractive(runner, inReader, w, w); err != nil {
-		t.Fatal("expected a nil error")
-	}
+	qt.Assert(t, qt.IsNil(runInteractive(runner, inReader, w, w)))
 }
 
 // readString will keep reading from a reader until all bytes from the supplied

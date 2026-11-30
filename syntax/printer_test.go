@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/go-quicktest/qt"
 )
 
 func TestPrintFiles(t *testing.T) {
@@ -1252,22 +1254,16 @@ func TestPrintMultiline(t *testing.T) {
 	t.Parallel()
 	prog := parsePath(t, canonicalPath)
 	got, err := strPrint(NewPrinter(), prog)
-	if err != nil {
-		t.Fatal(err)
-	}
+	qt.Assert(t, qt.IsNil(err))
 
 	wantBs, err := os.ReadFile(canonicalPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	qt.Assert(t, qt.IsNil(err))
 
 	// If we're on Windows and it was set up to automatically replace LF
 	// with CRLF, that might make this test fail. Just ignore \r characters.
 	want := strings.ReplaceAll(string(wantBs), "\r", "")
 	got = strings.ReplaceAll(got, "\r", "")
-	if got != want {
-		t.Fatalf("Print mismatch in canonical.sh")
-	}
+	qt.Assert(t, qt.Equals(got, want))
 }
 
 func TestPrintSpaces(t *testing.T) {
@@ -1335,13 +1331,7 @@ func TestWriteErr(t *testing.T) {
 		},
 	}}
 	err := NewPrinter().Print(badWriter{}, f)
-	if err == nil {
-		t.Fatalf("Expected error with bad writer")
-	}
-	if err != errBadWriter {
-		t.Fatalf("Error mismatch with bad writer:\nwant: %v\ngot:  %v",
-			errBadWriter, err)
-	}
+	qt.Assert(t, qt.Equals(err, errBadWriter))
 }
 
 func TestPrintBinaryNextLine(t *testing.T) {
@@ -1639,9 +1629,8 @@ func TestPrintBlockNextLine(t *testing.T) {
 	}
 
 	printer = NewPrinter(FunctionNextLine(true), BlockNextLine(true))
-	if _, err := strPrint(printer, &File{}); err == nil {
-		t.Fatalf("expected an error when mixing FunctionNextLine and BlockNextLine")
-	}
+	_, err := strPrint(printer, &File{})
+	qt.Assert(t, qt.IsNotNil(err), qt.Commentf("mixing FunctionNextLine and BlockNextLine"))
 }
 
 func TestPrintSpaceRedirects(t *testing.T) {
@@ -1961,9 +1950,7 @@ func TestPrintOptionsNotBroken(t *testing.T) {
 			return
 		}
 		got = strings.TrimSuffix(got, "\n") // trailing newline is expected
-		if strings.Contains(got, "\n") {
-			t.Fatalf("unexpected newline with SingleLine: %q", got)
-		}
+		qt.Assert(t, qt.Not(qt.StringContains(got, "\n")))
 	}
 
 	for _, opts := range []struct {
@@ -1989,16 +1976,12 @@ func TestPrintOptionsNotBroken(t *testing.T) {
 						t.Skipf("skipping due to error; TestParsePass should catch this")
 					}
 					got, err := strPrint(printer, prog)
-					if err != nil {
-						t.Fatal(err)
-					}
+					qt.Assert(t, qt.IsNil(err))
 					if opts.name == "SingleLine" {
 						checkSingleLine(t, got)
 					}
 					_, err = parser.Parse(strings.NewReader(got), "")
-					if err != nil {
-						t.Fatalf("program was broken: %v\noriginal:\n%s\nfinal:\n%s", err, in, got)
-					}
+					qt.Assert(t, qt.IsNil(err), qt.Commentf("program was broken\noriginal:\n%s\nfinal:\n%s", in, got))
 				})
 			}
 		}
@@ -2010,16 +1993,12 @@ func TestPrintOptionsNotBroken(t *testing.T) {
 					t.Skipf("skipping due to error; TestPrintTable should catch this")
 				}
 				got, err := strPrint(printer, prog)
-				if err != nil {
-					t.Fatal(err)
-				}
+				qt.Assert(t, qt.IsNil(err))
 				if opts.name == "SingleLine" {
 					checkSingleLine(t, got)
 				}
 				_, err = parser.Parse(strings.NewReader(got), "")
-				if err != nil {
-					t.Fatalf("program was broken: %v\noriginal:\n%s\nfinal:\n%s", err, tc.in, got)
-				}
+				qt.Assert(t, qt.IsNil(err), qt.Commentf("program was broken\noriginal:\n%s\nfinal:\n%s", tc.in, got))
 			})
 		}
 	}
@@ -2029,31 +2008,19 @@ func printTest(t *testing.T, parser *Parser, printer *Printer, in, want string) 
 	t.Helper()
 	t.Logf("input: %s", in)
 	prog, err := parser.Parse(strings.NewReader(in), "")
-	if err != nil {
-		t.Fatalf("parsing got an error: %s:\n%s", err, in)
-	}
+	qt.Assert(t, qt.IsNil(err))
 	want += "\n"
 	got, err := strPrint(printer, prog)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != want {
-		t.Fatalf("Print mismatch:\nwant:\n%q\ngot:\n%q", want, got)
-	}
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(got, want))
 
 	// With the "want" output string, including the added trailing newline,
 	// make sure that it's idempotent when formatted again.
 	progAgain, err := parser.Parse(strings.NewReader(want), "")
-	if err != nil {
-		t.Fatalf("Result is not valid shell:\n%s", want)
-	}
+	qt.Assert(t, qt.IsNil(err), qt.Commentf("result is not valid shell"))
 	gotAgain, err := strPrint(printer, progAgain)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if gotAgain != want {
-		t.Fatalf("Re-print mismatch:\nwant:\n%q\ngot:\n%q", want, gotAgain)
-	}
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(gotAgain, want), qt.Commentf("re-print mismatch"))
 }
 
 func TestPrintNodeTypes(t *testing.T) {
@@ -2062,9 +2029,7 @@ func TestPrintNodeTypes(t *testing.T) {
 	multiline, err := NewParser().Parse(strings.NewReader(`
 		echo foo
 	`), "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	qt.Assert(t, qt.IsNil(err))
 
 	tests := [...]struct {
 		in      Node
@@ -2124,15 +2089,12 @@ func TestPrintNodeTypes(t *testing.T) {
 	for _, tc := range tests {
 		t.Run("", func(t *testing.T) {
 			got, err := strPrint(printer, tc.in)
-			if err == nil && tc.wantErr {
-				t.Fatalf("wanted an error but found none")
-			} else if err != nil && !tc.wantErr {
-				t.Fatalf("didn't want an error but got %v", err)
+			if tc.wantErr {
+				qt.Assert(t, qt.IsNotNil(err))
+			} else {
+				qt.Assert(t, qt.IsNil(err))
 			}
-			if got != tc.want {
-				t.Fatalf("Print mismatch:\nwant:\n%s\ngot:\n%s",
-					tc.want, got)
-			}
+			qt.Assert(t, qt.Equals(got, tc.want))
 		})
 	}
 }
@@ -2154,19 +2116,13 @@ func TestPrintManyStmts(t *testing.T) {
 	for _, tc := range tests {
 		t.Run("", func(t *testing.T) {
 			f, err := parser.Parse(strings.NewReader(tc.in), "")
-			if err != nil {
-				t.Fatal(err)
-			}
+			qt.Assert(t, qt.IsNil(err))
 			var buf bytes.Buffer
 			for _, stmt := range f.Stmts {
 				printer.Print(&buf, stmt)
 				buf.WriteByte('\n')
 			}
-			got := buf.String()
-			if got != tc.want {
-				t.Fatalf("Print mismatch:\nwant:\n%s\ngot:\n%s",
-					tc.want, got)
-			}
+			qt.Assert(t, qt.Equals(buf.String(), tc.want))
 		})
 	}
 }

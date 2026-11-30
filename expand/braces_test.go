@@ -291,10 +291,7 @@ func TestBraces(t *testing.T) {
 
 			got := Braces(&inBraces)
 			gotStr := printWords(got...)
-			if gotStr != wantStr {
-				t.Fatalf("mismatch in %q\nwant:\n%s\ngot: %s",
-					inStr, wantStr, gotStr)
-			}
+			qt.Assert(t, qt.Equals(gotStr, wantStr), qt.Commentf("input: %q", inStr))
 		})
 	}
 }
@@ -311,16 +308,11 @@ func TestBracesSeq(t *testing.T) {
 
 			var got []*syntax.Word
 			for w, err := range BracesSeq(nil, &inBraces) {
-				if err != nil {
-					t.Fatalf("unexpected error on %q: %v", inStr, err)
-				}
+				qt.Assert(t, qt.IsNil(err), qt.Commentf("input: %q", inStr))
 				got = append(got, w)
 			}
 			gotStr := printWords(got...)
-			if gotStr != wantStr {
-				t.Fatalf("mismatch in %q\nwant:\n%s\ngot: %s",
-					inStr, wantStr, gotStr)
-			}
+			qt.Assert(t, qt.Equals(gotStr, wantStr), qt.Commentf("input: %q", inStr))
 		})
 	}
 }
@@ -349,9 +341,7 @@ func TestBracesSeqError(t *testing.T) {
 					break
 				}
 			}
-			if gotErr == nil {
-				t.Fatalf("expected error for %q", in)
-			}
+			qt.Assert(t, qt.IsNotNil(gotErr))
 		})
 	}
 }

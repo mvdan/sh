@@ -343,12 +343,10 @@ func TestRegexp(t *testing.T) {
 			} else {
 				qt.Assert(t, qt.IsNil(gotErr))
 			}
-			if got != tc.want {
-				t.Errorf("(%q, %#b) got %q, wanted %q", tc.pat, tc.mode, got, tc.want)
-			}
-			_, rxErr := syntax.Parse(got, syntax.Perl)
-			if gotErr == nil && rxErr != nil {
-				t.Fatalf("regexp/syntax.Parse(%q) failed with %q", got, rxErr)
+			qt.Check(t, qt.Equals(got, tc.want))
+			if gotErr == nil {
+				_, rxErr := syntax.Parse(got, syntax.Perl)
+				qt.Assert(t, qt.IsNil(rxErr))
 			}
 			rx := regexp.MustCompile(got)
 			for _, s := range tc.mustMatch {
@@ -385,13 +383,7 @@ var metaTests = []struct {
 func TestMeta(t *testing.T) {
 	t.Parallel()
 	for _, tc := range metaTests {
-		if got := HasMeta(tc.pat, 0); got != tc.wantHas {
-			t.Errorf("HasMeta(%q, 0) got %t, wanted %t",
-				tc.pat, got, tc.wantHas)
-		}
-		if got := QuoteMeta(tc.pat, 0); got != tc.wantQuote {
-			t.Errorf("QuoteMeta(%q, 0) got %q, wanted %q",
-				tc.pat, got, tc.wantQuote)
-		}
+		qt.Check(t, qt.Equals(HasMeta(tc.pat, 0), tc.wantHas), qt.Commentf("input: %q", tc.pat))
+		qt.Check(t, qt.Equals(QuoteMeta(tc.pat, 0), tc.wantQuote), qt.Commentf("input: %q", tc.pat))
 	}
 }
