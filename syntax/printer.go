@@ -968,11 +968,8 @@ func (p *Printer) wordPart(wp, next WordPart) {
 		p.writeLit(wp.Pattern.Value)
 		p.w.WriteByte(')')
 	case *ProcSubst:
-		// avoid conflict with << and others
-		if p.wantSpace == spaceRequired {
-			p.space()
-		}
 		p.w.WriteString(wp.Op.String())
+		p.wantSpace = spaceNotRequired
 		p.holdHeredocs(func() {
 			p.nestedStmts(wp.Stmts, wp.Last, wp.Rparen)
 			p.rightParen(wp.Rparen)
@@ -1530,19 +1527,7 @@ func (p *Printer) stmt(s *Stmt) {
 		if p.wantsNewline(r.OpPos, true) {
 			p.bslashNewl()
 		}
-		if p.wantSpace == spaceRequired {
-			p.spacePad(r.Pos())
-		}
-		if r.N != nil {
-			p.writeLit(r.N.Value)
-		}
-		p.w.WriteString(r.Op.String())
-		if p.spaceRedirects && (r.Op != DplIn && r.Op != DplOut) {
-			p.space()
-		} else {
-			p.wantSpace = spaceRequired
-		}
-		p.word(r.Word)
+		p.redirect(r)
 		if r.Op == Hdoc || r.Op == DashHdoc {
 			p.pendingHdocs = append(p.pendingHdocs, r)
 		}
@@ -1569,24 +1554,31 @@ func (p *Printer) stmt(s *Stmt) {
 	p.decLevel()
 }
 
+func (p *Printer) redirect(r *Redirect) {
+	if p.wantSpace == spaceRequired {
+		p.spacePad(r.Pos())
+	}
+	if r.N != nil {
+		p.writeLit(r.N.Value)
+	}
+	p.w.WriteString(r.Op.String())
+	// A process substitution always needs a space,
+	// as `< <(a)` would otherwise become the heredoc `<<(a)`.
+	if _, ok := r.Word.Parts[0].(*ProcSubst); ok ||
+		(p.spaceRedirects && r.Op != DplIn && r.Op != DplOut) {
+		p.space()
+	} else {
+		p.wantSpace = spaceRequired
+	}
+	p.word(r.Word)
+}
+
 func (p *Printer) printRedirsUntil(redirs []*Redirect, startRedirs int, pos Pos) int {
 	for _, r := range redirs[startRedirs:] {
 		if r.Pos().After(pos) || r.Op == Hdoc || r.Op == DashHdoc {
 			break
 		}
-		if p.wantSpace == spaceRequired {
-			p.spacePad(r.Pos())
-		}
-		if r.N != nil {
-			p.writeLit(r.N.Value)
-		}
-		p.w.WriteString(r.Op.String())
-		if p.spaceRedirects && (r.Op != DplIn && r.Op != DplOut) {
-			p.space()
-		} else {
-			p.wantSpace = spaceRequired
-		}
-		p.word(r.Word)
+		p.redirect(r)
 		startRedirs++
 	}
 	return startRedirs

@@ -156,12 +156,12 @@ var printTests = []printCase{
 	samePrint("{ echo >$(a &); }"),
 	samePrint("for f in $(a &); do b; done"),
 	samePrint("select f in <(a &); do b; done"),
-	// A space is wrongly inserted before process substitutions
-	// which are not the first part of a word, splitting it in two.
-	{"echo $((x))<(a) `b`<(c)", "echo $((x)) <(a) $(b) <(c)"},
-	{"echo 2> <(a)<(b)<(c) d", "echo 2> <(a) <(b) <(c) d"},
-	{"a=([1]=<(b) [2]=<(c))", "a=([1]= <(b) [2]= <(c))"},
-	{"declare a[1]=<(b)", "declare a[1]= <(b)"},
+	{"echo $((x))<(a) `b`<(c)", "echo $((x))<(a) $(b)<(c)"},
+	samePrint("echo 2> <(a)<(b)<(c) d"),
+	samePrint("a=([1]=<(b) [2]=<(c))"),
+	samePrint("declare a[1]=<(b)"),
+	samePrint("[[ ! <(a)<(b) =~ c ]]"),
+	samePrint("case $(a)<(b) in c) d ;; esac"),
 	samePrint("for f in x; do case a in b) c ;; esac; done"),
 	samePrint("cat <<DOC; exit 1\nbody\nDOC"),
 	{"foo; exit 1; bar", "foo; exit 1\nbar"},

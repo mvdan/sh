@@ -2634,8 +2634,6 @@ var fileTests = []fileTestCase{
 				&ProcSubst{Op: CmdIn, Stmts: litStmts("e")},
 			),
 		), LangBash|LangZsh),
-		// The printer wrongly splits each word in two.
-		printsAs("a <(b) >(c) $(d) <(e)"),
 	),
 	fileTest(
 		[]string{"foo =(bar)"},
