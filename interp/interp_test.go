@@ -35,6 +35,14 @@ import (
 // amount of time, so 5s should be plenty even for busy machines.
 const runnerRunTimeout = 5 * time.Second
 
+// runCtx returns a context with the [runnerRunTimeout] deadline,
+// cancelled when the test finishes.
+func runCtx(t testing.TB) context.Context {
+	ctx, cancel := context.WithTimeout(t.Context(), runnerRunTimeout)
+	t.Cleanup(cancel)
+	return ctx
+}
+
 // Some program which should be in $PATH. Needs to run before runTests is
 // initialized (so an init function wouldn't work), because runTest uses it.
 var pathProg = func() string {
@@ -6302,8 +6310,7 @@ func TestRunnerRun(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), runnerRunTimeout)
-			defer cancel()
+			ctx := runCtx(t)
 			if err := r.Run(ctx, file); err != nil {
 				cb.WriteString(err.Error())
 			}
@@ -6388,8 +6395,7 @@ func TestRunnerUnsupported(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), runnerRunTimeout)
-			defer cancel()
+			ctx := runCtx(t)
 			if err := r.Run(ctx, file); err != nil {
 				cb.WriteString(err.Error())
 			}
@@ -6705,8 +6711,7 @@ func TestRunnerRunConfirm(t *testing.T) {
 			skipIfUnsupported(t, c.in)
 			t.Parallel()
 			tdir := t.TempDir()
-			ctx, cancel := context.WithTimeout(t.Context(), runnerRunTimeout)
-			defer cancel()
+			ctx := runCtx(t)
 			cmd := exec.CommandContext(ctx, "bash")
 			cmd.Dir = tdir
 			cmd.Stdin = strings.NewReader(c.in)
@@ -6883,8 +6888,7 @@ func TestRunnerOpts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), runnerRunTimeout)
-			defer cancel()
+			ctx := runCtx(t)
 			if err := r.Run(ctx, file); err != nil {
 				cb.WriteString(err.Error())
 			}
@@ -6907,8 +6911,7 @@ func TestRunnerBashOpts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), runnerRunTimeout)
-	defer cancel()
+	ctx := runCtx(t)
 	if err := r.Run(ctx, file); err != nil {
 		t.Fatal(err)
 	}
@@ -7059,8 +7062,7 @@ func TestRunnerAltNodes(t *testing.T) {
 	for _, node := range nodes {
 		var cb concBuffer
 		r, _ := interp.New(interp.StdIO(nil, &cb, &cb))
-		ctx, cancel := context.WithTimeout(t.Context(), runnerRunTimeout)
-		defer cancel()
+		ctx := runCtx(t)
 		if err := r.Run(ctx, node); err != nil {
 			cb.WriteString(err.Error())
 		}
@@ -7087,8 +7089,7 @@ func TestRunnerLoopsWithoutPositions(t *testing.T) {
 	})
 	var cb concBuffer
 	r, _ := interp.New(interp.StdIO(nil, &cb, &cb))
-	ctx, cancel := context.WithTimeout(t.Context(), runnerRunTimeout)
-	defer cancel()
+	ctx := runCtx(t)
 	if err := r.Run(ctx, file); err != nil {
 		cb.WriteString(err.Error())
 	}
@@ -7170,8 +7171,7 @@ func TestRunnerDir(t *testing.T) {
 			t.Fatal(err)
 		}
 		file := parse(t, nil, "echo $PWD $PWD/*")
-		ctx, cancel := context.WithTimeout(t.Context(), runnerRunTimeout)
-		defer cancel()
+		ctx := runCtx(t)
 		if err := r.Run(ctx, file); err != nil {
 			t.Fatal(err)
 		}
@@ -7195,8 +7195,7 @@ func TestRunnerIncremental(t *testing.T) {
 	want := "foo\nbar\n"
 	var b bytes.Buffer
 	r, _ := interp.New(interp.StdIO(nil, &b, &b))
-	ctx, cancel := context.WithTimeout(t.Context(), runnerRunTimeout)
-	defer cancel()
+	ctx := runCtx(t)
 	for _, stmt := range file.Stmts {
 		err := r.Run(ctx, stmt)
 		if _, ok := errors.AsType[interp.ExitStatus](err); !ok && err != nil {
@@ -7219,8 +7218,7 @@ func TestRunnerIncrementalExitTrap(t *testing.T) {
 	want := "a\nb\nbye\n"
 	var b bytes.Buffer
 	r, _ := interp.New(interp.StdIO(nil, &b, &b))
-	ctx, cancel := context.WithTimeout(t.Context(), runnerRunTimeout)
-	defer cancel()
+	ctx := runCtx(t)
 	var exit interp.ExitStatus
 	for _, stmt := range file.Stmts {
 		err := r.Run(ctx, stmt)
@@ -7286,8 +7284,7 @@ func TestRunnerCloseKeptFiles(t *testing.T) {
 			file := parse(t, nil, src)
 			var open atomic.Int64
 			r, _ := interp.New(interp.Dir(t.TempDir()), interp.OpenHandler(countOpen(&open)))
-			ctx, cancel := context.WithTimeout(t.Context(), runnerRunTimeout)
-			defer cancel()
+			ctx := runCtx(t)
 			r.Run(ctx, file)
 			qt.Assert(t, qt.Equals(open.Load(), 0), qt.Commentf("input: %q", src))
 		})
@@ -7299,8 +7296,7 @@ func TestRunnerCloseKeptFiles(t *testing.T) {
 		file := parse(t, nil, "exec >a; echo foo")
 		var open atomic.Int64
 		r, _ := interp.New(interp.Dir(t.TempDir()), interp.OpenHandler(countOpen(&open)))
-		ctx, cancel := context.WithTimeout(t.Context(), runnerRunTimeout)
-		defer cancel()
+		ctx := runCtx(t)
 		for _, stmt := range file.Stmts {
 			qt.Assert(t, qt.IsNil(r.Run(ctx, stmt)))
 		}
@@ -7356,8 +7352,7 @@ exec >/dev/null 2>/dev/null
 GLOBAL=
 export GLOBAL=
 `)
-	ctx, cancel := context.WithTimeout(t.Context(), runnerRunTimeout)
-	defer cancel()
+	ctx := runCtx(t)
 	for i := range 3 {
 		if err := r.Run(ctx, file); err != nil {
 			t.Fatalf("run number %d: %v", i, err)
@@ -7384,8 +7379,7 @@ func TestRunnerFilename(t *testing.T) {
 	file, _ := syntax.NewParser().Parse(strings.NewReader("echo $0"), "f.sh")
 	var b bytes.Buffer
 	r, _ := interp.New(interp.StdIO(nil, &b, &b))
-	ctx, cancel := context.WithTimeout(t.Context(), runnerRunTimeout)
-	defer cancel()
+	ctx := runCtx(t)
 	if err := r.Run(ctx, file); err != nil {
 		t.Fatal(err)
 	}
@@ -7402,8 +7396,7 @@ func TestRunnerEnvNoModify(t *testing.T) {
 
 	var b bytes.Buffer
 	r, _ := interp.New(interp.Env(env), interp.StdIO(nil, &b, &b))
-	ctx, cancel := context.WithTimeout(t.Context(), runnerRunTimeout)
-	defer cancel()
+	ctx := runCtx(t)
 	for range 3 {
 		r.Reset()
 		err := r.Run(ctx, file)
@@ -7429,8 +7422,7 @@ func TestRunnerASTNoModify(t *testing.T) {
 
 	var b bytes.Buffer
 	r, _ := interp.New(interp.StdIO(nil, &b, &b))
-	ctx, cancel := context.WithTimeout(t.Context(), runnerRunTimeout)
-	defer cancel()
+	ctx := runCtx(t)
 	if err := r.Run(ctx, file); err != nil {
 		t.Fatal(err)
 	}
@@ -7466,8 +7458,7 @@ func TestMalformedPathOnWindows(t *testing.T) {
 	file := parse(t, nil, "test.cmd")
 	var cb concBuffer
 	r, _ := interp.New(interp.Env(expand.ListEnviron("PATH="+pathList)), interp.StdIO(nil, &cb, &cb))
-	ctx, cancel := context.WithTimeout(t.Context(), runnerRunTimeout)
-	defer cancel()
+	ctx := runCtx(t)
 	if err := r.Run(ctx, file); err != nil {
 		t.Fatal(err)
 	}
@@ -7486,8 +7477,7 @@ func TestReadShouldNotPanicWithNilStdin(t *testing.T) {
 	}
 
 	f := parse(t, nil, "read foobar")
-	ctx, cancel := context.WithTimeout(t.Context(), runnerRunTimeout)
-	defer cancel()
+	ctx := runCtx(t)
 	if err := r.Run(ctx, f); err == nil {
 		t.Fatal("it should have returned an error")
 	}
@@ -7502,8 +7492,7 @@ func TestRunnerVars(t *testing.T) {
 	}
 
 	f := parse(t, nil, "foo=updated; BAR=new")
-	ctx, cancel := context.WithTimeout(t.Context(), runnerRunTimeout)
-	defer cancel()
+	ctx := runCtx(t)
 	if err := r.Run(ctx, f); err != nil {
 		t.Fatal(err)
 	}
@@ -7525,8 +7514,7 @@ func TestRunnerSubshell(t *testing.T) {
 	f1 := parse(t, nil, "PARENT=foo")
 	f2 := parse(t, nil, "CHILD=bar")
 
-	ctx, cancel := context.WithTimeout(t.Context(), runnerRunTimeout)
-	defer cancel()
+	ctx := runCtx(t)
 	if err := r1.Run(ctx, f1); err != nil {
 		t.Fatal(err)
 	}
@@ -7566,8 +7554,7 @@ func TestRunnerSubshellReset(t *testing.T) {
 		interp.StdIO(strings.NewReader("input\n"), &b, &b),
 	)
 	qt.Assert(t, qt.IsNil(err))
-	ctx, cancel := context.WithTimeout(t.Context(), runnerRunTimeout)
-	defer cancel()
+	ctx := runCtx(t)
 	err = r.Run(ctx, parse(t, nil, "cd ..; set +f -- changed; FOO=changed"))
 	qt.Assert(t, qt.IsNil(err))
 
@@ -7596,8 +7583,7 @@ func TestRunnerDirAfterReset(t *testing.T) {
 	)
 	qt.Assert(t, qt.IsNil(err))
 	file := parse(t, nil, `echo "$PWD" "$OLDPWD"; pwd; echo *; if [[ -e two ]]; then echo two exists; fi`)
-	ctx, cancel := context.WithTimeout(t.Context(), runnerRunTimeout)
-	defer cancel()
+	ctx := runCtx(t)
 	run := func(r *interp.Runner) string {
 		b.Reset()
 		err := r.Run(ctx, file)
@@ -7640,8 +7626,7 @@ func TestRunnerNonFileStdin(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := parse(t, nil, src)
-	ctx, cancel := context.WithTimeout(t.Context(), runnerRunTimeout)
-	defer cancel()
+	ctx := runCtx(t)
 	if err := r.Run(ctx, file); err != nil {
 		cb.WriteString(err.Error())
 	}

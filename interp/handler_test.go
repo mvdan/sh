@@ -752,7 +752,7 @@ func TestRunnerHandlers(t *testing.T) {
 			for _, opt := range tc.opts {
 				opt(r)
 			}
-			ctx := context.WithValue(t.Context(), runnerCtx, r)
+			ctx := context.WithValue(runCtx(t), runnerCtx, r)
 			if err := r.Run(ctx, file); err != nil {
 				fmt.Fprintf(&cb, "Runner.Run error: %v", err)
 			}
@@ -988,8 +988,7 @@ func TestBackgroundRealPID(t *testing.T) {
 	file := parse(t, nil, "sh -c 'echo child=$$' & pid=$!; wait $pid; echo shell=$pid")
 	var buf bytes.Buffer
 	r, _ := interp.New(interp.StdIO(nil, &buf, &buf))
-	ctx, cancel := context.WithTimeout(t.Context(), runnerRunTimeout)
-	defer cancel()
+	ctx := runCtx(t)
 	if err := r.Run(ctx, file); err != nil {
 		t.Fatal(err)
 	}
@@ -1016,8 +1015,7 @@ func TestBackgroundRedirFIFO(t *testing.T) {
 	file := parse(t, nil, "mkfifo p; echo hi >p & pid=$!; cat p; wait $pid")
 	var buf bytes.Buffer
 	r, _ := interp.New(interp.Dir(t.TempDir()), interp.StdIO(nil, &buf, &buf))
-	ctx, cancel := context.WithTimeout(t.Context(), runnerRunTimeout)
-	defer cancel()
+	ctx := runCtx(t)
 	if err := r.Run(ctx, file); err != nil {
 		t.Fatal(err)
 	}
