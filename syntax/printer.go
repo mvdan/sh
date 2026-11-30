@@ -528,7 +528,7 @@ func (p *Printer) indent() {
 	case p.level == 0:
 	case p.indentSpaces == 0:
 		p.w.WriteByte(tabwriter.Escape)
-		for i := uint(0); i < p.level; i++ {
+		for range p.level {
 			p.w.WriteByte('\t')
 		}
 		p.w.WriteByte(tabwriter.Escape)

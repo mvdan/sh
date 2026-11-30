@@ -32,9 +32,7 @@ func Walk(node Node, f func(Node) bool) {
 			}
 			Walk(&node.Comments[i], f)
 		}
-		if node.Cmd != nil {
-			Walk(node.Cmd, f)
-		}
+		walkNilable(node.Cmd, f)
 		walkList(node.Redirs, f)
 	case *Assign:
 		walkNilable(node.Name, f)
@@ -140,9 +138,7 @@ func Walk(node Node, f func(Node) bool) {
 		Walk(node.X, f)
 	case *FlagsArithm:
 		Walk(node.Flags, f)
-		if node.X != nil {
-			Walk(node.X, f)
-		}
+		walkNilable(node.X, f)
 	case *CallArithm:
 		Walk(node.Name, f)
 		walkList(node.Args, f)
@@ -224,7 +220,7 @@ func Preorder(node Node) iter.Seq[Node] {
 
 type nilableNode interface {
 	Node
-	comparable // pointer nodes, which can be compared to nil
+	comparable // pointer or interface nodes, which can be compared to nil
 }
 
 func walkNilable[N nilableNode](node N, f func(Node) bool) {

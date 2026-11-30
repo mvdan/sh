@@ -569,7 +569,7 @@ func (w *WordIter) End() Pos {
 		return posAddCol(w.Rparen, 1)
 	}
 	if len(w.Items) > 0 {
-		return wordLastEnd(w.Items)
+		return w.Items[len(w.Items)-1].End()
 	}
 	last := w.Name
 	if len(w.Names) > 0 {
@@ -626,7 +626,7 @@ type FuncDecl struct {
 func (f *FuncDecl) Pos() Pos { return f.Position }
 func (f *FuncDecl) End() Pos {
 	if len(f.Args) > 0 {
-		return wordLastEnd(f.Args)
+		return f.Args[len(f.Args)-1].End()
 	}
 	return f.Body.End()
 }
@@ -1246,10 +1246,3 @@ type TestDecl struct {
 
 func (f *TestDecl) Pos() Pos { return f.Position }
 func (f *TestDecl) End() Pos { return f.Body.End() }
-
-func wordLastEnd(ws []*Word) Pos {
-	if len(ws) == 0 {
-		return Pos{}
-	}
-	return ws[len(ws)-1].End()
-}
