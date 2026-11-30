@@ -6379,35 +6379,50 @@ var fileTests = []fileTestCase{
 			Redirs: []*Redirect{{Op: RdrOut, Word: litWord("/dev/null")}},
 		}, LangBash|LangMirBSDKorn|LangZsh),
 	),
-	// let arguments are regular words, so unquoted shell metacharacters
-	// should end them, yet these cases are wrongly parsed as arithmetic.
+	// let arguments are regular words, so unquoted shell metacharacters end them.
 	fileTest(
 		[]string{"let a|b"},
-		langFile(letClause(
-			&BinaryArithm{Op: Or, X: litWord("a"), Y: litWord("b")},
-		), LangBash|LangMirBSDKorn|LangZsh),
+		printsAs("let a | b"),
+		langFile(&BinaryCmd{
+			Op: Pipe,
+			X:  stmt(letClause(litWord("a"))),
+			Y:  litStmt("b"),
+		}, LangBash|LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
 		[]string{"let a&&b||c"},
-		langFile(letClause(&BinaryArithm{
-			Op: OrArit,
-			X:  &BinaryArithm{Op: AndArit, X: litWord("a"), Y: litWord("b")},
-			Y:  litWord("c"),
-		}), LangBash|LangMirBSDKorn|LangZsh),
+		printsAs("let a && b || c"),
+		langFile(&BinaryCmd{
+			Op: OrStmt,
+			X: stmt(&BinaryCmd{
+				Op: AndStmt,
+				X:  stmt(letClause(litWord("a"))),
+				Y:  litStmt("b"),
+			}),
+			Y: litStmt("c"),
+		}, LangBash|LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
 		[]string{"let a&b"},
-		langFile(letClause(
-			&BinaryArithm{Op: And, X: litWord("a"), Y: litWord("b")},
-		), LangBash|LangMirBSDKorn|LangZsh),
+		printsAs("let a &\nb"),
+		langFile([]*Stmt{
+			{
+				Cmd:        letClause(litWord("a")),
+				Background: true,
+			},
+			litStmt("b"),
+		}, LangBash|LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
 		[]string{"let a>b<c"},
-		langFile(letClause(&BinaryArithm{
-			Op: Lss,
-			X:  &BinaryArithm{Op: Gtr, X: litWord("a"), Y: litWord("b")},
-			Y:  litWord("c"),
-		}), LangBash|LangMirBSDKorn|LangZsh),
+		printsAs("let a >b <c"),
+		langFile(&Stmt{
+			Cmd: letClause(litWord("a")),
+			Redirs: []*Redirect{
+				{Op: RdrOut, Word: litWord("b")},
+				{Op: RdrIn, Word: litWord("c")},
+			},
+		}, LangBash|LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
 		[]string{

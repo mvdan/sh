@@ -46,6 +46,16 @@ func arithmOps(r rune) bool {
 	return false
 }
 
+// letMetaRune reports whether r is a shell metacharacter which ends a let argument
+// rather than being an arithmetic operator, as let arguments are regular words.
+func letMetaRune(r rune) bool {
+	switch r {
+	case '|', '&', '<', '>':
+		return true
+	}
+	return false
+}
+
 func bquoteEscaped(b byte) bool {
 	switch b {
 	case '$', '`', '\\':
@@ -429,6 +439,10 @@ skipSpace:
 		// can represent, so in a subscript it starts a literal instead;
 		// it can be part of an associative array key, like in ${args[cmd,#]}.
 		p.advanceLitOther(r)
+	case p.quote == arithmExprLet && letMetaRune(r):
+		// Like a blank, a shell metacharacter ends a let argument.
+		p.spaced = true
+		p.tok = p.regToken(r)
 	case p.quote&allArithmExpr != 0 && arithmOps(r):
 		p.tok = p.arithmToken(r)
 	case p.quote&allParamExp != 0 && paramOps(r):

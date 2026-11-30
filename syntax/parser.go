@@ -519,7 +519,7 @@ type Parser struct {
 
 	f *File
 
-	spaced bool // whether [Parser.tok] has whitespace on its left
+	spaced bool // whether [Parser.tok] has whitespace on its left, or otherwise starts a new word
 
 	err     error // lexer/parser error
 	readErr error // got a read error, but bytes left
