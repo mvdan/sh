@@ -2622,6 +2622,22 @@ var fileTests = []fileTestCase{
 		), LangBash|LangZsh),
 	),
 	fileTest(
+		[]string{"a <(b)>(c) $(d)<(e)"},
+		langFile(call(
+			litWord("a"),
+			word(
+				&ProcSubst{Op: CmdIn, Stmts: litStmts("b")},
+				&ProcSubst{Op: CmdOut, Stmts: litStmts("c")},
+			),
+			word(
+				cmdSubst(litStmt("d")),
+				&ProcSubst{Op: CmdIn, Stmts: litStmts("e")},
+			),
+		), LangBash|LangZsh),
+		// The printer wrongly splits each word in two.
+		printsAs("a <(b) >(c) $(d) <(e)"),
+	),
+	fileTest(
 		[]string{"foo =(bar)"},
 		langErr2("1:5: `=(` process substitutions are a zsh feature; tried parsing as LANG"),
 		langFile(call(
