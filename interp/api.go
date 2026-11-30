@@ -38,6 +38,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -440,6 +441,18 @@ func (r *Runner) lookupBgProc(arg string) (*bgProc, bool) {
 type alias struct {
 	args  []*syntax.Word
 	blank bool
+}
+
+// String returns the alias value as printed by `alias` and `type`.
+func (a alias) String() string {
+	var sb strings.Builder
+	if len(a.args) > 0 {
+		syntax.NewPrinter().Print(&sb, &syntax.CallExpr{Args: a.args})
+	}
+	if a.blank {
+		sb.WriteByte(' ')
+	}
+	return sb.String()
 }
 
 // New creates a new Runner, applying a number of options. If applying any of

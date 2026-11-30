@@ -542,20 +542,10 @@ dispatch:
 				continue
 			}
 			if als, ok := r.alias[arg]; ok && r.opts[optExpandAliases] {
-				var buf bytes.Buffer
-				if len(als.args) > 0 {
-					printer := syntax.NewPrinter()
-					printer.Print(&buf, &syntax.CallExpr{
-						Args: als.args,
-					})
-				}
-				if als.blank {
-					buf.WriteByte(' ')
-				}
 				if mode == "-t" {
 					r.out("alias\n")
 				} else {
-					r.outf("%s is aliased to `%s'\n", arg, &buf)
+					r.outf("%s is aliased to `%s'\n", arg, als)
 				}
 				continue
 			}
@@ -1080,17 +1070,7 @@ dispatch:
 
 	case "alias":
 		show := func(name string, als alias) {
-			var buf bytes.Buffer
-			if len(als.args) > 0 {
-				printer := syntax.NewPrinter()
-				printer.Print(&buf, &syntax.CallExpr{
-					Args: als.args,
-				})
-			}
-			if als.blank {
-				buf.WriteByte(' ')
-			}
-			r.outf("alias %s='%s'\n", name, &buf)
+			r.outf("alias %s='%s'\n", name, als)
 		}
 
 		if len(args) == 0 {
