@@ -32,6 +32,7 @@ or `gosh`, as they now behave like Bash:
   - Fix several bugs with comments, such as within `[[ ]]` or after escaped newlines - #619, #844, #1290, #1447, #1449
   - Fix several bugs with heredocs, such as within substitutions or with quoted delimiters - #1131, #1282, #1446
   - Fix several bugs with indentation, spacing, and semicolons - #811, #953, #1015, #1148, #1445, #1457
+  - Allow function and command names like `a[i]` - #1013
   - Reject `[[`, `select`, and `function` with `LangPOSIX` - #1092
   - Fix panics in `StmtsSeq`, `InteractiveSeq`, `Walk`, and with heredocs in backquotes, and limit nesting to 10000 levels to avoid stack overflows - #1448, #1458, #1459
   - Zsh: add `TryClause`, `RepeatClause`, `CallArithm`, `WordIter.Names`, `FuncDecl.Args`, and `ParamExp.Subscripts` - #1211, #1294, #1297, #1335, #1361, #1438
@@ -67,6 +68,8 @@ or `gosh`, as they now behave like Bash:
   - Fix more Bash divergences with quoting, tildes, `set -u`, `read`, and brace expansion
 - **pattern**
   - Avoid excessive time and stack use with malformed patterns
+- **fileutil**
+  - Recognize `env -S` shebangs in `Shebang` - #1465
 
 ## [3.14.1] - 2026-09-06
 
