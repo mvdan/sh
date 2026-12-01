@@ -1,6 +1,6 @@
 # Changelog
 
-## [3.15.0] - 2026-11-??
+## [3.15.0] - 2026-12-01
 
 This release brings the interpreter much closer to Bash and hardens it
 against untrusted scripts, so that it fails gracefully rather than
