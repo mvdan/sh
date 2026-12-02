@@ -248,9 +248,19 @@ func (p *Parser) nextKeepSpaces() {
 			p.advanceLitZshSubscript(r)
 		}
 	case hdocBody, hdocBodyTabs:
-		switch r {
-		case '`', '$':
+		switch {
+		case r == '`':
 			p.tok = p.dqToken(r)
+		case r == '$':
+			// A '$' at the end of a line, followed by a newline or EOF,
+			// is a literal dollar rather than the start of an expansion.
+			// Lex the line as a heredoc literal so that a closing word
+			// which ends in such a '$', like `<<$`, can still match.
+			if b := p.peek(); b == '\n' || b == utf8.RuneSelf {
+				p.advanceLitHdoc(r)
+			} else {
+				p.tok = p.dqToken(r)
+			}
 		default:
 			p.advanceLitHdoc(r)
 		}
@@ -1417,9 +1427,20 @@ func (p *Parser) advanceLitHdoc(r rune) {
 			atLineStart = false
 		}
 		switch r {
-		case escNewl, '$':
+		case escNewl:
 			p.val = p.endLit()
 			return
+		case '$':
+			// A '$' at the very end of a line, followed by a newline or
+			// EOF, is a literal dollar which cannot begin an expansion.
+			// Keep accumulating the line so the closing-word comparison
+			// below can see it; otherwise a heredoc whose delimiter ends
+			// in a literal '$', such as `<<$`, is never closed by a line
+			// consisting of that delimiter.
+			if b := p.peek(); b != '\n' && b != utf8.RuneSelf {
+				p.val = p.endLit()
+				return
+			}
 		case '\\': // escaped byte follows
 			p.rune()
 		case '`':

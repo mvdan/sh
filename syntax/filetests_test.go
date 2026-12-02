@@ -1692,6 +1692,48 @@ var fileTests = []fileTestCase{
 		}),
 	),
 	fileTest(
+		[]string{"cat <<$\n$"},
+		langFile(&Stmt{
+			Cmd: litCall("cat"),
+			Redirs: []*Redirect{{
+				Op:   Hdoc,
+				Word: litWord("$"),
+			}},
+		}),
+	),
+	fileTest(
+		[]string{"cat <<a$\na$"},
+		langFile(&Stmt{
+			Cmd: litCall("cat"),
+			Redirs: []*Redirect{{
+				Op:   Hdoc,
+				Word: word(lit("a"), lit("$")),
+			}},
+		}),
+	),
+	fileTest(
+		[]string{"cat <<$\nfoo\n$"},
+		langFile(&Stmt{
+			Cmd: litCall("cat"),
+			Redirs: []*Redirect{{
+				Op:   Hdoc,
+				Word: litWord("$"),
+				Hdoc: litWord("foo\n"),
+			}},
+		}),
+	),
+	fileTest(
+		[]string{"cat <<$\n$x\n$"},
+		langFile(&Stmt{
+			Cmd: litCall("cat"),
+			Redirs: []*Redirect{{
+				Op:   Hdoc,
+				Word: litWord("$"),
+				Hdoc: word(litParamExp("x"), lit("\n")),
+			}},
+		}),
+	),
+	fileTest(
 		[]string{"foo <<'ÉOF'\nbar\nÉOF"},
 		langFile(&Stmt{
 			Cmd: litCall("foo"),
