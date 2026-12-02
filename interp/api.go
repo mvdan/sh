@@ -5,20 +5,24 @@
 // parsed by the [syntax] package as either [syntax.LangBash]
 // or [syntax.LangPOSIX], behaving like Bash as a result.
 // Other language variants, such as [syntax.LangZsh], are not supported.
-// Output may differ from Bash in style or cosmetic choices, like `declare -p`.
 //
 // Scripts run without a system shell, so they work on any platform including Windows.
-// Handlers such as [ExecHandler], [OpenHandler], and [ReadDirHandler2]
+// Handlers such as [ExecHandlers], [OpenHandler], and [ReadDirHandler2]
 // replace how programs are executed and files are accessed,
 // allowing scripts to be controlled or run against virtual filesystems.
-// The [mvdan.cc/sh/x/coreutils] package provides portable
-// implementations of common utilities like cat, cp, and find.
+// The [charm.land/turtle/shcoreutils] package provides coreutils such as `cat` and `cp`
+// which can be plugged into [ExecHandlers].
 //
-// Note that hanlders do not provide a sandbox or any other sort of OS-level isolation.
+// Note that handlers do not provide a sandbox or any other sort of OS-level isolation.
 // For example, an [OpenHandler] refusing access to the /etc directory
-// can be foiled by [ExecHandler] allowing access to external programs like cat.
+// can be foiled by [ExecHandlers] allowing access to external programs like `cat`.
 // Expansions and the values of variables are limited in size; see [expand].
 // Scripts can still use unbounded memory or time over many commands.
+//
+// Since the Go runtime is multi-threaded, the interpreter cannot perfectly match POSIX or Bash semantics:
+// subshells run as goroutines rather than forked processes, and `exec` cannot replace the current process.
+// The majority of scripts and use cases should still work out of the box.
+// Output may otherwise differ from Bash in style or cosmetic choices, like `declare -p`.
 //
 // The interpreter currently aims to behave like a non-interactive shell,
 // which is how most shells run scripts, and is more useful to machines.
@@ -211,7 +215,7 @@ type Runner struct {
 
 	// bgProcs holds all background shells spawned by this runner.
 	// As they run as goroutines rather than forked processes, they have
-	// fake PIDs; see [bgProc.id].
+	// goroutine PIDs; see [bgProc.id].
 	//
 	// Note that each shell only tracks its direct children;
 	// subshells do not share nor inherit the background PIDs they can wait for.
@@ -381,7 +385,7 @@ type bgProc struct {
 
 	exit *exitStatus
 
-	// id is what $! expands to: a fake PID such as "g1", 1-indexed and
+	// id is what $! expands to: a goroutine PID such as "g1", 1-indexed and
 	// prefixed to distinguish it from real PIDs on the host operating
 	// system, or the real process ID once started delivers a non-zero one.
 	// Read it via [Runner.bgProcID].
@@ -404,7 +408,7 @@ type bgProc struct {
 	notified bool                    // listed as running; see jobs -n
 }
 
-// newBgProc returns a background job with the next fake PID.
+// newBgProc returns a background job with the next goroutine PID.
 func (r *Runner) newBgProc() bgProc {
 	return bgProc{
 		done: make(chan struct{}),

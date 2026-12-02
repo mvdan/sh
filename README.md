@@ -11,14 +11,11 @@ To parse shell scripts into a syntax tree, inspect them,
 and format them like `shfmt` does,
 see the [syntax package](https://pkg.go.dev/mvdan.cc/sh/v3/syntax).
 
-For one-call helpers with shell semantics,
-see the [shell package](https://pkg.go.dev/mvdan.cc/sh/v3/shell):
-split a command line into arguments and quote them back like `shlex`,
-expand `$VAR` and `~` in strings, and glob with `**` or match `case`-style patterns.
+For one-call helpers, see the [shell package](https://pkg.go.dev/mvdan.cc/sh/v3/shell):
+split a command line into arguments and quote them back,
+expand `$VAR` and `~` in strings, globbing with `**`, pattern matching, etc.
 
-To run shell scripts without a system shell, including on Windows,
-see the [interp package](https://pkg.go.dev/mvdan.cc/sh/v3/interp);
-its handlers allow configuring what scripts can execute and access.
+To run shell scripts without a system shell, see the [shell interpreter](#shell-interpreter) section.
 
 ### shfmt
 
@@ -43,6 +40,19 @@ which is also published to the CUE Central Registry:
 
 Packages are available on [Alpine], [Arch], [Debian], [Docker], [Fedora], [FreeBSD],
 [Homebrew], [MacPorts], [NixOS], [OpenSUSE], [PyPI], [Scoop], [Snapcraft], [Void] and [webi].
+
+### Shell interpreter
+
+The [interp package](https://pkg.go.dev/mvdan.cc/sh/v3/interp) runs shell scripts
+as parsed by the `syntax` package, behaving mostly like Bash.
+This can help with portability, for example on systems without a POSIX Shell such as Windows.
+
+The API also allows controlling the interpreter's behavior, such as how it executes programs
+or how it opens files. While not an actual sandbox, this can enable use cases such as
+an in-browser shell without a real filesystem.
+
+Charm's [turtle library](https://github.com/charmbracelet/turtle) provides coreutils such as `cat` and `cp`
+which can be plugged straight into the interpreter for extra portability.
 
 ### Sponsoring
 
