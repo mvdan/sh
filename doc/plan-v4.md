@@ -503,13 +503,6 @@ Runner state and options:
 - Promote `--exp.recover` to a stable flag, also as an EditorConfig property.
 - Publish the `v4` Docker tag; `v3` stays pinned to the maintenance branch.
 
-### x
-
-A separate module, `mvdan.cc/sh/x`, which depends on the released `v3`.
-It is a useful early tester for the handler changes, so it moves to the v4
-pre-releases as soon as the handler signatures land, rather than waiting for
-`v4.0.0`.
-
 ## Silent behavior changes
 
 Most of the changes above break the build of a v3 user, who then looks at the
