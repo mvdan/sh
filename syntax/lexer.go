@@ -167,13 +167,15 @@ decodeRune:
 // read, and records where its run of escaped newlines starts and ends.
 // bquotes is the number of backslashes before it removed for backquotes.
 func (p *Parser) escapedNewline(w, bquotes int) rune {
-	if p.r != escNewl {
-		p.escNewlPos = p.newPos(p.offs+int64(p.bsp)-1-int64(bquotes), p.col-int64(bquotes))
-	}
-	p.col += int64(w - 1)
+	first := p.r != escNewl
 	p.bsp += uint(w)
+	// Its width and position cover the backslashes too.
+	p.col -= int64(bquotes)
+	p.w, p.r = bquotes+1+w, escNewl
+	if first {
+		p.escNewlPos = p.nextPos()
+	}
 	p.escNewlEnd = p.offs + int64(p.bsp)
-	p.w, p.r = w, escNewl
 	return escNewl
 }
 

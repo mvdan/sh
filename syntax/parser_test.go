@@ -2960,7 +2960,7 @@ func TestPosEdgeCases(t *testing.T) {
 	qt.Assert(t, qt.IsNil(err))
 	lit = f.Stmts[0].Redirs[0].Hdoc.Parts[0].(*Lit)
 	qt.Check(t, qt.Equals(lit.ValuePos.String(), "2:1"))
-	qt.Check(t, qt.Equals(lit.ValuePos.Offset(), uint(13))) // one too high
+	qt.Check(t, qt.Equals(lit.ValuePos.Offset(), uint(12)))
 }
 
 func TestLitEndEscapedNewline(t *testing.T) {
@@ -2993,7 +2993,7 @@ func TestLitEndEscapedNewline(t *testing.T) {
 		{LangZsh, "{ foo\\\n}", "foo", "1:6", 5},
 		{LangZsh, "a=b}\\\n\techo", "b}", "1:5", 4},
 		{LangZsh, "{ let x=1\\\n}", "1", "1:10", 9},
-		{LangZsh, "${(\\\n)a}", "", "1:4", 4}, // the offset is one too high
+		{LangZsh, "${(\\\n)a}", "", "1:4", 3},
 	}
 	for _, tc := range tests {
 		t.Run("", func(t *testing.T) {

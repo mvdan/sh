@@ -7542,6 +7542,21 @@ func (c sanityChecker) checkLoopBody(node Node, braces, foreach, short bool, doP
 	}
 }
 
+// checkLineCol checks that the line and column of pos match its offset.
+func (c sanityChecker) checkLineCol(node Node, pos Pos) {
+	offs := int(pos.Offset())
+	if !pos.IsValid() || offs > len(c.src) {
+		return
+	}
+	before := c.src[:offs]
+	line := uint(1 + strings.Count(before, "\n"))
+	col := uint(offs - strings.LastIndexByte(before, '\n'))
+	if pos.Line() != line || pos.Col() != col {
+		c.tb.Errorf("Pos %s in %T at offset %d should be %d:%d in %q",
+			pos, node, offs, line, col, c.src)
+	}
+}
+
 func (c sanityChecker) checkPos(node Node, pos Pos, strs ...string) {
 	if !pos.IsValid() {
 		c.tb.Fatalf("invalid Pos in %T", node)
@@ -7593,6 +7608,8 @@ func (c sanityChecker) visit(node Node) bool {
 	if node.Pos().After(node.End()) {
 		c.tb.Errorf("Found End() before Pos() in %T", node)
 	}
+	c.checkLineCol(node, node.Pos())
+	c.checkLineCol(node, node.End())
 	switch node := node.(type) {
 	case *Comment:
 		if f := c.file; f != nil {
