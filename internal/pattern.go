@@ -57,6 +57,7 @@ func extNegatedMatcher(pat string, groups []pattern.NegExtGlobGroup) (func(strin
 	if pattern.HasMeta(prefix, 0) || pattern.HasMeta(suffix, 0) {
 		return nil, fmt.Errorf("extglob !(...) is only supported with a fixed prefix and suffix")
 	}
+	prefix, suffix = UnescapeMeta(prefix), UnescapeMeta(suffix)
 
 	// Use @(inner) to compile the pattern list, then negate the match.
 	inner := pat[g.Start+len("!(") : g.End-len(")")]

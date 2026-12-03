@@ -48,7 +48,7 @@ var matchTests = []struct {
 	{"!(*.go)", "main.md", true},
 	{"!(*.go)", "main.go", false},
 	{"src/!(test).go", "src/main.go", true},
-	{`a\*!(x)\?`, "a*b?", false}, // the escaped prefix and suffix are compared literally
+	{`a\*!(x)\?`, "a*b?", true},
 	{`a\*!(x)\?`, "a*x?", false},
 }
 

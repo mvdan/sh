@@ -4974,7 +4974,7 @@ echo "${m[k]}"; declare -p a || echo unset`,
 	},
 	{
 		"shopt -s extglob\ncase 'a*_x_b?' in 'a*_'!(y)'_b?') echo match;; esac",
-		" #IGNORE the escaped prefix and suffix are compared literally",
+		"match\n",
 	},
 	{
 		"shopt -s extglob\n[[ \"bar\" == !(foo) ]] && echo match",

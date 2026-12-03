@@ -20,3 +20,23 @@ func CutEscape(s string) (before, escaped, after string, ok bool) {
 	_, size := utf8.DecodeRuneInString(s[i+1:])
 	return s[:i], s[i+1 : i+1+size], s[i+1+size:], true
 }
+
+// UnescapeMeta returns the single name which a pattern without metacharacters
+// matches, removing each backslash which escapes the next character.
+// Like in Bash, a trailing backslash is removed as well.
+func UnescapeMeta(pat string) string {
+	if !strings.Contains(pat, `\`) {
+		return pat
+	}
+	var sb strings.Builder
+	sb.Grow(len(pat))
+	for i := 0; i < len(pat); i++ {
+		if pat[i] == '\\' {
+			if i++; i == len(pat) {
+				break
+			}
+		}
+		sb.WriteByte(pat[i])
+	}
+	return sb.String()
+}

@@ -1463,26 +1463,6 @@ func pathSplit(sep, path string) []string {
 	return strings.Split(path, sep)
 }
 
-// unescapeMeta returns the single name which a pattern without metacharacters
-// matches, removing each backslash which escapes the next character.
-// Like in Bash, a trailing backslash is removed as well.
-func unescapeMeta(pat string) string {
-	if !strings.Contains(pat, `\`) {
-		return pat
-	}
-	var sb strings.Builder
-	sb.Grow(len(pat))
-	for i := 0; i < len(pat); i++ {
-		if pat[i] == '\\' {
-			if i++; i == len(pat) {
-				break
-			}
-		}
-		sb.WriteByte(pat[i])
-	}
-	return sb.String()
-}
-
 func (e *expander) glob(base, pat string) ([]string, error) {
 	ps := internal.PathsFor(base)
 	sep := ps.Separator()
@@ -1520,7 +1500,7 @@ func (e *expander) glob(base, pat string) ([]string, error) {
 			}
 			continue
 		case !pattern.HasMeta(part, 0):
-			part = unescapeMeta(part)
+			part = internal.UnescapeMeta(part)
 			var newMatches []string
 			for _, dir := range matches {
 				match := dir
