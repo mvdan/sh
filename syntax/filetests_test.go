@@ -1938,6 +1938,27 @@ var fileTests = []fileTestCase{
 		}),
 	),
 	fileTest(
+		[]string{"foo <<EOF && (\nbar\nEOF\n\tetc\n)"},
+		langFile(&BinaryCmd{
+			Op: AndStmt,
+			X: &Stmt{
+				Cmd: litCall("foo"),
+				Redirs: []*Redirect{{
+					Op:   Hdoc,
+					Word: litWord("EOF"),
+					Hdoc: litWord("bar\n"),
+				}},
+			},
+			Y: stmt(subshell(litStmt("etc"))),
+		}),
+	),
+	fileTest(
+		// The heredoc body starts at the first newline, inside the subshell.
+		[]string{"foo <<EOF && (\n\tetc\n)\nbar\nEOF"},
+		langErr2("1:14: `(` must be followed by a statement list", LangPOSIX|LangBash|LangBats),
+		langErr2("1:14: reached EOF without matching `(` with `)`", LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
 		[]string{
 			"$(\n\tfoo\n) <<EOF\nbar\nEOF",
 			"<<EOF $(\n\tfoo\n)\nbar\nEOF",
