@@ -747,6 +747,18 @@ var runTests = []runTest{
 		"a: q\nexit status 1 #JUSTERR",
 	},
 	{
+		`echo "${b:-a\}}" "${b:-'a\}'}" "${b:-"a\}"}" "a\}"; c=; echo "${c:=\}}" "$c"`,
+		"a\\} 'a\\}' a\\} a\\}\n\\} \\}\n #IGNORE the backslash before } is kept",
+	},
+	{
+		`set -- a b; printf '<%s>' "${b:-x\} "$@"}"; echo`,
+		"<x\\} a><b>\n #IGNORE the backslash before } is kept",
+	},
+	{
+		"cat <<EOF\n${b:-a\\}}\nEOF",
+		"a\\}\n #IGNORE the backslash before } is kept",
+	},
+	{
 		"cat <<EOF\n${b:-'q'}\nEOF",
 		"'q'\n",
 	},
