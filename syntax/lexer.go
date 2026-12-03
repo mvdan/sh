@@ -359,39 +359,7 @@ skipSpace:
 				p.advanceLitNone(r)
 				return
 			}
-			r = p.rune()
-			p.newLit(r)
-		runeLoop:
-			for {
-				switch r {
-				case '\n', runeEOF:
-					break runeLoop
-				case escNewl:
-					// A backslash has no meaning in a comment, so treat the
-					// escaped newline as a backslash and a plain newline.
-					p.litBs = append(p.litBs, '\\', '\n')
-					p.r, p.w = '\n', 1
-					break runeLoop
-				case '`':
-					if p.backquoteEnd() {
-						break runeLoop
-					}
-				}
-				r = p.rune()
-			}
-			if p.keepComments {
-				*p.curComs = append(*p.curComs, Comment{
-					Hash: p.pos,
-					Text: p.endLit(),
-				})
-			} else {
-				p.litBs = nil
-			}
-			hash, trailing := p.pos, p.tok != _Newl
-			p.next()
-			if trailing {
-				p.lineCom = hash
-			}
+			p.comment()
 		case '[':
 			// `[` only starts an `[idx]=val` element when it begins a new word;
 			// otherwise it continues a glob like `foo[0-9]`.
@@ -527,6 +495,43 @@ func (p *Parser) peekTwo() (byte, byte) {
 		return p.bs[p.bsp], utf8.RuneSelf
 	}
 	return p.bs[p.bsp], p.bs[p.bsp+1]
+}
+
+// comment lexes a comment, with p.r on its leading '#'.
+func (p *Parser) comment() {
+	r := p.rune()
+	p.newLit(r)
+runeLoop:
+	for {
+		switch r {
+		case '\n', runeEOF:
+			break runeLoop
+		case escNewl:
+			// A backslash has no meaning in a comment, so treat the
+			// escaped newline as a backslash and a plain newline.
+			p.litBs = append(p.litBs, '\\', '\n')
+			p.r, p.w = '\n', 1
+			break runeLoop
+		case '`':
+			if p.backquoteEnd() {
+				break runeLoop
+			}
+		}
+		r = p.rune()
+	}
+	if p.keepComments {
+		*p.curComs = append(*p.curComs, Comment{
+			Hash: p.pos,
+			Text: p.endLit(),
+		})
+	} else {
+		p.litBs = nil
+	}
+	hash, trailing := p.pos, p.tok != _Newl
+	p.next()
+	if trailing {
+		p.lineCom = hash
+	}
 }
 
 func (p *Parser) regToken(r rune) token {
