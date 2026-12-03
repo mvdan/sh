@@ -6424,6 +6424,18 @@ var fileTests = []fileTestCase{
 			},
 		}, LangBash|LangMirBSDKorn|LangZsh),
 	),
+	// A '#' starting a let argument begins a comment,
+	// but the parser treats it as an arithmetic operator.
+	fileTest(
+		[]string{"let x=1 # one", "let x=1 #one\n"},
+		langErr2("1:9: statements must be separated by &, ; or a newline", LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"let x=16#ff #one\nfoo"},
+		langErr2("1:13: statements must be separated by &, ; or a newline", LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh),
+	),
 	fileTest(
 		[]string{
 			`let a=(1 + 2) b=3+4`,
