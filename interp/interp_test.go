@@ -2813,8 +2813,9 @@ read -r l <err; echo "$l"`,
 	{"[ a != a ]", "exit status 1"},
 	{"[ abc = ab* ]", "exit status 1"},
 	{"[ abc != ab* ]", ""},
-	// TODO: we don't implement precedence of -a over -o.
-	// {"[ a = x -a b = x -o c = c ]", ""},
+	// TODO: "!" and "-a" should bind tighter than "-o"; see #1480.
+	{"[ a = x -a b = x -o c = c ]", "exit status 1 #IGNORE wrong precedence"},
+	{"[ ! a = x -a b = x ]", " #IGNORE wrong precedence"},
 	{`[ \( a = x -a b = x \) -o c = c ]`, ""},
 	{`[ a = x -a \( b = x -o c = c \) ]`, "exit status 1"},
 
