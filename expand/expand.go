@@ -367,8 +367,8 @@ func Document(cfg *Config, word *syntax.Word) (string, error) {
 	return e.fieldJoin(field)
 }
 
-// Pattern expands a single shell word as a pattern, using [pattern.QuoteMeta]
-// on any quoted parts of the input word. The result can be used on
+// Pattern expands a single shell word as a pattern, quoting any quoted parts of
+// the input word so that they match literally. The result can be used on
 // [pattern.Regexp] directly.
 //
 // The config specifies shell expansion options; nil behaves the same as an
@@ -392,7 +392,7 @@ func (e *expander) pattern(word *syntax.Word) (string, error) {
 
 // patternField is like [expander.joinPattern], but limits the pattern size.
 func (e *expander) patternField(field []fieldPart) (string, error) {
-	pat := e.joinPattern(field)
+	pat := e.joinPattern(field, patternQuoter)
 	if len(pat) > internal.MaxPatternSize {
 		return "", internal.ErrPatternTooLarge
 	}
@@ -400,18 +400,28 @@ func (e *expander) patternField(field []fieldPart) (string, error) {
 }
 
 // joinPattern joins an expanded field into a pattern, quoting the
-// metacharacters in its quoted parts.
-func (e *expander) joinPattern(field []fieldPart) string {
+// metacharacters in its quoted parts with quote.
+func (e *expander) joinPattern(field []fieldPart, quote *strings.Replacer) string {
 	sb := e.strBuilder()
 	for _, part := range field {
 		if part.quote > quoteNone {
-			sb.WriteString(pattern.QuoteMeta(part.val, 0))
+			quote.WriteString(sb, part.val)
 		} else {
 			sb.WriteString(part.val)
 		}
 	}
 	return sb.String()
 }
+
+// patternQuoter quotes every character which can be special in a pattern,
+// such as "-" in a bracket expression or "@" before "(", which [pattern.QuoteMeta] does not.
+var patternQuoter = strings.NewReplacer(
+	"*", `\*`, "?", `\?`, "[", `\[`, `\`, `\\`, "]", `\]`, "-", `\-`, "!", `\!`, "^", `\^`,
+	":", `\:`, ".", `\.`, "=", `\=`, "(", `\(`, ")", `\)`, "|", `\|`, "+", `\+`, "@", `\@`,
+)
+
+// globQuoter is like [pattern.QuoteMeta].
+var globQuoter = strings.NewReplacer("*", `\*`, "?", `\?`, "[", `\[`, `\`, `\\`)
 
 // Format expands a format string with a number of arguments, following the
 // shell's format specifications. These include printf(1), among others.
@@ -678,7 +688,13 @@ func (e *expander) escapedGlobField(parts []fieldPart) (escaped string, glob boo
 	}
 	// Check the entire escaped word, as a bracket expression could span
 	// multiple unquoted parts, such as `[a$x` where x holds "]".
-	escaped = e.joinPattern(parts)
+	quote := patternQuoter
+	if runtime.GOOS == "windows" {
+		// A backslash is also a path separator when globbing on Windows,
+		// so only quote the characters which are special anywhere.
+		quote = globQuoter
+	}
+	escaped = e.joinPattern(parts, quote)
 	if pattern.HasMeta(escaped, 0) {
 		return escaped, true
 	}
