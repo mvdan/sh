@@ -232,7 +232,13 @@ func DefaultExecHandler(killTimeout time.Duration) ExecHandlerFunc {
 				}
 				return ExitStatus(128 + status.Signal())
 			}
-			return ExitStatus(err.ExitCode())
+			// Non-zero exit codes whose low 8 bits are zero (e.g. Windows 256, 512,
+			// or 0xC0000000) would truncate to ExitStatus(0), causing Runner.Run to
+			// panic with "exit error with exit status 0".
+			if code := uint8(err.ExitCode()); code != 0 {
+				return ExitStatus(code)
+			}
+			return ExitStatus(1)
 		case *exec.Error:
 			// did not start
 			fmt.Fprintf(hc.Stderr, "%v\n", err)

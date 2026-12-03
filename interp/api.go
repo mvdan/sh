@@ -371,8 +371,13 @@ func (e *exitStatus) fromHandlerError(err error) {
 	} else if exit, ok := errors.AsType[errBuiltinExitStatus](err); ok {
 		*e = exitStatus(exit)
 	} else if es, ok := errors.AsType[ExitStatus](err); ok {
-		e.err = err
-		e.code = uint8(es)
+		if code := uint8(es); code != 0 {
+			e.err = err
+			e.code = code
+		} else {
+			e.code = 0
+			e.err = nil
+		}
 	} else {
 		e.fatal(err) // handler's custom fatal error
 	}

@@ -811,6 +811,37 @@ func TestExitError(t *testing.T) {
 		_, err := run(t, interp.Fatal(256, nil))
 		qt.Assert(t, qt.ErrorIs(err, interp.ExitStatus(1)))
 	})
+	t.Run("ExitStatusZero", func(t *testing.T) {
+		_, err := run(t, interp.ExitStatus(0))
+		qt.Assert(t, qt.IsNil(err))
+		_, err = run(t, fmt.Errorf("wrapped: %w", interp.ExitStatus(0)))
+		qt.Assert(t, qt.IsNil(err))
+	})
+}
+
+func TestDefaultExecHandlerLargeExitCode(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "windows" {
+		t.Skip("32-bit exit codes whose low 8 bits are zero are Windows-specific")
+	}
+	for _, tc := range []struct {
+		code int
+		want uint8
+	}{
+		{code: 256, want: 1},
+		{code: 512, want: 1},
+		{code: 300, want: 44},
+	} {
+		t.Run(strconv.Itoa(tc.code), func(t *testing.T) {
+			t.Parallel()
+			file, err := syntax.NewParser().Parse(strings.NewReader(fmt.Sprintf("cmd /c exit %d", tc.code)), "")
+			qt.Assert(t, qt.IsNil(err))
+			r, err := interp.New()
+			qt.Assert(t, qt.IsNil(err))
+			err = r.Run(t.Context(), file)
+			qt.Assert(t, qt.Equals(err, error(interp.ExitStatus(tc.want))))
+		})
+	}
 }
 
 type readyBuffer struct {
