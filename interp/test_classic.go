@@ -55,7 +55,9 @@ func expandedWord(s string) *syntax.Word {
 	return &syntax.Word{Parts: []syntax.WordPart{&syntax.SglQuoted{Value: s}}}
 }
 
-func (p *testParser) classicTest(fval string, pastAndOr bool) syntax.TestExpr {
+// classicTest is like [syntax.Parser]'s testExprBinary, with "-a" and "-o"
+// in place of "&&" and "||".
+func (p *testParser) classicTest(fval string, level int) syntax.TestExpr {
 	p.depth++
 	defer func() { p.depth-- }()
 	if p.depth > maxTestNesting {
@@ -66,16 +68,19 @@ func (p *testParser) classicTest(fval string, pastAndOr bool) syntax.TestExpr {
 		return nil
 	}
 	var left syntax.TestExpr
-	if pastAndOr {
+	if level == 2 {
 		left = p.testExprBase(fval)
 	} else {
-		left = p.classicTest(fval, true)
+		left = p.classicTest(fval, level+1)
 	}
 	if left == nil || p.eof || p.val == ")" {
 		return left
 	}
 	opStr := p.val
 	op := testBinaryOp(p.val)
+	if (op == syntax.OrTest && level > 0) || (op == syntax.AndTest && level > 1) {
+		return left
+	}
 	if op == illegalTok {
 		p.errf("not a valid test operator: %#q", p.val)
 	}
@@ -86,7 +91,7 @@ func (p *testParser) classicTest(fval string, pastAndOr bool) syntax.TestExpr {
 	p.next()
 	switch b.Op {
 	case syntax.AndTest, syntax.OrTest:
-		if b.Y = p.classicTest(opStr, false); b.Y == nil {
+		if b.Y = p.classicTest(opStr, level); b.Y == nil {
 			p.errf("%s must be followed by an expression", opStr)
 		}
 	default:
@@ -104,12 +109,12 @@ func (p *testParser) testExprBase(fval string) syntax.TestExpr {
 	case syntax.TsNot:
 		u := &syntax.UnaryTest{Op: op}
 		p.next()
-		u.X = p.classicTest(op.String(), false)
+		u.X = p.classicTest(op.String(), 2)
 		return u
 	case syntax.TsParen:
 		pe := &syntax.ParenTest{}
 		p.next()
-		pe.X = p.classicTest(op.String(), false)
+		pe.X = p.classicTest(op.String(), 0)
 		if p.val != ")" {
 			p.errf("reached %s without matching '(' with ')'", p.val)
 		}

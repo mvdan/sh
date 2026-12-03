@@ -1912,7 +1912,7 @@ read -r l <err; echo "$l"`,
 		"1:58: nesting is deeper than 10000 levels\nexit status 2 #IGNORE bash has no limit",
 	},
 	{
-		`set -- x -a; for i in {1..13}; do set -- "$@" "$@"; done; [ "$@" x ]`,
+		`set -- x -a; for i in {1..14}; do set -- "$@" "$@"; done; [ "$@" x ]`,
 		"1:59: nesting is deeper than 10000 levels\nexit status 2 #IGNORE bash has no nesting limit",
 	},
 	{
@@ -2813,9 +2813,8 @@ read -r l <err; echo "$l"`,
 	{"[ a != a ]", "exit status 1"},
 	{"[ abc = ab* ]", "exit status 1"},
 	{"[ abc != ab* ]", ""},
-	// TODO: "!" and "-a" should bind tighter than "-o"; see #1480.
-	{"[ a = x -a b = x -o c = c ]", "exit status 1 #IGNORE wrong precedence"},
-	{"[ ! a = x -a b = x ]", " #IGNORE wrong precedence"},
+	{"[ a = x -a b = x -o c = c ]", ""},
+	{"[ ! a = x -a b = x ]", "exit status 1"},
 	{`[ \( a = x -a b = x \) -o c = c ]`, ""},
 	{`[ a = x -a \( b = x -o c = c \) ]`, "exit status 1"},
 
