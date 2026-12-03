@@ -1378,6 +1378,8 @@ var runTests = []runTest{
 		`x=$'\xff*'; [[ $x == "$x" ]]; echo $?; case $x in "$x") echo yes;; *) echo no;; esac`,
 		"0\nyes\n",
 	},
+	{`x=$'\xffa'; echo "${x#$'\xff'}"`, "a\n"},
+	{`x=$'\xfeX'; echo "${x#$'\xff'}"`, "X\n #IGNORE regexp reads every invalid UTF-8 byte as U+FFFD"},
 	{`HOME='/*'; echo ~; echo "$HOME"`, "/*\n/*\n"},
 	{
 		`HOME='h*'; for v in hello 'h*'; do echo "${v/~/X}" "${v#~}"; case $v in ~) echo case;; esac; [[ $v == ~ ]] && echo test; done`,

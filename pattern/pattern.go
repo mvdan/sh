@@ -74,6 +74,7 @@ const (
 // Regexp turns a shell pattern into a regular expression that can be used with
 // [regexp.Compile]. It will return an error if the input pattern was incorrect.
 // Compiling the returned expression may still fail, such as when it is too large.
+// Invalid UTF-8 bytes in the pattern become U+FFFD, matching any invalid byte.
 //
 // For example, Regexp(`foo*bar?`, true) returns `foo.*bar.`.
 //
@@ -84,7 +85,8 @@ func Regexp(pat string, mode Mode) (string, error) {
 	// If there are no special pattern matching or regular expression characters,
 	// and we don't need to insert extras for the modes affecting non-special characters,
 	// we can directly return the input string as a short-cut.
-	if mode&(EntireString|NoGlobCase) == 0 {
+	// Invalid UTF-8 must be replaced, as regexp rejects it.
+	if mode&(EntireString|NoGlobCase) == 0 && utf8.ValidString(pat) {
 		if !strings.ContainsAny(pat, `*?[\.+()|]{}^$`) {
 			return pat, nil
 		}
@@ -382,16 +384,24 @@ func regexpNext(sb *strings.Builder, sl *stringLexer, mode Mode) error {
 			case '-':
 				bsb.WriteByte('-')
 				start := sl.last()
-				end := sl.peekNext()
+				rest := sl.peekRest()
+				if rest == "" || rest[0] == ']' {
+					break // a literal "-" at the end
+				}
+				end, _ := utf8.DecodeRuneInString(rest)
+				if end == '\\' {
+					end, _ = utf8.DecodeRuneInString(rest[1:])
+				}
 				// TODO: what about overlapping ranges, like: [a--z]
-				if end != ']' && start > end && deferredErr == nil {
+				if start > end && deferredErr == nil {
 					deferredErr = &SyntaxError{msg: fmt.Sprintf("invalid range: %c-%c", start, end)}
 				}
 			case ']':
 				if hasSlash {
 					// Bracket expressions can't match slashes in filename
-					// patterns; emit the whole expression literally.
-					sb.WriteString(regexp.QuoteMeta(sl.s[lit-1 : sl.i]))
+					// patterns; emit the whole expression literally,
+					// with invalid UTF-8 as U+FFFD.
+					sb.WriteString(regexp.QuoteMeta(string([]rune(sl.s[lit-1 : sl.i]))))
 					return nil
 				}
 				if deferredErr != nil {
@@ -411,14 +421,16 @@ func regexpNext(sb *strings.Builder, sl *stringLexer, mode Mode) error {
 						deferredErr = classErr
 					}
 				}
-				bsb.WriteByte('[')
 				if n > 0 {
+					bsb.WriteByte('[')
 					if filenames && strings.Contains(rest[:n], "/") {
 						hasSlash = true
 					}
 					bsb.WriteString(rest[:n])
 					sl.i += n
 				} else {
+					// Quote a literal "[", as regexp reads "[:" as a class.
+					bsb.WriteString(`\[`)
 					nested = append(nested, sl.i-1)
 				}
 			default:
