@@ -6958,8 +6958,12 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"echo function @(a)"},
-		langErr2("1:16: a command can only contain words and redirects; encountered `(`", LangPOSIX|LangBash|LangMirBSDKorn),
-		flipConfirm2(LangBash|LangMirBSDKorn), // extended glob
+		langFile(call(
+			litWord("echo"),
+			litWord("function"),
+			word(&ExtGlob{Op: GlobOne, Pattern: lit("a")}),
+		), LangBash|LangMirBSDKorn),
+		langErr2("1:15: extended globs are a bash/mksh feature; tried parsing as LANG", LangPOSIX),
 		langFile(call(
 			litWord("echo"),
 			litWord("function"),

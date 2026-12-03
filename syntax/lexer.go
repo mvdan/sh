@@ -458,10 +458,6 @@ func (p *Parser) extendedGlob() bool {
 		// Just like glob qualifiers, parse extended globs as literals in Zsh.
 		return false
 	}
-	if p.val == "function" {
-		// We don't support e.g. `function @() { ... }` at the moment, but we could.
-		return false
-	}
 	if p.peek() == '(' {
 		// NOTE: empty pattern list is a valid globbing syntax like `@()`,
 		// but we'll operate on the "likelihood" that it is a function;
