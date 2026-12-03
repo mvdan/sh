@@ -817,6 +817,10 @@ const (
 	quoteDouble
 	quoteHeredoc
 	quoteSingle
+
+	// quoteDoubleOperand is quoteDouble in a word like "${x:-word}", which
+	// also removes backslashes before '}'. It is never a [fieldPart.quote].
+	quoteDoubleOperand
 )
 
 // wordField expands a word into a single field. With assign set, tilde
@@ -855,18 +859,15 @@ func (e *expander) wordField(wps []syntax.WordPart, ql quoteLevel, assign bool) 
 				}
 				field, s = appendUnescaped(field, s)
 			}
-			if (ql == quoteDouble || ql == quoteHeredoc) && strings.Contains(s, "\\") {
+			if (ql == quoteDouble || ql == quoteHeredoc || ql == quoteDoubleOperand) && strings.Contains(s, "\\") {
 				sb := e.strBuilder()
 				for i := 0; i < len(s); i++ {
 					b := s[i]
 					if b == '\\' && i+1 < len(s) {
-						switch s[i+1] {
-						case '"':
-							if ql != quoteDouble {
-								break
-							}
-							fallthrough
-						case '\\', '$', '`': // special chars
+						switch c := s[i+1]; {
+						case c == '\\', c == '$', c == '`', // special chars
+							c == '"' && ql != quoteHeredoc,
+							c == '}' && ql == quoteDoubleOperand:
 							i++
 							b = s[i] // write the special char, skipping the backslash
 						}
@@ -887,7 +888,8 @@ func (e *expander) wordField(wps []syntax.WordPart, ql quoteLevel, assign bool) 
 			field = append(field, fp)
 		case *syntax.DblQuoted:
 			var err error
-			if field, err = e.appendDblQuoted(field, wp.Parts); err != nil {
+			// The operand stays one in nested quotes, as in "${x:-"word"}".
+			if field, err = e.appendDblQuoted(field, wp.Parts, ql == quoteDoubleOperand); err != nil {
 				return nil, err
 			}
 		case *syntax.ParamExp:
@@ -1043,7 +1045,7 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 					pe, ok := part.(*syntax.ParamExp)
 					if !ok {
 						var err error
-						if curField, err = e.appendDblQuoted(curField, parts[j:j+1]); err != nil {
+						if curField, err = e.appendDblQuoted(curField, parts[j:j+1], operand); err != nil {
 							return err
 						}
 						continue
@@ -1223,9 +1225,14 @@ func colonTilde(s string) int {
 	return -1
 }
 
-// appendDblQuoted appends the field parts of a double-quoted string.
-func (e *expander) appendDblQuoted(field []fieldPart, wps []syntax.WordPart) ([]fieldPart, error) {
-	wfield, err := e.wordField(wps, quoteDouble, false)
+// appendDblQuoted appends the field parts of a double-quoted string,
+// within a parameter expansion's operand word if operand is set.
+func (e *expander) appendDblQuoted(field []fieldPart, wps []syntax.WordPart, operand bool) ([]fieldPart, error) {
+	ql := quoteDouble
+	if operand {
+		ql = quoteDoubleOperand
+	}
+	wfield, err := e.wordField(wps, ql, false)
 	if err != nil {
 		return nil, err
 	}

@@ -748,15 +748,15 @@ var runTests = []runTest{
 	},
 	{
 		`echo "${b:-a\}}" "${b:-'a\}'}" "${b:-"a\}"}" "a\}"; c=; echo "${c:=\}}" "$c"`,
-		"a\\} 'a\\}' a\\} a\\}\n\\} \\}\n #IGNORE the backslash before } is kept",
+		"a} 'a}' a} a\\}\n} }\n",
 	},
 	{
 		`set -- a b; printf '<%s>' "${b:-x\} "$@"}"; echo`,
-		"<x\\} a><b>\n #IGNORE the backslash before } is kept",
+		"<x} a><b>\n",
 	},
 	{
 		"cat <<EOF\n${b:-a\\}}\nEOF",
-		"a\\}\n #IGNORE the backslash before } is kept",
+		"a}\n",
 	},
 	{
 		"cat <<EOF\n${b:-'q'}\nEOF",

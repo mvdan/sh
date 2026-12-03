@@ -695,7 +695,7 @@ func (e *expander) expArg(exp *syntax.Expansion, quoted bool) (string, error) {
 	if !quoted || exp.Word == nil {
 		return e.literal(exp.Word)
 	}
-	field, err := e.wordField(exp.Word.Parts, quoteDouble, false)
+	field, err := e.wordField(exp.Word.Parts, quoteDoubleOperand, false)
 	if err != nil {
 		return "", err
 	}
