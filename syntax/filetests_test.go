@@ -6957,6 +6957,16 @@ var fileTests = []fileTestCase{
 		)), LangZsh),
 	),
 	fileTest(
+		[]string{"echo function @(a)"},
+		langErr2("1:16: a command can only contain words and redirects; encountered `(`", LangPOSIX|LangBash|LangMirBSDKorn),
+		flipConfirm2(LangBash|LangMirBSDKorn), // extended glob
+		langFile(call(
+			litWord("echo"),
+			litWord("function"),
+			word(lit("@"), lit("(a)")),
+		), LangZsh),
+	),
+	fileTest(
 		[]string{"echo foo@(b*(c|d))bar"},
 		langFile(call(litWord("echo"), word(
 			lit("foo"),
