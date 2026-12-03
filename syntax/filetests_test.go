@@ -5883,6 +5883,52 @@ var fileTests = []fileTestCase{
 			Y: &UnaryTest{Op: TsRegFile, X: litWord("c")},
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 	),
+	// TODO: `!` should bind tighter than `&&`, which should bind tighter than `||`;
+	// see #1480.
+	fileTest(
+		[]string{"[[ a && b || c ]]"},
+		langFile(&TestClause{X: &BinaryTest{
+			Op: AndTest,
+			X:  litWord("a"),
+			Y: &BinaryTest{
+				Op: OrTest,
+				X:  litWord("b"),
+				Y:  litWord("c"),
+			},
+		}}, LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ a || b && c ]]"},
+		langFile(&TestClause{X: &BinaryTest{
+			Op: OrTest,
+			X:  litWord("a"),
+			Y: &BinaryTest{
+				Op: AndTest,
+				X:  litWord("b"),
+				Y:  litWord("c"),
+			},
+		}}, LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ ! a && b ]]"},
+		langFile(&TestClause{X: &UnaryTest{Op: TsNot, X: &BinaryTest{
+			Op: AndTest,
+			X:  litWord("a"),
+			Y:  litWord("b"),
+		}}}, LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ ! a == b || c ]]"},
+		langFile(&TestClause{X: &UnaryTest{Op: TsNot, X: &BinaryTest{
+			Op: OrTest,
+			X: &BinaryTest{
+				Op: TsMatch,
+				X:  litWord("a"),
+				Y:  litWord("b"),
+			},
+			Y: litWord("c"),
+		}}}, LangBash|LangMirBSDKorn|LangZsh),
+	),
 	fileTest(
 		[]string{
 			"[[ -S a && -L b ]]",
