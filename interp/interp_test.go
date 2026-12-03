@@ -1680,6 +1680,10 @@ var runTests = []runTest{
 		"[ match\n: match\n] miss\n",
 	},
 	{
+		`for c in - , b; do r=; case $c in [-+]) r="$r 1";; esac; case $c in [a-c-+]) r="$r 2";; esac; echo "$c:$r"; done`,
+		"-:\n,:\nb:\n #IGNORE a \"-\" which cannot start a range is read as ending one",
+	},
+	{
 		`for c in a ']' -; do case $c in [a\]b]) echo "$c match" ;; *) echo "$c miss" ;; esac; done`,
 		"a match\n] match\n- miss\n",
 	},
