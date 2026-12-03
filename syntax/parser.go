@@ -1689,20 +1689,18 @@ zshPrefixLoop:
 		default:
 			break zshPrefixLoop
 		}
-		next, after := p.peekTwo()
-		state := OptOn
-		check := next
-		if rune(next) == p.r {
-			state = OptOff
-			check = after
+		state, i := OptOn, 0
+		if rune(p.peek()) == p.r {
+			state, i = OptOff, 1
 		}
-		if check == utf8.RuneSelf || check == '}' {
+		check := p.peekAt(i)
+		if check < 0 || check == '}' {
 			break zshPrefixLoop
 		}
 		// For the short form, only treat as a prefix if followed by something
 		// that could start a parameter name or another zsh prefix.
 		if pe.Short && check != '=' && check != '~' && check != '^' &&
-			!paramNameStartRune(check) {
+			!paramNameStartRune(byte(check)) {
 			break zshPrefixLoop
 		}
 		if state == OptOff {

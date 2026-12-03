@@ -425,12 +425,33 @@ func singleParse(p *Parser, in string, want *File) func(t *testing.T) {
 	return func(t *testing.T) {
 		t.Helper()
 		t.Logf("input: %s", in)
-		got, err := p.Parse(newStrictReader(in), "")
-		if err != nil {
-			t.Fatalf("Unexpected error: %v", err)
+		var got *File
+		for _, r := range readersFor(in) {
+			f, err := p.Parse(r, "")
+			if err != nil {
+				t.Fatalf("Unexpected error: %v", err)
+			}
+			// Positions must not depend on how reads are split either.
+			// Comparing with reflect first is much cheaper than cmp.
+			if got != nil && !reflect.DeepEqual(f, got) {
+				qt.Assert(t, qt.CmpEquals(f, got, posCmp))
+			}
+			got = f
 		}
+		// The sanity checker modifies the nodes, so it must run last.
 		Walk(got, sanityChecker{tb: t, src: in, lang: p.lang}.visit)
 		qt.Assert(t, qt.CmpEquals(got, want, cmpOpt))
+	}
+}
+
+var posCmp = cmp.Comparer(func(p1, p2 Pos) bool { return p1 == p2 })
+
+// readersFor returns readers of in which give it all at once
+// and one byte at a time, as lexing must not depend on how reads are split.
+func readersFor(in string) []io.Reader {
+	return []io.Reader{
+		newStrictReader(in),
+		iotest.OneByteReader(newStrictReader(in)),
 	}
 }
 
@@ -441,8 +462,10 @@ func singleParseErr(p *Parser, in, want string) func(t *testing.T) {
 		t.Helper()
 		t.Logf("input: %s", in)
 		want = strings.Replace(want, "LANG", p.lang.String(), 1)
-		_, err := p.Parse(newStrictReader(in), "")
-		qt.Assert(t, qt.ErrorMatches(err, regexp.QuoteMeta(want)))
+		for _, r := range readersFor(in) {
+			_, err := p.Parse(r, "")
+			qt.Assert(t, qt.ErrorMatches(err, regexp.QuoteMeta(want)))
+		}
 	}
 }
 
@@ -2785,19 +2808,15 @@ var stopAtTests = []struct {
 	{
 		// The read buffer ends right after the first `$`.
 		"echo " + strings.Repeat("a", bufSize-7) + " $$ x", "$$",
-		call(
-			litWord("echo"),
-			litWord(strings.Repeat("a", bufSize-7)),
-			word(litParamExp("$")),
-			litWord("x"),
-		),
+		litCall("echo", strings.Repeat("a", bufSize-7)),
 	},
 	{
-		// A trailing backslash empties the read buffer as we peek at what
-		// follows it, so the stop word cannot be matched against it.
+		// Peeking past a trailing backslash empties the read buffer.
 		"\\", "0",
 		litCall("\\"),
 	},
+	{"echo ñx", "ñx", litCall("echo")},
+	{"echo ñy", "ñx", litCall("echo", "ñy")},
 }
 
 func TestParseStopAt(t *testing.T) {
@@ -2954,10 +2973,7 @@ func TestLitEndEscapedNewline(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run("", func(t *testing.T) {
-			for _, r := range []io.Reader{
-				strings.NewReader(tc.in),
-				iotest.OneByteReader(strings.NewReader(tc.in)),
-			} {
+			for _, r := range readersFor(tc.in) {
 				f, err := NewParser(Variant(tc.lang)).Parse(r, "")
 				qt.Assert(t, qt.IsNil(err))
 				Walk(f, sanityChecker{tb: t, src: tc.in, lang: tc.lang}.visit)

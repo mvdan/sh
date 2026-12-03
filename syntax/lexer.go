@@ -116,15 +116,15 @@ retry:
 			if p.r == '\\' {
 			} else if p.peek() == '\n' {
 				return p.escapedNewline(1, bquotes)
-			} else if p1, p2 := p.peekTwo(); p1 == '\r' && p2 == '\n' { // \\\r\n turns into \\\n
+			} else if p.peek() == '\r' && p.peekAt(1) == '\n' { // \\\r\n turns into \\\n
 				return p.escapedNewline(2, bquotes)
 			}
 			// TODO: why is this necessary to ensure correct position info?
 			p.readEOF = false
-			if p.openBquotes > 0 && p.bsp < uint(len(p.bs)) &&
-				((bquotes < p.openBquotes && bquoteEscaped(p.bs[p.bsp])) ||
+			if p.openBquotes > 0 &&
+				((bquotes < p.openBquotes && bquoteEscaped(p.peek())) ||
 					// Backquotes within double quotes also escape double quotes.
-					(bquotes < p.openBquoteDbls && p.bs[p.bsp] == '"')) {
+					(bquotes < p.openBquoteDbls && p.peek() == '"')) {
 				// We turn backquote command substitutions into $(),
 				// so we remove the extra backslashes needed by the backquotes.
 				bquotes++
@@ -330,17 +330,11 @@ skipSpace:
 	if p.lang.in(LangZsh) && p.zshWordStart() {
 		p.zshBraceDepth = 0 // unmatched braces start over in a new word
 	}
-	if p.stopAt != nil && (p.spaced || p.tok == illegalTok || p.stopToken()) {
-		// Note that the buffer may have been refilled since we read r,
-		// such as when peeking at the byte which follows a backslash,
-		// in which case r's bytes are gone and we cannot match on them.
-		w := uint(utf8.RuneLen(r))
-		if p.bsp >= w && bytes.HasPrefix(p.bs[p.bsp-w:], p.stopAt) {
-			p.r = runeEOF
-			p.w = 1
-			p.tok = _EOF
-			return
-		}
+	if p.stopAt != nil && (p.spaced || p.tok == illegalTok || p.stopToken()) && p.atStopWord(r) {
+		p.r = runeEOF
+		p.w = 1
+		p.tok = _EOF
+		return
 	}
 	p.pos = p.nextPos()
 	switch {
@@ -465,35 +459,55 @@ func (p *Parser) extendedGlob() bool {
 		// We do this after peeking for just one byte, so that the input `echo *`
 		// followed by a newline does not hang an interactive shell parser until
 		// another byte is input.
-		_, p2 := p.peekTwo()
-		return p2 != ')'
+		return p.peekAt(1) != ')'
 	}
 	return false
 }
 
+// peek returns the byte after [Parser.r] without consuming it,
+// or [utf8.RuneSelf] if the input ends first.
 func (p *Parser) peek() byte {
-	if int(p.bsp) >= len(p.bs) {
-		p.fill()
+	if b := p.peekAt(0); b >= 0 {
+		return byte(b)
 	}
-	if int(p.bsp) >= len(p.bs) {
-		return utf8.RuneSelf
-	}
-	return p.bs[p.bsp]
+	return utf8.RuneSelf
 }
 
-func (p *Parser) peekTwo() (byte, byte) {
-	// TODO: This should loop for slow readers, e.g. those providing one byte at
-	// a time. Use a loop and test it with [testing/iotest.OneByteReader].
-	if int(p.bsp+1) >= len(p.bs) {
-		p.fill()
+const (
+	peekEOF  = -1 // the input ends first
+	peekFull = -2 // the read buffer cannot fit that many bytes
+)
+
+// peekAt returns the byte i positions after [Parser.r] without consuming it,
+// reading more input as needed, or [peekEOF] or [peekFull].
+func (p *Parser) peekAt(i int) int {
+	for int(p.bsp)+i >= len(p.bs) {
+		if i >= len(p.readBuf) {
+			return peekFull
+		}
+		if p.fill() == 0 {
+			return peekEOF
+		}
 	}
-	if int(p.bsp) >= len(p.bs) {
-		return utf8.RuneSelf, utf8.RuneSelf
+	return int(p.bs[int(p.bsp)+i])
+}
+
+// atStopWord reports whether [Parser.stopAt] starts at r.
+func (p *Parser) atStopWord(r rune) bool {
+	if r > utf8.MaxRune {
+		return false // runeEOF or escNewl
 	}
-	if int(p.bsp+1) >= len(p.bs) {
-		return p.bs[p.bsp], utf8.RuneSelf
+	var buf [utf8.UTFMax]byte
+	rest, ok := bytes.CutPrefix(p.stopAt, utf8.AppendRune(buf[:0], r))
+	if !ok {
+		return false
 	}
-	return p.bs[p.bsp], p.bs[p.bsp+1]
+	for i, b := range rest {
+		if p.peekAt(i) != int(b) {
+			return false
+		}
+	}
+	return true
 }
 
 // comment lexes a comment, with p.r on its leading '#'.
@@ -1042,16 +1056,12 @@ func (p *Parser) arithmToken(r rune) token {
 }
 
 func (p *Parser) newLit(r rune) {
-	switch {
-	case r < utf8.RuneSelf:
-		p.litBs = p.litBuf[:1]
-		p.litBs[0] = byte(r)
-	case r == runeEOF || r == escNewl:
+	if r == runeEOF || r == escNewl {
 		// sentinel runes not present in the input as-is
 		p.litBs = p.litBuf[:0]
-	default:
-		w := utf8.RuneLen(r)
-		p.litBs = append(p.litBuf[:0], p.bs[p.bsp-uint(w):p.bsp]...)
+	} else {
+		// Not sliced from the read buffer, as peeking may have refilled it.
+		p.litBs = utf8.AppendRune(p.litBuf[:0], r)
 	}
 }
 
@@ -1155,24 +1165,18 @@ loop:
 // zshNumRange peeks at the bytes after '<' to check for a zsh numeric
 // range glob pattern like <->, <5->, <-10>, or <5-10>.
 func (p *Parser) zshNumRange() bool {
-	// Peeking a handful of bytes here should be enough.
-	// TODO: This should loop for slow readers, e.g. those providing one byte at
-	// a time. Use a loop and test it with [testing/iotest.OneByteReader].
-	if int(p.bsp) >= len(p.bs) {
-		p.fill()
+	i := 0
+	for asciiDigit(rune(p.peekAt(i))) {
+		i++
 	}
-	rest := p.bs[p.bsp:]
-	for len(rest) > 0 && asciiDigit(rest[0]) {
-		rest = rest[1:]
-	}
-	if len(rest) == 0 || rest[0] != '-' {
+	if p.peekAt(i) != '-' {
 		return false
 	}
-	rest = rest[1:]
-	for len(rest) > 0 && asciiDigit(rest[0]) {
-		rest = rest[1:]
+	i++
+	for asciiDigit(rune(p.peekAt(i))) {
+		i++
 	}
-	return len(rest) > 0 && rest[0] == '>'
+	return p.peekAt(i) == '>'
 }
 
 // zshBraces reports whether we are lexing unquoted zsh words,
@@ -1313,23 +1317,8 @@ loop:
 // followed by '=' or "+=". When unsure, such as with an index which is not
 // a plain literal or which does not fit in the buffer, it reports true.
 func (p *Parser) indexAssign() bool {
-	const (
-		peekEOF  = -1
-		peekFull = -2 // the read buffer cannot fit more bytes
-	)
-	byteAt := func(i int) int {
-		for int(p.bsp)+i >= len(p.bs) {
-			if i >= len(p.readBuf) {
-				return peekFull
-			}
-			if p.fill() == 0 {
-				return peekEOF
-			}
-		}
-		return int(p.bs[int(p.bsp)+i])
-	}
 	i := 0
-	for b := byteAt(i); b != ']'; b = byteAt(i) {
+	for b := p.peekAt(i); b != ']'; b = p.peekAt(i) {
 		switch b {
 		case peekEOF, peekFull, ' ', '\t', '\r', '\n', '\\', '[', '{', '}':
 			return true
@@ -1342,10 +1331,10 @@ func (p *Parser) indexAssign() bool {
 	// next returns the following byte, skipping line continuations like bash.
 	next := func() int {
 		i++
-		for byteAt(i) == '\\' {
-			n := byteAt(i + 1)
+		for p.peekAt(i) == '\\' {
+			n := p.peekAt(i + 1)
 			if n == '\r' {
-				n = byteAt(i + 2)
+				n = p.peekAt(i + 2)
 				i++
 			}
 			switch n {
@@ -1357,7 +1346,7 @@ func (p *Parser) indexAssign() bool {
 				return '\\'
 			}
 		}
-		return byteAt(i)
+		return p.peekAt(i)
 	}
 	b := next()
 	if b == '+' {

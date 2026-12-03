@@ -3259,8 +3259,11 @@ var fileTests = []fileTestCase{
 	fileTest(
 		// The read buffer ends right after the seventh backslash.
 		[]string{strings.Repeat("a", bufSize-14) + " `" + `echo \\\\\\\\` + "`"},
-		langErr2("1:1026: reached EOF without closing quote \"`\""),
-		flipConfirm2(LangPOSIX|LangBash|LangMirBSDKorn|LangZsh), // valid command substitution
+		langFile(call(
+			litWord(strings.Repeat("a", bufSize-14)),
+			word(cmdSubst(litStmt("echo", `\\\\`))),
+		)),
+		printsAs(strings.Repeat("a", bufSize-14)+` $(echo \\\\)`),
 	),
 	fileTest(
 		[]string{
@@ -7108,14 +7111,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		// The read buffer ends right after `<1`.
 		[]string{"echo " + strings.Repeat("a", bufSize-8) + " <1-5> x"},
-		langFile(&Stmt{
-			Cmd: litCall("echo", strings.Repeat("a", bufSize-8)),
-			Redirs: []*Redirect{
-				{Op: RdrIn, Word: litWord("1-5")},
-				{Op: RdrOut, Word: litWord("x")},
-			},
-		}, LangZsh),
-		printsAs("echo "+strings.Repeat("a", bufSize-8)+" <1-5 >x"),
+		langFile(litCall("echo", strings.Repeat("a", bufSize-8), "<1-5>", "x"), LangZsh),
 	),
 	fileTest(
 		[]string{"@test \"desc\" { body; }"},
