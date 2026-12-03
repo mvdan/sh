@@ -407,6 +407,9 @@ skipSpace:
 		// can represent, so in a subscript it starts a literal instead;
 		// it can be part of an associative array key, like in ${args[cmd,#]}.
 		p.advanceLitOther(r)
+	case p.quote == arithmExprLet && r == '#' && p.spaced:
+		// Like elsewhere in a command, a '#' starting a word begins a comment.
+		p.comment()
 	case p.quote == arithmExprLet && letMetaRune(r):
 		// Like a blank, a shell metacharacter ends a let argument.
 		p.spaced = true

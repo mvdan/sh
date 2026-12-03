@@ -760,6 +760,7 @@ var printTests = []printCase{
 		"f() {\n\tlet a+\\\nb x=$((c +\nd))\n}",
 		"f() {\n\tlet a+b x=$((c + d))\n}",
 	},
+	samePrint("let x=16#ff # one\n\nlet y=2 #two"),
 	{
 		"echo $((a +\n-b)) $((\n(a + b))) $((\n! a))",
 		"echo $((a +\n-b)) $((\n(a + b))) $((\n! a))",
