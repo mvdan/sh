@@ -3320,6 +3320,15 @@ var fileTests = []fileTestCase{
 		)))))),
 	),
 	fileTest(
+		[]string{"`echo 'a\\\\\\\nb'`"},
+		// The line continuation is kept within the single quotes.
+		printsAs("$(echo 'a\\\\\nb')"),
+		langFile(cmdSubst(stmt(call(
+			litWord("echo"),
+			word(sglQuoted("a\\\\\nb")),
+		)))),
+	),
+	fileTest(
 		[]string{"$( (a) | b)"},
 		langFile(cmdSubst(
 			stmt(&BinaryCmd{
