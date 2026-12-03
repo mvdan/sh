@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"regexp/syntax"
 	"strings"
 	"unicode/utf8"
 )
@@ -381,21 +382,6 @@ func regexpNext(sb *strings.Builder, sl *stringLexer, mode Mode) error {
 					}
 					bsb.WriteString(regexp.QuoteMeta(string(c)))
 				}
-			case '-':
-				bsb.WriteByte('-')
-				start := sl.last()
-				rest := sl.peekRest()
-				if rest == "" || rest[0] == ']' {
-					break // a literal "-" at the end
-				}
-				end, _ := utf8.DecodeRuneInString(rest)
-				if end == '\\' {
-					end, _ = utf8.DecodeRuneInString(rest[1:])
-				}
-				// TODO: what about overlapping ranges, like: [a--z]
-				if start > end && deferredErr == nil {
-					deferredErr = &SyntaxError{msg: fmt.Sprintf("invalid range: %c-%c", start, end)}
-				}
 			case ']':
 				if hasSlash {
 					// Bracket expressions can't match slashes in filename
@@ -408,6 +394,11 @@ func regexpNext(sb *strings.Builder, sl *stringLexer, mode Mode) error {
 					return deferredErr
 				}
 				bsb.WriteByte(']')
+				// Reject reversed ranges like "z-a", the only errors left;
+				// regexp agrees with Bash on which "-" characters form ranges.
+				if _, err := syntax.Parse(bsb.String(), syntax.Perl); err != nil {
+					return &SyntaxError{msg: "invalid range: " + err.(*syntax.Error).Expr}
+				}
 				sb.WriteString(bsb.String())
 				return nil
 			case '[':

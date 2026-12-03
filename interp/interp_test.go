@@ -1681,7 +1681,7 @@ var runTests = []runTest{
 	},
 	{
 		`for c in - , b; do r=; case $c in [-+]) r="$r 1";; esac; case $c in [a-c-+]) r="$r 2";; esac; echo "$c:$r"; done`,
-		"-:\n,:\nb:\n #IGNORE a \"-\" which cannot start a range is read as ending one",
+		"-: 1 2\n,:\nb: 2\n",
 	},
 	{
 		`for c in a ']' -; do case $c in [a\]b]) echo "$c match" ;; *) echo "$c miss" ;; esac; done`,

@@ -258,20 +258,18 @@ var regexpTests = []struct {
 	},
 	{pat: `[z-a]`, wantErr: `^invalid range: z-a$`},
 	{pat: `[0-\ ]`, wantErr: `^invalid range: 0- $`},
-	{pat: `[z-\]]`, wantErr: `^invalid range: z-]$`},
+	{pat: `[z-\]]`, wantErr: `^invalid range: z-\\\]$`},
 	{pat: `[a-\z]`, want: `(?s)[a-z]`},
 	{pat: `[a-a]`, want: `(?s)[a-a]`},
 	{pat: `[aa]`, want: `(?s)[aa]`},
 	{pat: `[0-4A-Z]`, want: `(?s)[0-4A-Z]`},
 	{pat: `[-a]`, want: `(?s)[-a]`},
-	// A "-" first, after a class, or after a range is read as ending
-	// a range which starts at the preceding character, rather than as
-	// a literal.
-	{pat: `[-+]`, wantErr: `^invalid range: \[-\+$`},
-	{pat: `[^-+]`, wantErr: `^invalid range: \^-\+$`},
-	{pat: `[[:alpha:]-+]`, wantErr: `^invalid range: \]-\+$`},
-	{pat: `[a-c-+]`, wantErr: `^invalid range: c-\+$`},
-	{pat: `[--0]`, wantErr: `^invalid range: \[--$`},
+	// A "-" first, after a class, or after a range is a literal.
+	{pat: `[-+]`, want: `(?s)[-+]`},
+	{pat: `[^-+]`, want: `(?s)[^-+]`},
+	{pat: `[[:alpha:]-+]`, want: `(?s)[[:alpha:]-+]`},
+	{pat: `[a-c-+]`, want: `(?s)[a-c-+]`},
+	{pat: `[--0]`, want: `(?s)[--0]`},
 	{pat: `[^-a]`, want: `(?s)[^-a]`},
 	{pat: `[a-]`, want: `(?s)[a-]`},
 	{pat: `[[:digit:]]`, want: `(?s)[[:digit:]]`},
