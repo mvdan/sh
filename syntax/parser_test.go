@@ -2959,6 +2959,7 @@ func TestLitEndEscapedNewline(t *testing.T) {
 		{LangBash, "foo\\\n\tbar", "foo", "1:4", 3},
 		{LangBash, "foo\\\r\n\tbar", "foo", "1:4", 3},
 		{LangBash, "foo \\\r\nbar", "bar", "2:4", 10},
+		{LangBash, "foo\\", "foo\\", "1:6", 4}, // the column is one too high
 		{LangBash, "foo\\\n\\\n\tbar", "foo", "1:4", 3},
 		{LangBash, "foo\\\n", "foo", "1:4", 3},
 		{LangBash, "foo\\\n$bar", "foo", "1:4", 3},
