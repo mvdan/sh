@@ -2683,9 +2683,8 @@ read -r l <err; echo "$l"`,
 	{"set -n; [[ -o noexec ]]", ""}, // actually does nothing, but oh well
 	{"[[ -o pipefail ]]", "exit status 1"},
 	{"set -o pipefail; [[ -o pipefail ]]", ""},
-	// TODO: `!` and `&&` should bind tighter than `||`; see #1480.
-	{"[[ a == x && b == x || c == c ]]", "exit status 1 #IGNORE wrong precedence"},
-	{"[[ ! a == x && b == x ]]", " #IGNORE wrong precedence"},
+	{"[[ a == x && b == x || c == c ]]", ""},
+	{"[[ ! a == x && b == x ]]", "exit status 1"},
 	{"[[ (a == x && b == x) || c == c ]]", ""},
 	{"[[ a == x && (b == x || c == c) ]]", "exit status 1"},
 

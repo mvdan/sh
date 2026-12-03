@@ -272,6 +272,7 @@ func TestParseNestingLimit(t *testing.T) {
 		{"ArithmChain", func(n int) string { return "((" + nest(n, "1+", "1", "") + "))" }},
 		{"TestNot", func(n int) string { return "[[ " + nest(n, "! ", "x", "") + " ]]" }},
 		{"TestAndChain", func(n int) string { return "[[ " + nest(n, "x && ", "x", "") + " ]]" }},
+		{"TestOrChain", func(n int) string { return "[[ " + nest(n, "x || ", "x", "") + " ]]" }},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

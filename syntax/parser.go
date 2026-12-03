@@ -3167,7 +3167,7 @@ func (p *Parser) testClause(s *Stmt) {
 	tc := &TestClause{Left: p.pos}
 	old := p.preNested(testExpr)
 	p.next()
-	if tc.X = p.testExprBinary(false); tc.X == nil {
+	if tc.X = p.testExprBinary(0); tc.X == nil {
 		p.followErrExp(tc.Left, dblLeftBrack)
 	}
 	// Like the comments in a for clause's header,
@@ -3179,17 +3179,18 @@ func (p *Parser) testClause(s *Stmt) {
 	s.Cmd = tc
 }
 
-func (p *Parser) testExprBinary(pastAndOr bool) TestExpr {
+// testExprBinary parses a test whose binary operators bind at least as tightly
+// as level: 0 for `||`, 1 for `&&`, and 2 for the rest. Like in Bash,
+// `!` binds tighter than `&&`, which binds tighter than `||`.
+func (p *Parser) testExprBinary(level int) TestExpr {
 	p.got(_Newl)
-	if !pastAndOr {
-		p.enterNode()
-		defer p.leaveNode()
-	}
+	p.enterNode()
+	defer p.leaveNode()
 	var left TestExpr
-	if pastAndOr {
+	if level == 2 {
 		left = p.testExprUnary()
 	} else {
-		left = p.testExprBinary(true)
+		left = p.testExprBinary(level + 1)
 	}
 	if left == nil {
 		return left
@@ -3197,6 +3198,9 @@ func (p *Parser) testExprBinary(pastAndOr bool) TestExpr {
 	p.got(_Newl)
 	switch p.tok {
 	case andAnd, orOr:
+		if (p.tok == orOr && level > 0) || (p.tok == andAnd && level > 1) {
+			return left
+		}
 	case _LitWord:
 		if p.val == "]]" {
 			return left
@@ -3220,7 +3224,7 @@ func (p *Parser) testExprBinary(pastAndOr bool) TestExpr {
 	switch b.Op {
 	case AndTest, OrTest:
 		p.next()
-		if b.Y = p.testExprBinary(false); b.Y == nil {
+		if b.Y = p.testExprBinary(level); b.Y == nil {
 			p.followErrExp(b.OpPos, b.Op)
 		}
 	case TsReMatch:
@@ -3262,7 +3266,7 @@ func (p *Parser) testExprUnary() TestExpr {
 	case exclMark:
 		u := &UnaryTest{OpPos: p.pos, Op: TsNot}
 		p.next()
-		if u.X = p.testExprBinary(false); u.X == nil {
+		if u.X = p.testExprBinary(2); u.X == nil {
 			p.followErrExp(u.OpPos, u.Op)
 		}
 		return u
@@ -3277,7 +3281,7 @@ func (p *Parser) testExprUnary() TestExpr {
 	case leftParen:
 		pe := &ParenTest{Lparen: p.pos}
 		p.next()
-		if pe.X = p.testExprBinary(false); pe.X == nil {
+		if pe.X = p.testExprBinary(0); pe.X == nil {
 			p.followErrExp(pe.Lparen, leftParen)
 		}
 		pe.Rparen = p.matched(pe.Lparen, leftParen, rightParen)
