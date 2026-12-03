@@ -232,7 +232,13 @@ func DefaultExecHandler(killTimeout time.Duration) ExecHandlerFunc {
 				}
 				return ExitStatus(128 + status.Signal())
 			}
-			return ExitStatus(err.ExitCode())
+			// Windows and Plan9 exit codes are 32 bits wide, such as NTSTATUS crash codes.
+			// Their low byte is meaningless and may be zero, so report them as 255.
+			code := err.ExitCode()
+			if code < 0 || code > 255 {
+				code = 255
+			}
+			return ExitStatus(code)
 		case *exec.Error:
 			// did not start
 			fmt.Fprintf(hc.Stderr, "%v\n", err)

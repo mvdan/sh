@@ -6201,6 +6201,11 @@ var runTestsWindows = []runTest{
 	{"[[ -n $PPID || $PPID -gt 0 ]]", ""}, // os.Getppid can be 0 on windows
 	{"cmd() { :; }; cmd /c 'echo foo'", ""},
 	{"cmd() { :; }; command cmd /c 'echo foo'", "foo\r\n"},
+	{"cmd /c 'exit 255'; echo $?", "255\n"},
+	{"cmd /c 'exit 300'; echo $?", "255\n"},
+	{"cmd /c 'exit 256'; echo $?", "255\n"},
+	{"cmd /c 'exit -1073741819'; echo $?", "255\n"}, // STATUS_ACCESS_VIOLATION
+	{"cmd /c 'exit 256'", "exit status 255"},
 	{
 		"GOSH_CMD=lookpath $GOSH_PROG",
 		"cmd found\n",
