@@ -3255,6 +3255,10 @@ func TestParseRecoverErrors(t *testing.T) {
 			src:     "badsyntax)",
 			wantErr: true,
 		},
+		{
+			src:     "v=$(( x  y ))",
+			wantErr: true,
+		},
 	}
 	printer := NewPrinter()
 	for _, tc := range tests {

@@ -277,13 +277,13 @@ func (p *Parser) nextKeepSpaces() {
 }
 
 func (p *Parser) next() {
-	p.lineCom = Pos{}
+	p.lineCom, p.eqlOffs = Pos{}, -1
 	if p.zshSplit {
 		p.zshSplit, p.zshKeptRbrace = false, Pos{}
 	}
 	if p.zshRbrace.IsValid() {
 		p.tok, p.val, p.pos = _LitWord, "}", p.zshRbrace
-		p.spaced, p.eqlOffs, p.zshSplit = true, -1, true
+		p.spaced, p.zshSplit = true, true
 		p.zshRbrace = Pos{}
 		return
 	}
@@ -1213,7 +1213,6 @@ func (p *Parser) zshWordStart() bool {
 }
 
 func (p *Parser) advanceLitNone(r rune) {
-	p.eqlOffs = -1
 	tok := _LitWord
 	// The end of the last two unmatched `}` in the word, and the last one's position.
 	rbraceEnd, prevEnd, rbrace := -1, -1, Pos{}

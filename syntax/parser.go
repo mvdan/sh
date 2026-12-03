@@ -540,7 +540,7 @@ type Parser struct {
 	pos Pos // position of tok
 
 	quote   quoteState // current lexer state
-	eqlOffs int        // position of '=' in [Parser.val] when [Parser.tok].isLit is true
+	eqlOffs int        // position of '=' in [Parser.val] when [Parser.tok].isLit is true, or -1
 
 	// nakedIndex makes the lexer split words like `a[i]` even without
 	// a following '=', as in `declare a[i]`.
@@ -659,7 +659,6 @@ func (p *Parser) leaveNode() { p.openNodes-- }
 
 func (p *Parser) reset() {
 	p.tok, p.val = illegalTok, ""
-	p.eqlOffs = 0
 	p.bs, p.bsp = nil, 0
 	p.offs, p.line, p.col = 0, 1, 1
 	p.escNewlPos, p.escNewlEnd = Pos{}, -1
