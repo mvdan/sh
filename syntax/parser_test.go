@@ -559,6 +559,21 @@ var errorCases = []errorCase{
 		flipConfirmAll, // common shells use bytes
 	),
 	errCase(
+		"cat <<EOF\n\\\n\xff\nEOF",
+		langErr("3:1: invalid UTF-8 encoding"),
+		flipConfirmAll, // common shells use bytes
+	),
+	errCase(
+		"cat <<EOF\nfoo\\\n\xff\nEOF",
+		langErr("3:1: invalid UTF-8 encoding"),
+		flipConfirmAll, // common shells use bytes
+	),
+	errCase(
+		"echo \"\\\n\xff\"",
+		langErr("2:1: invalid UTF-8 encoding"),
+		flipConfirmAll, // common shells use bytes
+	),
+	errCase(
 		"echo $((foo\x80bar",
 		langErr("1:12: invalid UTF-8 encoding"),
 	),
@@ -2959,7 +2974,7 @@ func TestLitEndEscapedNewline(t *testing.T) {
 		{LangBash, "foo\\\n\tbar", "foo", "1:4", 3},
 		{LangBash, "foo\\\r\n\tbar", "foo", "1:4", 3},
 		{LangBash, "foo \\\r\nbar", "bar", "2:4", 10},
-		{LangBash, "foo\\", "foo\\", "1:6", 4}, // the column is one too high
+		{LangBash, "foo\\", "foo\\", "1:5", 4},
 		{LangBash, "foo\\\n\\\n\tbar", "foo", "1:4", 3},
 		{LangBash, "foo\\\n", "foo", "1:4", 3},
 		{LangBash, "foo\\\n$bar", "foo", "1:4", 3},

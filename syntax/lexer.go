@@ -80,6 +80,9 @@ const (
 )
 
 func (p *Parser) rune() rune {
+	if p.r == runeEOF {
+		return runeEOF // the input ran out, or we stopped early
+	}
 	if p.r == '\n' || p.r == escNewl {
 		// The next line starts at column 1,
 		// even after an escaped "\r\n" of width 2.
@@ -91,12 +94,7 @@ func (p *Parser) rune() rune {
 	bquotes := 0
 retry:
 	if p.bsp >= uint(len(p.bs)) && p.fill() == 0 {
-		// Necessary for the last position to be correct,
-		// even if the buffer kept consumed bytes when a peek hit EOF.
-		// TODO: this is not exactly intuitive; figure out a better way.
-		p.bsp = uint(len(p.bs)) + 1
-		p.r = runeEOF
-		p.w = 1
+		p.r, p.w = runeEOF, 0
 		return p.r
 	}
 	if b := p.bs[p.bsp]; b < utf8.RuneSelf {
@@ -118,8 +116,6 @@ retry:
 			} else if p.peek() == '\r' && p.peekAt(1) == '\n' { // \\\r\n turns into \\\n
 				return p.escapedNewline(2, bquotes)
 			}
-			// TODO: why is this necessary to ensure correct position info?
-			p.readEOF = false
 			if p.openBquotes > 0 &&
 				((bquotes < p.openBquotes && bquoteEscaped(p.peek())) ||
 					// Backquotes within double quotes also escape double quotes.
@@ -153,10 +149,10 @@ decodeRune:
 		p.litBs = append(p.litBs, p.bs[p.bsp:p.bsp+uint(w)]...)
 	}
 	p.bsp += uint(w)
+	p.w = w
 	if p.r == utf8.RuneError && w == 1 {
 		p.posErr(p.nextPos(), "invalid UTF-8 encoding")
 	}
-	p.w = w
 	return p.r
 }
 
@@ -180,7 +176,7 @@ func (p *Parser) escapedNewline(w, bquotes int) rune {
 // The number of read bytes is returned, which is at least one
 // unless a read error occurred, such as [io.EOF].
 func (p *Parser) fill() (n int) {
-	if p.readEOF || p.r == runeEOF {
+	if p.readErr == io.EOF || p.r == runeEOF {
 		// If the reader already gave us [io.EOF], do not try again.
 		// If we decided to stop for any reason, do not bother reading either.
 		return 0
@@ -193,9 +189,6 @@ readAgain:
 	if err == nil {
 		n, err = p.src.Read(p.readBuf[left:])
 		p.readErr = err
-		if err == io.EOF {
-			p.readEOF = true
-		}
 	}
 	if n == 0 {
 		if err == nil {
@@ -330,8 +323,7 @@ skipSpace:
 		p.zshBraceDepth = 0 // unmatched braces start over in a new word
 	}
 	if p.stopAt != nil && (p.spaced || p.tok == illegalTok || p.stopToken()) && p.atStopWord(r) {
-		p.r = runeEOF
-		p.w = 1
+		p.r = runeEOF // p.w is kept, so that the end position is the stop word's
 		p.tok = _EOF
 		return
 	}

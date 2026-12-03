@@ -523,7 +523,6 @@ type Parser struct {
 
 	err     error // lexer/parser error
 	readErr error // got a read error, but bytes left
-	readEOF bool  // [Parser.src] already gave us an [io.EOF] error
 
 	tok token  // current token
 	val string // current value (valid if tok is _Lit*)
@@ -663,7 +662,7 @@ func (p *Parser) reset() {
 	p.offs, p.line, p.col = 0, 1, 1
 	p.escNewlPos, p.escNewlEnd = Pos{}, -1
 	p.r, p.w = 0, 0
-	p.err, p.readErr, p.readEOF = nil, nil, false
+	p.err, p.readErr = nil, nil
 	p.quote, p.forbidNested, p.wordCont = noState, false, false
 	p.zshBraceDepth, p.zshRbrace, p.zshSplit, p.zshKeptRbrace = 0, Pos{}, false, Pos{}
 	p.openNodes = 0
@@ -1096,9 +1095,7 @@ func (p *Parser) matched(lpos Pos, left, right token) Pos {
 func (p *Parser) errPass(err error) {
 	if p.err == nil {
 		p.err = err
-		p.bsp = uint(len(p.bs)) + 1
-		p.r = runeEOF
-		p.w = 1
+		p.r, p.w = runeEOF, 0
 		p.tok = _EOF
 	}
 }
