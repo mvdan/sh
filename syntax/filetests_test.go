@@ -3755,7 +3755,7 @@ var fileTests = []fileTestCase{
 			Param: lit("3"),
 			Exp: &Expansion{
 				Op:   DefaultUnsetOrNull,
-				Word: word(sglQuoted("$x")), // shells keep the quotes
+				Word: word(lit("'"), litParamExp("x"), lit("'")),
 			},
 		})),
 	),
@@ -3765,9 +3765,9 @@ var fileTests = []fileTestCase{
 			Param: lit("a"),
 			Exp: &Expansion{
 				Op:   DefaultUnsetOrNull,
-				Word: word(sglQuoted("}")), // shells keep the quotes, which do not quote the first `}`
+				Word: litWord("'"),
 			},
-		})),
+		}, lit("'}"))),
 	),
 	fileTest(
 		[]string{`"${a#'x'}"`},

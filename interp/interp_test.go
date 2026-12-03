@@ -724,15 +724,15 @@ var runTests = []runTest{
 	},
 	{
 		`a=xy; echo "${b:-'q'}" "${a:+'$a'}" "${b:-'\$a'}"`,
-		"q $a \\$a\n #IGNORE single quotes are not literal inside double quotes",
+		"'q' 'xy' '$a'\n",
 	},
 	{
 		`echo "${b-'}'}"`,
-		"}\n #IGNORE single quotes are not literal inside double quotes",
+		"''}\n #IGNORE unlike other shells, Bash does not end the expansion at a quoted }",
 	},
 	{
 		`a=xy; echo "${a#'x'}" "${b:-${c:-'q'}}" "${b:-'${c:-x}'}"`,
-		"y q ${c:-x}\n #IGNORE single quotes are not literal inside double quotes",
+		"y 'q' 'x'\n",
 	},
 	{
 		`x=abc; echo "${a:-${x/'b'/c}}" "${a:-${x/b/'c'}}" "${a:-${x//'b'}}"`,
@@ -740,7 +740,7 @@ var runTests = []runTest{
 	},
 	{
 		`x=abc; echo "${x:+'${x/a/c}'}" "${a:-'${x:1}'}" "${a:-'${x/b}'}"`,
-		"${x/a/c} ${x:1} ${x/b}\n #IGNORE single quotes are not literal inside double quotes",
+		"'cbc' 'bc' 'ac'\n",
 	},
 	{
 		`echo "${a:?'q'}"`,
@@ -748,7 +748,7 @@ var runTests = []runTest{
 	},
 	{
 		"cat <<EOF\n${b:-'q'}\nEOF",
-		"q\n #IGNORE single quotes are not literal inside double quotes",
+		"'q'\n",
 	},
 	{
 		"echo ${#:-never} ${?:-never} ${LINENO:-never}",

@@ -805,15 +805,19 @@ const (
 	paramExpSlice
 	paramExpRepl
 	paramExpExp
+	// paramExpExpDbl is paramExpExp for `-`, `+` or `=` within double quotes,
+	// where single quotes are literal, as in `"${a:-'b'}"`.
+	paramExpExpDbl
 	arrayElems
 
 	allKeepSpaces = runeByRune | paramExpRepl | dblQuotes | hdocBody |
-		hdocBodyTabs | paramExpExp | zshSubscript
+		hdocBodyTabs | allParamExpExp | zshSubscript
 	allRegTokens = noState | subCmd | subCmdBckquo | subCmdBraces |
 		hdocWord | switchCase | arrayElems | testExpr
 	allArithmExpr = arithmExpr | arithmExprLet | arithmExprCmd |
 		paramExpArithm | paramExpSlice
-	allParamExp = paramExpArithm | paramExpSlice | paramExpRepl | paramExpExp
+	allParamExp    = paramExpArithm | paramExpSlice | paramExpRepl | allParamExpExp
+	allParamExpExp = paramExpExp | paramExpExpDbl
 )
 
 type saveState struct {
@@ -1658,6 +1662,7 @@ func (p *Parser) dblQuoted() *DblQuoted {
 // as a literal.
 func (p *Parser) paramExp() *ParamExp {
 	old := p.quote
+	inDblQuotes := old&(dblQuotes|hdocBody|hdocBodyTabs|paramExpExpDbl) != 0
 	p.quote = runeByRune
 	// [ParamExp.Short] means we are parsing $exp rather than ${exp}.
 	pe := &ParamExp{
@@ -1835,7 +1840,7 @@ zshPrefixLoop:
 		return pe
 	case caret, dblCaret, comma, dblComma: // upper/lower case
 		p.checkLang(p.pos, langBashLike, "this expansion operator")
-		pe.Exp = p.paramExpExp()
+		pe.Exp = p.paramExpExp(inDblQuotes)
 	case at, star:
 		switch {
 		case p.tok == star && !pe.Excl:
@@ -1848,11 +1853,11 @@ zshPrefixLoop:
 			p.checkLang(p.pos, langBashLike|LangMirBSDKorn, "this expansion operator")
 			fallthrough
 		default:
-			pe.Exp = p.paramExpExp()
+			pe.Exp = p.paramExpExp(inDblQuotes)
 		}
 	case plus, colPlus, minus, colMinus, quest, colQuest, assgn, colAssgn,
 		perc, dblPerc, hash, dblHash, colHash, colPipe, colStar:
-		pe.Exp = p.paramExpExp()
+		pe.Exp = p.paramExpExp(inDblQuotes)
 	case _EOF:
 	default:
 		if paramNameRune(tokRune) {
@@ -1998,13 +2003,18 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
 	return pe
 }
 
-func (p *Parser) paramExpExp() *Expansion {
+func (p *Parser) paramExpExp(inDblQuotes bool) *Expansion {
 	op := ParExpOperator(p.tok)
+	p.quote = paramExpExp
 	switch op {
 	case MatchEmpty, ArrayExclude, ArrayIntersect:
 		p.checkLang(p.pos, LangZsh, "${name%sarg}", op)
+	case AlternateUnset, AlternateUnsetOrNull, DefaultUnset, DefaultUnsetOrNull,
+		AssignUnset, AssignUnsetOrNull:
+		if inDblQuotes {
+			p.quote = paramExpExpDbl // unlike in patterns or Bash's error messages
+		}
 	}
-	p.quote = paramExpExp
 	p.next()
 	if op == OtherParamOps {
 		if !p.tok.isLit() {

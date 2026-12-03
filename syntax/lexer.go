@@ -261,11 +261,11 @@ func (p *Parser) nextKeepSpaces() {
 			break
 		}
 		fallthrough
-	case paramExpExp:
-		switch r {
-		case '}':
+	case paramExpExp, paramExpExpDbl:
+		switch {
+		case r == '}':
 			p.tok = p.paramToken(r)
-		case '`', '"', '$', '\'':
+		case r == '`', r == '"', r == '$', (r == '\'' && p.quote != paramExpExpDbl):
 			p.tok = p.regToken(r)
 		default:
 			p.advanceLitOther(r)
@@ -1106,7 +1106,12 @@ loop:
 		switch r {
 		case '\\': // escaped byte follows
 			p.rune()
-		case '\'', '"', '`', '$':
+		case '\'':
+			if p.quote != paramExpExpDbl {
+				tok = _Lit
+				break loop
+			}
+		case '"', '`', '$':
 			tok = _Lit
 			break loop
 		case '}':
@@ -1117,7 +1122,7 @@ loop:
 				rbraceEnd, rbrace = len(p.litBs), p.nextPos()
 			}
 		case '/':
-			if p.quote != paramExpExp {
+			if p.quote&allParamExpExp == 0 {
 				break loop
 			}
 		case ':', '=', '%', '^', ',', '?', '!', '~', '*':
