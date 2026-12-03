@@ -786,6 +786,20 @@ func TestExitError(t *testing.T) {
 		qt.Assert(t, qt.IsNil(err))
 		qt.Assert(t, qt.IsTrue(r.Exited()))
 	})
+	// A zero status means success, even when wrapped in an error.
+	t.Run("ExitStatusZero", func(t *testing.T) {
+		file := parse(t, p, "foo")
+		for _, handlerErr := range []error{
+			interp.ExitStatus(0),
+			fmt.Errorf("custom error: %w", interp.ExitStatus(0)),
+		} {
+			r, err := interp.New(interp.ExecHandlers(func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+				return func(ctx context.Context, args []string) error { return handlerErr }
+			}))
+			qt.Assert(t, qt.IsNil(err))
+			qt.Assert(t, qt.IsNil(r.Run(t.Context(), file)))
+		}
+	})
 	t.Run("Fatal", func(t *testing.T) {
 		r, err := run(t, interp.Fatal(3, errCustomFatal))
 		qt.Assert(t, qt.ErrorIs(err, errCustomFatal))
