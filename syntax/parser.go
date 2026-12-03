@@ -517,6 +517,10 @@ type Parser struct {
 	r   rune   // next rune; [runeEOF] when it went past EOF, or we stopped
 	w   int    // width of [Parser.r]
 
+	// Whether [Parser.r], if a backslash, escapes the next byte,
+	// once backslashes are removed for backquotes and in the input.
+	bsEscapes, rawBsEscapes bool
+
 	f *File
 
 	spaced bool // whether [Parser.tok] has whitespace on its left, or otherwise starts a new word

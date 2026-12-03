@@ -110,11 +110,17 @@ retry:
 				goto retry
 			}
 		case '\\':
-			if p.r == '\\' {
-			} else if p.peek() == '\n' {
-				return p.escapedNewline(1, bquotes)
-			} else if p.peek() == '\r' && p.peekAt(1) == '\n' { // \\\r\n turns into \\\n
-				return p.escapedNewline(2, bquotes)
+			// Like Bash, remove line continuations in the input, where each
+			// backslash removed for backquotes so far escapes the next,
+			// and then those which form once backslashes are removed.
+			escaped := p.r == '\\' && p.bsEscapes
+			rawEscaped := (p.r == '\\' && p.rawBsEscapes) != (bquotes%2 == 1)
+			if !rawEscaped || (!escaped && bquotes > 0) {
+				if p.peek() == '\n' {
+					return p.escapedNewline(1, bquotes)
+				} else if p.peek() == '\r' && p.peekAt(1) == '\n' { // \\\r\n turns into \\\n
+					return p.escapedNewline(2, bquotes)
+				}
 			}
 			if p.openBquotes > 0 &&
 				((bquotes < p.openBquotes && bquoteEscaped(p.peek())) ||
@@ -126,6 +132,7 @@ retry:
 				p.col++
 				goto retry
 			}
+			p.bsEscapes, p.rawBsEscapes = !escaped, !rawEscaped
 		}
 		if b == '`' {
 			p.lastBquoteEsc = bquotes

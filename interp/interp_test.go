@@ -500,13 +500,13 @@ var runTests = []runTest{
 	{`echo \\`, "\\\n"},
 	{`echo \\\\`, "\\\\\n"},
 	{`echo \`, "\\\n"},
-	{"echo a\\\\\\\nb", "a\\\nb\n #IGNORE a backslash after an escaped one does not escape a newline"},
-	{"echo \"a\\\\\\\nb\"", "a\\\\\nb\n #IGNORE a backslash after an escaped one does not escape a newline"},
+	{"echo a\\\\\\\nb", "a\\b\n"},
+	{"echo \"a\\\\\\\nb\"", "a\\b\n"},
 	{"echo `echo a\\\\\necho b`", "aecho b\n"},
 	{"echo `echo a\\\\\\\\\necho b`", "a\\ b\n"},
-	{"echo `echo a\\\\\\\necho b`", "a\\ b\n #IGNORE a backslash after an escaped one does not escape a newline"},
-	{"echo `echo a\\\\\\\\\\\\\\\necho b`", "a\\\\ b\n #IGNORE a backslash after an escaped one does not escape a newline"},
-	{"cat <<EOF\na\\\\\\\nb\nEOF", "a\\\\\nb\n #IGNORE a backslash after an escaped one does not escape a newline"},
+	{"echo `echo a\\\\\\\necho b`", "aecho b\n"},
+	{"echo `echo a\\\\\\\\\\\\\\\necho b`", "a\\echo b\n"},
+	{"cat <<EOF\na\\\\\\\nb\nEOF", "a\\b\n"},
 	// Bash also removes line continuations which only form
 	// at an intermediate level of nested backquotes.
 	{"echo `echo \\`echo a\\\\\\\\\necho x\\``", "a\\ x\n #IGNORE not worth tracking every level of nested backquotes"},
