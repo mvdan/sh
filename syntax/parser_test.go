@@ -2783,6 +2783,16 @@ var stopAtTests = []struct {
 		call(litWord("echo"), word(sglQuoted("$$"))),
 	},
 	{
+		// The read buffer ends right after the first `$`.
+		"echo " + strings.Repeat("a", bufSize-7) + " $$ x", "$$",
+		call(
+			litWord("echo"),
+			litWord(strings.Repeat("a", bufSize-7)),
+			word(litParamExp("$")),
+			litWord("x"),
+		),
+	},
+	{
 		// A trailing backslash empties the read buffer as we peek at what
 		// follows it, so the stop word cannot be matched against it.
 		"\\", "0",
