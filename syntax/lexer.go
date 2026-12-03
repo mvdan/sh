@@ -81,14 +81,13 @@ const (
 
 func (p *Parser) rune() rune {
 	if p.r == '\n' || p.r == escNewl {
-		// p.r instead of b so that newline
-		// character positions don't have col 0.
+		// The next line starts at column 1,
+		// even after an escaped "\r\n" of width 2.
 		p.line++
-		p.col = 0
+		p.col = 1
+	} else {
+		p.col += int64(p.w)
 	}
-	// TODO: an escaped "\r\n" has a width of 2,
-	// so the line following it starts at column 2.
-	p.col += int64(p.w)
 	bquotes := 0
 retry:
 	if p.bsp >= uint(len(p.bs)) && p.fill() == 0 {
