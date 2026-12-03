@@ -784,6 +784,15 @@ func (p *Parser) dqToken(r rune) token {
 	panic("unreachable")
 }
 
+// nextParamToken sets [Parser.tok] from [Parser.paramToken],
+// or to [_EOF] once an error is recorded, like [Parser.next].
+func (p *Parser) nextParamToken() {
+	p.tok = p.paramToken(p.r)
+	if p.err != nil {
+		p.tok = _EOF
+	}
+}
+
 func (p *Parser) paramToken(r rune) token {
 	switch r {
 	case '}':
