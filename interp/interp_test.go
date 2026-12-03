@@ -723,6 +723,34 @@ var runTests = []runTest{
 		"b\n\nb\nc\n",
 	},
 	{
+		`a=xy; echo "${b:-'q'}" "${a:+'$a'}" "${b:-'\$a'}"`,
+		"q $a \\$a\n #IGNORE single quotes are not literal inside double quotes",
+	},
+	{
+		`echo "${b-'}'}"`,
+		"}\n #IGNORE single quotes are not literal inside double quotes",
+	},
+	{
+		`a=xy; echo "${a#'x'}" "${b:-${c:-'q'}}" "${b:-'${c:-x}'}"`,
+		"y q ${c:-x}\n #IGNORE single quotes are not literal inside double quotes",
+	},
+	{
+		`x=abc; echo "${a:-${x/'b'/c}}" "${a:-${x/b/'c'}}" "${a:-${x//'b'}}"`,
+		"acc acc ac\n",
+	},
+	{
+		`x=abc; echo "${x:+'${x/a/c}'}" "${a:-'${x:1}'}" "${a:-'${x/b}'}"`,
+		"${x/a/c} ${x:1} ${x/b}\n #IGNORE single quotes are not literal inside double quotes",
+	},
+	{
+		`echo "${a:?'q'}"`,
+		"a: q\nexit status 1 #JUSTERR",
+	},
+	{
+		"cat <<EOF\n${b:-'q'}\nEOF",
+		"q\n #IGNORE single quotes are not literal inside double quotes",
+	},
+	{
 		"echo ${#:-never} ${?:-never} ${LINENO:-never}",
 		"0 0 1\n",
 	},

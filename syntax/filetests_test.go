@@ -3750,6 +3750,36 @@ var fileTests = []fileTestCase{
 		}),
 	),
 	fileTest(
+		[]string{`"${3:-'$x'}"`},
+		langFile(dblQuoted(&ParamExp{
+			Param: lit("3"),
+			Exp: &Expansion{
+				Op:   DefaultUnsetOrNull,
+				Word: word(sglQuoted("$x")), // shells keep the quotes
+			},
+		})),
+	),
+	fileTest(
+		[]string{`"${a:-'}'}"`},
+		langFile(dblQuoted(&ParamExp{
+			Param: lit("a"),
+			Exp: &Expansion{
+				Op:   DefaultUnsetOrNull,
+				Word: word(sglQuoted("}")), // shells keep the quotes, which do not quote the first `}`
+			},
+		})),
+	),
+	fileTest(
+		[]string{`"${a#'x'}"`},
+		langFile(dblQuoted(&ParamExp{
+			Param: lit("a"),
+			Exp: &Expansion{
+				Op:   RemSmallPrefix,
+				Word: word(sglQuoted("x")),
+			},
+		})),
+	),
+	fileTest(
 		[]string{`${@:-$x}`},
 		langFile(&ParamExp{
 			Param: lit("@"),
