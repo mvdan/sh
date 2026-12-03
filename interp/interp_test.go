@@ -1676,6 +1676,26 @@ var runTests = []runTest{
 		"match\n",
 	},
 	{
+		`for c in '[' : ']'; do case $c in [[\::]) echo "$c match" ;; *) echo "$c miss" ;; esac; done`,
+		"[ miss\n: miss\n] miss\n #IGNORE quoted characters keep their special meaning in brackets and after extended operators",
+	},
+	{
+		`for c in a ']' -; do case $c in [a\]b]) echo "$c match" ;; *) echo "$c miss" ;; esac; done`,
+		"a miss\n] miss\n- miss\n #IGNORE quoted characters keep their special meaning in brackets and after extended operators",
+	},
+	{
+		`for c in ']' a 1; do case $c in [[:alpha:]"]"]) echo "$c match" ;; *) echo "$c miss" ;; esac; done`,
+		"] miss\na miss\n1 miss\n #IGNORE quoted characters keep their special meaning in brackets and after extended operators",
+	},
+	{
+		`for c in - m; do case $c in [a"-"z]) echo "$c match" ;; *) echo "$c miss" ;; esac; done`,
+		"- miss\nm match\n #IGNORE quoted characters keep their special meaning in brackets and after extended operators",
+	},
+	{
+		`for c in a b '!' '^'; do case $c in ["!"a]) echo "$c 1" ;; esac; case $c in [\^a]) echo "$c 2" ;; esac; done`,
+		"b 1\nb 2\n! 1\n! 2\n^ 1\n^ 2\n #IGNORE quoted characters keep their special meaning in brackets and after extended operators",
+	},
+	{
 		"case ab in a*) echo one ;& *b) echo two ;; esac",
 		"one\ntwo\n",
 	},
@@ -4980,6 +5000,14 @@ echo "${m[k]}"; declare -p a || echo unset`,
 		"shopt -s extglob\n[[ \"bar\" == !(foo) ]] && echo match",
 		"match\n",
 	},
+	{
+		"shopt -s extglob\nfor c in a '@(a)'; do case $c in \"@(a)\") echo \"$c match\" ;; *) echo \"$c miss\" ;; esac; done",
+		"a match\n@(a) miss\n #IGNORE quoted characters keep their special meaning in brackets and after extended operators",
+	},
+	{
+		"shopt -s extglob\np='(a)'; for c in a '@(a)'; do [[ $c == \"@\"$p ]] && echo \"$c match\" || echo \"$c miss\"; done",
+		"a match\n@(a) miss\n #IGNORE quoted characters keep their special meaning in brackets and after extended operators",
+	},
 	// Unsupported: multiple groups, glob prefix, or glob suffix.
 	{
 		"shopt -s extglob\ncase \"xabab\" in *a!(b)) echo match;; esac",
@@ -5637,6 +5665,10 @@ touch go; until [[ -e done ]]; do :; done; cat st; echo "$x"`,
 	{
 		`shopt -s globstar; mkdir 'a*'; touch 'a*/b'; echo "**"/* "a*"/**`,
 		"**/* a*/ a*/b\n",
+	},
+	{
+		`shopt -s extglob; touch a m z b 'a(b)'; echo [a"-"z] *"(b)"`,
+		"a b m z b\n #IGNORE quoted characters keep their special meaning in brackets and after extended operators",
 	},
 
 	// windows does not reliably track last-access time, so -N is unix-only
