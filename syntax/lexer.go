@@ -172,6 +172,7 @@ func (p *Parser) escapedNewline(w, bquotes int) rune {
 	// Its width and position cover the backslashes too.
 	p.col -= int64(bquotes)
 	p.w, p.r = bquotes+1+w, escNewl
+	p.litEscNewl = p.openBquotes == 0 || bquotes > 0
 	if first {
 		p.escNewlPos = p.nextPos()
 	}
@@ -1497,6 +1498,9 @@ func (p *Parser) quotedHdocWord() *Word {
 					break runeLoop
 				}
 			case escNewl:
+				if !p.litEscNewl {
+					break // removed, so the line goes on
+				}
 				p.litBs = append(p.litBs, '\\', '\n')
 				p.escNewlEnd = -1 // part of the literal, not removed
 				break runeLoop

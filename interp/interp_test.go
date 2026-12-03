@@ -512,13 +512,13 @@ var runTests = []runTest{
 	{"echo `echo \\`echo a\\\\\\\\\necho x\\``", "a\\ x\n #IGNORE not worth tracking every level of nested backquotes"},
 	// Within backquotes, Bash removes line continuations in the input
 	// even within single quotes, before removing backquote escapes.
-	{"echo `echo 'a\\\\\\\nb'`", "a\\\\ b\n #IGNORE the line continuation is kept within single quotes"},
-	{"echo `echo 'a\\\nb'`", "a\\ b\n #IGNORE the line continuation is kept within single quotes"},
+	{"echo `echo 'a\\\\\\\nb'`", "a\\b\n"},
+	{"echo `echo 'a\\\nb'`", "ab\n"},
 	{"echo `echo 'a\\\\\nb'`", "a\\ b\n"},
-	{"echo `echo $'a\\\nb'`", "a\\ b\n #IGNORE the line continuation is kept within single quotes"},
-	{"echo \"`cat <<'E'\na\\\nb\nE\n`\"", "a\\\nb\n #IGNORE the line continuation is kept within the quoted heredoc"},
+	{"echo `echo $'a\\\nb'`", "ab\n"},
+	{"echo \"`cat <<'E'\na\\\nb\nE\n`\"", "ab\n"},
 	{"echo \"`cat <<'E'\na\\\\\nb\nE\n`\"", "a\\\nb\n"},
-	{"echo \"`cat <<'EF'\na\nE\\\nF\necho b\n`\"", "a\nE\\\nF\necho b\n #IGNORE the line continuation is kept within the quoted heredoc"},
+	{"echo \"`cat <<'EF'\na\nE\\\nF\necho b\n`\"", "a\nb\n"},
 
 	// escape characters in double quote literal
 	{`echo "\\"`, "\\\n"},     // special character is preserved

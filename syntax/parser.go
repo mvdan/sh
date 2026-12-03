@@ -521,6 +521,11 @@ type Parser struct {
 	// once backslashes are removed for backquotes and in the input.
 	bsEscapes, rawBsEscapes bool
 
+	// litEscNewl reports whether the last escaped newline is kept in a literal,
+	// such as single quotes. Within backquotes, Bash only keeps those which
+	// form once backslashes are removed for backquotes.
+	litEscNewl bool
+
 	f *File
 
 	spaced bool // whether [Parser.tok] has whitespace on its left, or otherwise starts a new word
@@ -1513,7 +1518,9 @@ func (p *Parser) wordPart() WordPart {
 				p.next()
 				return sq
 			case escNewl:
-				p.litBs = append(p.litBs, '\\', '\n')
+				if p.litEscNewl {
+					p.litBs = append(p.litBs, '\\', '\n')
+				}
 			case runeEOF:
 				p.tok = _EOF
 				if p.recoverError() {
