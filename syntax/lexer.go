@@ -1409,27 +1409,36 @@ loop:
 }
 
 func (p *Parser) advanceLitHdoc(r rune) {
+	stop := p.hdocStops[len(p.hdocStops)-1]
+	if stop == nil {
+		// The heredoc is closed; this is the newline after its closing word.
+		p.tok = _Newl
+		return
+	}
 	// Unlike the rest of nextKeepSpaces quote states, we handle escaped
-	// newlines here. If lastTok==_Lit, then we know we're following an
-	// escaped newline, so the first line can't end the heredoc.
-	lastTok := p.tok
+	// newlines here. The first line can only end the heredoc if it starts
+	// right after a newline, rather than after an expansion or mid-line.
+	lineStart := p.tok == _Newl
 	for r == escNewl {
 		r = p.rune()
-		lastTok = _Lit
 	}
 	p.pos = p.nextPos()
 
 	p.tok = _Lit
 	p.newLit(r)
-	for p.quote == hdocBodyTabs && r == '\t' {
-		r = p.rune()
-	}
-	lStart := len(p.litBs) - p.w
-	atLineStart := true
+	var lStart int // the start of the current line in litBs
 	var lPos Pos
-	stop := p.hdocStops[len(p.hdocStops)-1]
-	for ; ; r = p.rune() {
+	for atLineStart := true; ; r = p.rune() {
 		if atLineStart {
+			// Like Bash, skip line continuations and, with <<-, leading tabs,
+			// in any order.
+			for lineStart && (r == escNewl || (p.quote == hdocBodyTabs && r == '\t')) {
+				r = p.rune()
+			}
+			lStart = len(p.litBs)
+			if r != runeEOF {
+				lStart -= p.w // the bytes of r are in litBs
+			}
 			lPos = p.nextPos() // the first rune in the line
 			atLineStart = false
 		}
@@ -1446,12 +1455,7 @@ func (p *Parser) advanceLitHdoc(r rune) {
 			}
 			fallthrough
 		case '\n', runeEOF:
-			if lStart == 0 && lastTok == _Lit {
-				// This line starts right after an escaped
-				// newline, so it should never end the heredoc.
-			} else if lStart >= 0 {
-				// TODO: lStart is also 0 when this literal follows an
-				// expansion mid-line, so "${x}EOF" wrongly ends the heredoc.
+			if lineStart {
 				// Compare the current line with the stop word.
 				line := p.litBs[lStart:]
 				if r != runeEOF && len(line) > 0 {
@@ -1463,11 +1467,7 @@ func (p *Parser) advanceLitHdoc(r rune) {
 					if p.val == "" {
 						p.tok = _Newl
 					}
-					if stop != nil {
-						// Not the newline lexed right after the closing word,
-						// which matches as an empty line with a nil stop word.
-						p.hdocClosePos = lPos
-					}
+					p.hdocClosePos = lPos
 					p.hdocStops[len(p.hdocStops)-1] = nil
 					return
 				}
@@ -1480,11 +1480,7 @@ func (p *Parser) advanceLitHdoc(r rune) {
 				}
 				return
 			}
-			for p.quote == hdocBodyTabs && p.peek() == '\t' {
-				p.rune()
-			}
-			lStart = len(p.litBs)
-			atLineStart = true
+			lineStart, atLineStart = true, true
 		}
 	}
 }

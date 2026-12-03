@@ -2181,19 +2181,19 @@ read -r l <err; echo "$l"`,
 	},
 	{
 		"x=v; cat <<EOF\n${x}EOF\nEOF",
-		"v\"EOF\": executable file not found in $PATH\nexit status 127 #IGNORE the stop word ends the heredoc after an expansion",
+		"vEOF\n",
 	},
 	{
 		"cat <<EOF\n$(echo a)EOF\nEOF",
-		"a\"EOF\": executable file not found in $PATH\nexit status 127 #IGNORE the stop word ends the heredoc after an expansion",
+		"aEOF\n",
 	},
 	{
 		"x=v; cat <<-EOF\n$x\tEOF\n\tEOF",
-		"v\t\"EOF\": executable file not found in $PATH\nexit status 127 #IGNORE the stop word ends the heredoc after an expansion",
+		"v\tEOF\n",
 	},
 	{
 		"x=v; cat <<A; cat <<B\na\nA\n${x}B\nB",
-		"a\nv\"B\": executable file not found in $PATH\nexit status 127 #IGNORE the stop word ends the heredoc after an expansion",
+		"a\nvB\n",
 	},
 	{
 		"cat <<EOF\nfoo\\\nEOF\nEOF",
@@ -2201,11 +2201,11 @@ read -r l <err; echo "$l"`,
 	},
 	{
 		"cat <<EOF\n\\\nEOF\necho after",
-		"EOF\necho after\n #IGNORE a line continuation at the start of a line keeps the heredoc open",
+		"after\n",
 	},
 	{
 		"cat <<EOF\nfoo\n\\\nEOF\necho after",
-		"foo\nEOF\necho after\n #IGNORE a line continuation at the start of a line keeps the heredoc open",
+		"foo\nafter\n",
 	},
 	{
 		"cat <<-EOF\n\\\n\tEOF\necho after",
@@ -2213,7 +2213,7 @@ read -r l <err; echo "$l"`,
 	},
 	{
 		"cat <<-EOF\n\t\\\n\t\\\n\t\tEOF\necho after",
-		"\t\t\tafter\n #IGNORE tabs after a line continuation are not stripped",
+		"after\n",
 	},
 	{
 		"cat <<'EOF'\nfoo\\\nbar\nEOF",

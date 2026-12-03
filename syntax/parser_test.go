@@ -959,11 +959,6 @@ var errorCases = []errorCase{
 		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
 	),
 	errCase(
-		"<<EOF\n\\\nEOF",
-		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
-		flipConfirm(LangMirBSDKorn), // why does mksh allow this?
-	),
-	errCase(
 		"<<EOF\nfoo\\\nEOF",
 		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
 	),
