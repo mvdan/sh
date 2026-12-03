@@ -5945,9 +5945,7 @@ var fileTests = []fileTestCase{
 			Op: AndTest,
 			X:  &UnaryTest{Op: TsSticky, X: litWord("a")},
 			Y:  &UnaryTest{Op: TsModif, X: litWord("b")},
-		}}, LangBash),
-		langErr2("1:15: not a valid test operator: `b`", LangZsh),
-		flipConfirm2(LangZsh), // -N is supported
+		}}, LangBash|LangZsh),
 	),
 	fileTest(
 		[]string{"[[ -G a && -O b ]]"},

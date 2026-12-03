@@ -3254,8 +3254,12 @@ func (p *Parser) testExprUnary() TestExpr {
 		op := token(testUnaryOp(p.val))
 		switch op {
 		case illegalTok:
-		case tsRefVar, tsModif: // not available in mksh
+		case tsRefVar: // not available in mksh or zsh
 			if p.lang.in(langBashLike) {
+				p.tok = op
+			}
+		case tsModif: // not available in mksh
+			if p.lang.in(langBashLike | LangZsh) {
 				p.tok = op
 			}
 		default:
