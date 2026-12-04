@@ -13,9 +13,6 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-// TODO(v4): the arithmetic APIs should return int64, which is what Bash uses
-// via intmax_t even on 32-bit systems, rather than the platform-dependent int.
-
 // Arithm evaluates an arithmetic expression, such as the one in `$((expr))`.
 //
 // The config specifies shell expansion options; nil behaves the same as an

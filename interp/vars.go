@@ -64,9 +64,6 @@ const (
 // namedVariable records the original name of a variable for platforms
 // where variable names are matched in a case-insensitive way.
 type namedVariable struct {
-	// TODO(v4): remove along with normalize, as variables should be
-	// case sensitive on Windows too; otherwise `for path in *` overwrites
-	// PATH. See doc/plan-v4.md.
 	Name string
 	expand.Variable
 }

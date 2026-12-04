@@ -46,10 +46,6 @@ type Config struct {
 	// variables.
 	Env Environ
 
-	// TODO(v4): pass the nesting depth to CmdSubst explicitly,
-	// rather than via the writer implementing [internal.NestingWriter].
-	// TODO(v4): CmdSubst, ProcSubst, and ReadDir2 should take a context.
-
 	// CmdSubst expands a command substitution node, writing its standard
 	// output to the provided [io.Writer]. Writes fail once the output
 	// is too large, failing the expansion too.
@@ -63,8 +59,6 @@ type Config struct {
 	// If nil, encountering a process substitution will result in an error.
 	ProcSubst func(*syntax.ProcSubst) (string, error)
 
-	// TODO(v4): replace ReadDir with ReadDir2.
-
 	// ReadDir is the older form of [ReadDir2], before io/fs.
 	//
 	// Deprecated: use ReadDir2 instead.
@@ -73,13 +67,6 @@ type Config struct {
 	// ReadDir2 is used for file path globbing.
 	// If nil, and [ReadDir] is nil as well, globbing is disabled.
 	// Use [os.ReadDir] to use the filesystem directly.
-	//
-	// TODO(v4): globbing uses OS-specific paths, which is inconsistent and
-	// buggy on Windows: backslashes are treated as separators even when they
-	// escape pattern metacharacters, such as in '[a]'/*.go, a rooted pattern
-	// like /foo/* is treated as relative, and results use backslashes.
-	// Switch to slash-separated paths which keep their root or volume prefix;
-	// see the TODO on interp.Runner.Dir.
 	ReadDir2 func(string) ([]fs.DirEntry, error)
 
 	// GlobStar corresponds to the shell option which allows globbing with "**".
@@ -206,8 +193,6 @@ func (w nestingWriter) Nesting() int { return w.e.depth }
 
 // expanderPool avoids allocating an expander for each expansion call,
 // as the interpreter makes many of them.
-//
-// TODO(v4): expose a reusable Expander instead; see doc/plan-v4.md.
 var expanderPool = sync.Pool{New: func() any { return new(expander) }}
 
 // newExpander returns an expander for cfg,
@@ -1155,10 +1140,6 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 			// We don't translate or interpret the pattern here in any way;
 			// that's done later when globbing takes place via [pattern.Regexp].
 			// Here, all we do is keep the extended globbing expression in string form.
-			//
-			// TODO(v4): perhaps the syntax parser should keep extended globbing expressions
-			// as plain literal strings, because a custom node is not particularly helpful.
-			// It's not like other globbing operators like `*` or `**` get their own nodes.
 			curField = append(curField, fieldPart{val: wp.Op.String() + wp.Pattern.Value + ")"})
 		default:
 			panic(fmt.Sprintf("unhandled word part: %T", wp))

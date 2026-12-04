@@ -164,8 +164,6 @@ var (
 	posType         = reflect.TypeFor[syntax.Pos]()
 	exportedPosType = reflect.TypeFor[*exportedPos]()
 
-	// TODO(v4): derived fields like Type, Pos, and End should have clearly
-	// different names to prevent confusion. For example: _type, _pos, _end.
 	typeField = reflect.StructField{
 		Name: "Type",
 		Type: reflect.TypeFor[string](),

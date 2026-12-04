@@ -301,8 +301,6 @@ const (
 	Shr = BinAritOperator(appOut) // >>
 	Shl = BinAritOperator(hdoc)   // <<
 
-	// TODO(v4): use "Bool" consistently for logical operators like AndArit and OrArit.
-
 	AndArit   = BinAritOperator(andAnd)   // &&
 	OrArit    = BinAritOperator(orOr)     // ||
 	XorBool   = BinAritOperator(dblCaret) // ^^

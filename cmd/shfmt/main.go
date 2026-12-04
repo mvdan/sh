@@ -106,7 +106,7 @@ var (
 
 	// Utility flags.
 	find     = flagVal("f", "find", "false", boolStringVar)
-	toJSON   = flagVal("tojson", "to-json", false, flag.BoolVar) // TODO(v4): remove "tojson" for consistency
+	toJSON   = flagVal("tojson", "to-json", false, flag.BoolVar)
 	fromJSON = flagVal("", "from-json", false, flag.BoolVar)
 
 	// useEditorConfig will be false if any parser or printer flags were used.
@@ -323,7 +323,6 @@ For more information and to report bugs, see https://github.com/mvdan/sh.
 				conf = fileutil.CouldBeScript2(entry)
 				// A regular file discarded for its non-shell extension may
 				// still have its shebang read, depending on --detect.
-				// TODO(v4): perhaps the non-default modes should include hidden files.
 				if conf == fileutil.ConfNotScript && entry.Type().IsRegular() && entry.Name()[0] != '.' {
 					switch detect.val {
 					case "exec":
@@ -497,7 +496,6 @@ func propsOptions(lang syntax.LangVariant, props editorconfig.Section) (_ syntax
 	syntax.SwitchCaseIndent(propGet(props, "case_indent", "switch_case_indent") == "true")(printer)
 	syntax.SpaceRedirects(props.Get("space_redirects") == "true")(printer)
 	syntax.KeepPadding(props.Get("keep_padding") == "true")(printer)
-	// TODO(v4): remove along with FunctionNextLine
 	syntax.FunctionNextLine(props.Get("function_next_line") == "true")(printer)
 	syntax.BlockNextLine(props.Get("block_next_line") == "true")(printer)
 
@@ -513,8 +511,6 @@ func propsOptions(lang syntax.LangVariant, props editorconfig.Section) (_ syntax
 // propGet returns the value of the first property which is set.
 // The first name is the one matching the command line flag,
 // and the rest are older spellings which remain supported.
-//
-// TODO(v4): drop the older spellings.
 func propGet(props editorconfig.Section, names ...string) string {
 	for _, name := range names {
 		if prop := props.Lookup(name); prop != nil {

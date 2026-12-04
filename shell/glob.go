@@ -39,7 +39,6 @@ func Glob(fsys fs.FS, pattern string) ([]string, error) {
 			// The expand package uses OS-specific paths, while io/fs uses
 			// slash-separated paths relative to the root. Anything else,
 			// such as an absolute path, is treated as an empty directory.
-			// TODO(v4): drop ToSlash once expand uses slash-separated paths.
 			name = path.Clean(filepath.ToSlash(name))
 			if !fs.ValidPath(name) {
 				return nil, nil
@@ -54,7 +53,6 @@ func Glob(fsys fs.FS, pattern string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	// TODO(v4): remove once expand joins glob results with slashes.
 	if filepath.Separator != '/' {
 		for i, name := range names {
 			names[i] = filepath.ToSlash(name)

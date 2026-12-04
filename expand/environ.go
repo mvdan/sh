@@ -21,8 +21,6 @@ type Environ interface {
 	// set, use Variable.IsSet.
 	Get(name string) Variable
 
-	// TODO(v4): make Each below a func that returns an iterator.
-
 	// Each iterates over all the currently set variables, calling the
 	// supplied function on each variable. Iteration is stopped if the
 	// function returns false.
@@ -35,11 +33,6 @@ type Environ interface {
 	// programs.
 	Each(func(name string, vr Variable) bool)
 }
-
-// TODO(v4): [WriteEnviron.Set] below is overloaded to the point that correctly
-// implementing both sides of the interface is tricky. In particular, some operations
-// such as `export foo` or `readonly foo` alter the attributes but not the value,
-// and `foo=bar` or `foo=[3]=baz` alter the value but not the attributes.
 
 // WriteEnviron is an extension on Environ that supports modifying and deleting
 // variables.
@@ -77,8 +70,6 @@ const (
 	// Associative describes associative array variables, such as `foo=([bar]=x [baz]=y)`.
 	Associative
 
-	// TODO(v4): remove once [WriteEnviron.Set] is split up.
-
 	// KeepValue is used by [WriteEnviron.Set] to signal that we are changing attributes
 	// about a variable, such as exporting it, without changing its value at all.
 	KeepValue
@@ -112,8 +103,6 @@ type Variable struct {
 	// indexed array is sparse, such as `a=([2]=x [5]=y)`. The indices
 	// must be unique, non-negative, sorted, and as many as the List
 	// elements. Nil means the array is dense: element i has index i.
-	//
-	// TODO(v4): use int64, like Bash does for array subscripts.
 	Indexes []int
 }
 
@@ -243,9 +232,6 @@ func (f funcEnviron) Get(name string) Variable {
 }
 
 func (f funcEnviron) Each(func(name string, vr Variable) bool) {}
-
-// TODO(v4): on Windows, be case sensitive, and only upper-case a fixed
-// list of names such as Path; see doc/plan-v4.md.
 
 // ListEnviron returns an [Environ] with the supplied variables, in the form
 // "key=value". All variables will be exported. The last value in pairs is used

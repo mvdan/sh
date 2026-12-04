@@ -24,8 +24,6 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-// TODO(v4): pass [HandlerContext] to handlers as a parameter.
-
 // HandlerCtx returns the [HandlerContext] value stored in ctx,
 // which is used when calling handler functions.
 // It panics if ctx has no HandlerContext stored.
@@ -52,8 +50,6 @@ func HandlerCtx(ctx context.Context) HandlerContext {
 // The internal state of the [Runner] is carried over from the handler context
 // already stored in ctx, if any. Without one, such as when testing a handler,
 // the default handlers in this package must not be called with the result.
-//
-// TODO(v4): remove once [HandlerContext] is an explicit handler parameter; see #440.
 func WithHandlerContext(ctx context.Context, hc HandlerContext) context.Context {
 	if prev, ok := ctx.Value(handlerCtxKey{}).(HandlerContext); ok {
 		hc.runner, hc.kind = prev.runner, prev.kind
@@ -97,8 +93,6 @@ type HandlerContext struct {
 	// It may be invalid if the operation has no relevant position information.
 	Pos syntax.Pos
 
-	// TODO(v4): use an os.File for stdin below directly.
-
 	// Stdin is the interpreter's current standard input reader.
 	// It is always an [*os.File], except on js/wasm, where it may be
 	// any reader; the type here remains an [io.Reader]
@@ -136,9 +130,6 @@ type HandlerContext struct {
 // Returning a non-nil error will halt the [Runner] and will be returned via the API.
 type CallHandlerFunc func(ctx context.Context, args []string) ([]string, error)
 
-// TODO(v4): consistently treat handler errors as non-fatal by default,
-// now that [Fatal] exists to exit the shell with a particular status code.
-
 // ExecHandlerFunc is a handler which executes simple commands.
 // It is called for all [syntax.CallExpr] nodes
 // where the first argument is neither a declared function nor a builtin.
@@ -168,9 +159,6 @@ type ExecHandlerFunc func(ctx context.Context, args []string) error
 // using default options and handlers, like other shells do.
 //
 // TODO: perhaps intercept shell shebangs such as "#!/bin/sh" as well.
-//
-// TODO(v4): remove in favor of calling "next", with the kill timeout as an
-// option. ENOEXEC scripts should then reuse the runner's handlers.
 func DefaultExecHandler(killTimeout time.Duration) ExecHandlerFunc {
 	return func(ctx context.Context, args []string) error {
 		hc := HandlerCtx(ctx)
@@ -342,9 +330,6 @@ func findFile(dir, file string, _ []string) (string, error) {
 	return checkStat(dir, file, false)
 }
 
-// TODO(v4): replace LookPath with LookPathDir, which should use the
-// interpreter's FileSystem rather than os.Stat.
-
 // LookPath is deprecated; see [LookPathDir].
 func LookPath(env expand.Environ, file string) (string, error) {
 	return LookPathDir(env.Get("PWD").String(), env, file)
@@ -443,8 +428,6 @@ func pathExts(env expand.Environ) []string {
 // from another goroutine; see [Runner.WaitBackground].
 type OpenHandlerFunc func(ctx context.Context, path string, flag int, perm os.FileMode) (io.ReadWriteCloser, error)
 
-// TODO(v4): paths passed to [OpenHandlerFunc] should be cleaned.
-
 // DefaultOpenHandler returns the [OpenHandlerFunc] used by default.
 // It uses [os.OpenFile] to open files.
 //
@@ -531,9 +514,6 @@ const (
 	AccessWrite AccessMode = 0b010
 	AccessExec  AccessMode = 0b001
 )
-
-// TODO(v4): join the open, stat, read directory, and access handlers
-// into a single FileSystem interface; see doc/plan-v4.md.
 
 // AccessHandlerFunc is a handler which checks whether the current user can
 // access a file. It is called by the unary test operators -r, -w, and -x,

@@ -16,14 +16,10 @@ import (
 	"mvdan.cc/sh/v3/fileutil"
 )
 
-// TODO(v4): replace the functional options with an options struct.
-
 // PrinterOption is a function which can be passed to NewPrinter
 // to alter its behavior. To apply option to existing Printer
 // call it directly, for example KeepPadding(true)(printer).
 type PrinterOption func(*Printer)
-
-// TODO(v4): take an int rather than a uint.
 
 // Indent sets the number of spaces used for indentation. If set to 0,
 // tabs will be used instead.
@@ -44,9 +40,6 @@ func BinaryNextLine(enabled bool) PrinterOption {
 func SwitchCaseIndent(enabled bool) PrinterOption {
 	return func(p *Printer) { p.swtCaseIndent = enabled }
 }
-
-// TODO(v4): consider turning this into a "space all operators" option, to also
-// allow foo=( bar baz ), (( x + y )), and so on.
 
 // SpaceRedirects will put a space after most redirection operators. The
 // exceptions are '>&', '<&', '>(', and '<('.

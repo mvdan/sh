@@ -91,9 +91,6 @@ const (
 	colBitMask = colMax
 )
 
-// TODO(v4): use int64 for Offset/Line/Col, so that we can change the number
-// of internal bits later, and do overflow checks for the user in NewPos.
-
 // NewPos creates a position with the given offset, line, and column.
 //
 // Note that [Pos] uses a limited number of bits to store these numbers.
@@ -355,8 +352,6 @@ func (r *Redirect) Pos() Pos {
 	return r.OpPos
 }
 
-// TODO(v4): End should include a here-document's closing word, if any.
-
 func (r *Redirect) End() Pos {
 	if r.Hdoc != nil {
 		return r.Hdoc.End()
@@ -545,8 +540,6 @@ func (*CStyleLoop) loopNode() {}
 // for clause. Without "in" or parentheses, the iteration is over the shell's
 // positional parameters.
 type WordIter struct {
-	// TODO(v4): join these, even if it's mildly annoying to non-Zsh users.
-
 	// Only one of these is set at a time.
 	Name  *Lit
 	Names []*Lit // When iterating with many names with [LangZsh].
@@ -601,9 +594,6 @@ type BinaryCmd struct {
 func (b *BinaryCmd) Pos() Pos { return b.X.Pos() }
 func (b *BinaryCmd) End() Pos { return b.Y.End() }
 
-// TODO(v4): consider a separate node for anonymous funcs, which run
-// immediately with Args rather than declaring anything.
-
 // FuncDecl represents the declaration of a function.
 type FuncDecl struct {
 	Position Pos
@@ -612,7 +602,6 @@ type FuncDecl struct {
 
 	// Only one of these is set at a time.
 	// Neither is set when declaring an anonymous func with [LangZsh].
-	// TODO(v4): join these, even if it's mildly annoying to non-Zsh users.
 	Name  *Lit
 	Names []*Lit // When declaring many func names with [LangZsh].
 
@@ -749,9 +738,6 @@ type ParamExp struct {
 	Flags *Lit // ${(flags)a} with [LangZsh]
 
 	// Only one of these is set at a time.
-	// TODO(v4): perhaps use an Operator token here,
-	// given how we've grown the number of booleans
-	// TODO(v4): rename Excl to reflect its purpose
 	Excl   bool // ${!a}
 	Length bool // ${#a}
 	Width  bool // mksh's ${%a}
@@ -771,9 +757,6 @@ type ParamExp struct {
 	// or either of those in a [*DblQuoted]. Only possible with [LangZsh].
 	NestedParam WordPart
 
-	// TODO(v4): replace Index and Subscripts with a Subscript node holding the
-	// bracket positions, optional zsh flags, and a word; see doc/plan-v4.md.
-
 	Index ArithmExpr // ${a[i]}, ${a["k"]}; see [Assign.Index] for [LangZsh]
 
 	// Subscripts holds any further subscripts after [ParamExp.Index],
@@ -781,9 +764,6 @@ type ParamExp struct {
 	Subscripts []ArithmExpr
 
 	// Only one of these is set at a time.
-	// TODO(v4): consider joining these in a single "expansion" field/type,
-	// because it should be impossible for multiple to be set at once,
-	// and a flat structure like this takes up more space.
 	Modifiers []*Lit           // ${a:h2} with [LangZsh]
 	Slice     *Slice           // ${a:x:y}
 	Repl      *Replace         // ${a/x/y}
@@ -951,8 +931,6 @@ func (p *ParenArithm) End() Pos { return posAddCol(p.Rparen, 1) }
 // subscript, or nil when the flags are alone.
 //
 // This node will only appear with [LangZsh].
-//
-// TODO(v4): remove in favor of a Subscript node with a Flags field; see doc/plan-v4.md.
 type FlagsArithm struct {
 	Flags *Lit
 	X     ArithmExpr
@@ -1080,9 +1058,6 @@ type ParenTest struct {
 func (p *ParenTest) Pos() Pos { return p.Lparen }
 func (p *ParenTest) End() Pos { return posAddCol(p.Rparen, 1) }
 
-// TODO(v4): keep prefix assignments in one place shared with [CallExpr]
-// and [LetClause], as "a=b let x" is still a CallExpr.
-
 // DeclClause represents a Bash declare clause.
 //
 // Args can contain a mix of regular and naked assignments. The naked
@@ -1150,10 +1125,6 @@ func (a *ArrayElem) End() Pos {
 	}
 	return posAddCol(a.Index.End(), len("]="))
 }
-
-// TODO(v4): the expand package has to stringify ExtGlob again,
-// and we don't gain much from a WordPart node anyway;
-// make these opaque literals like we did for zsh glob qualifiers.
 
 // ExtGlob represents a Bash extended globbing expression. Note that these are
 // parsed independently of whether or not `shopt -s extglob` has been used,

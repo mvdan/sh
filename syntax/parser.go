@@ -13,8 +13,6 @@ import (
 	"unicode/utf8"
 )
 
-// TODO(v4): replace the functional options with an options struct.
-
 // ParserOption is a function which can be passed to NewParser
 // to alter its behavior. To apply option to existing Parser
 // call it directly, for example KeepComments(true)(parser).
@@ -31,13 +29,6 @@ func KeepComments(enabled bool) ParserOption {
 //
 // This type implements [flag.Value] so that it can be used as a CLI flag.
 type LangVariant int
-
-// TODO(v4): rename LangVariant to Dialect.
-// TODO(v4): the zero value should be left as an unset value,
-// which selects the default in parser options and is invalid elsewhere.
-// TODO(v4): remove LangAuto, which is not a language variant; see doc/plan-v4.md.
-// TODO(v4): the type should be uint32 now that we use this as a bitset;
-// an unsigned integer is clearer, and being agnostic to uint size avoids issues.
 
 const (
 	// LangBash corresponds to the GNU Bash language, as described in its
@@ -1109,8 +1100,6 @@ func (p *Parser) errPass(err error) {
 	}
 }
 
-// TODO(v4): remove in favor of [errors.Is] with [io.ErrUnexpectedEOF].
-
 // IsIncomplete reports whether a Parser error could have been avoided with
 // extra input bytes. For example, if an [io.EOF] was encountered while there was
 // an unclosed quote or parenthesis.
@@ -1118,9 +1107,6 @@ func IsIncomplete(err error) bool {
 	perr, ok := err.(ParseError)
 	return ok && perr.Incomplete
 }
-
-// TODO(v4): redo with a [LangVariant] argument.
-// Perhaps offer an iterator version as well.
 
 // IsKeyword returns true if the given word is a language keyword
 // in POSIX Shell or Bash.
@@ -1161,8 +1147,6 @@ func IsKeyword(word string) bool {
 // Zsh's declaration builtins like `typeset` are reserved words too,
 // but they only differ from the builtins in how they parse assignment
 // arguments, so they are only included when decl is true.
-//
-// TODO(v4): fold into IsKeyword by adding a LangVariant parameter.
 func isKeyword(word string, lang LangVariant, decl bool) bool {
 	if IsKeyword(word) {
 		return true
@@ -1189,8 +1173,6 @@ type ParseError struct {
 	Incomplete bool
 }
 
-// TODO(v4): return error types as pointers, with pointer receivers.
-
 func (e ParseError) Error() string {
 	if e.Filename == "" {
 		return fmt.Sprintf("%s: %s", e.Pos, e.Text)
@@ -1204,9 +1186,6 @@ func (e ParseError) Error() string {
 type LangError struct {
 	Filename string
 	Pos      Pos
-
-	// TODO(v4): replace the Langs slice with a single LangVariant bitset,
-	// which is what the parser uses internally already.
 
 	// Feature briefly describes which language feature caused the error.
 	Feature string

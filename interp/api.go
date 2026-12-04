@@ -76,15 +76,6 @@ type Runner struct {
 
 	// Dir specifies the working directory of the command, which must be an
 	// absolute path. It can only be set via [Dir].
-	//
-	// TODO(v4): on Windows, Dir, PWD, tilde expansion, and glob results use
-	// backslashes, and some paths are split on them, even though a backslash
-	// is the shell's escape character. Like busybox-w32, always use
-	// slash-separated paths with a volume prefix such as C:/foo or //srv/share,
-	// treating backslashes only as escapes, and convert at the OS boundary.
-	// Environment values imported from the OS stay as-is; see the TODO on
-	// [expand.Config.ReadDir2] for the globbing side. [internal.PathsFor]
-	// already applies this model to a virtual filesystem's Unix paths.
 	Dir string
 
 	// tempDir is either $TMPDIR from [Runner.Env], or [os.TempDir].
@@ -104,9 +95,6 @@ type Runner struct {
 	// Separate maps - note that bash allows a name to be both a var and a
 	// func simultaneously.
 	// Vars is mostly superseded by Env at this point.
-	// TODO(v4): remove these, and unexport Env, Dir, and Params above
-	// in favor of methods.
-
 	Vars  map[string]expand.Variable
 	Funcs map[string]*syntax.Stmt
 
@@ -517,9 +505,6 @@ func New(opts ...RunnerOption) (*Runner, error) {
 // requires an explicit reset.
 type RunnerOption func(*Runner) error
 
-// TODO(v4): with an options struct, [Env] cannot be applied after a reset,
-// where it is silently held back until the next one.
-
 // Env sets the interpreter's environment. If nil, a copy of the current
 // process's environment is used.
 func Env(env expand.Environ) RunnerOption {
@@ -611,10 +596,6 @@ func BackgroundContext(ctx context.Context) RunnerOption {
 		return nil
 	}
 }
-
-// TODO(v4): split the "set" options into [PosixOpts], mirroring [BashOpts],
-// leaving Params for the positional parameters alone. Accepting both means that
-// Params with user-supplied arguments can set options by accident.
 
 // Params populates the shell options and parameters. For example, Params("-e",
 // "--", "foo") will set the "-e" option and the parameters ["foo"], and
@@ -786,12 +767,6 @@ func ExecHandlers(middlewares ...func(next ExecHandlerFunc) ExecHandlerFunc) Run
 		return nil
 	}
 }
-
-// TODO(v4): now that [ExecHandlers] allows calling a next handler with changed
-// arguments, one of the two advantages of [CallHandler] is gone. The other is the
-// ability to work with builtins; if we make [ExecHandlers] work with builtins, we
-// could join both APIs. The handler must then be told what the command resolved to,
-// and [HandlerContext.Builtin] can be removed.
 
 // OpenHandler sets file open handler. See [OpenHandlerFunc] for more info.
 func OpenHandler(f OpenHandlerFunc) RunnerOption {
@@ -1201,11 +1176,6 @@ func (r *Runner) Reset() {
 	} else {
 		clear(r.Vars)
 	}
-	// TODO(v4): let the caller supply the environment which the shell writes
-	// its global variables to, much like `source`, rather than always keeping
-	// them in an overlay. This requires redesigning how variables are stored
-	// and modified, as [expand.WriteEnviron.Set] is currently too overloaded
-	// for anyone but us to implement correctly.
 	r.writeEnv = &overlayEnviron{parent: r.Env}
 	if !r.writeEnv.Get("HOME").IsSet() {
 		home, _ := os.UserHomeDir()
@@ -1237,8 +1207,6 @@ func (r *Runner) Reset() {
 
 	r.didReset = true
 }
-
-// TODO(v4): replace ExitStatus with [ExitError]; see doc/plan-v4.md.
 
 // ExitStatus is a non-zero status code resulting from running a shell node.
 type ExitStatus uint8
@@ -1445,9 +1413,6 @@ func (r *Runner) Subshell() *Runner {
 // subshell is like [Runner.Subshell], but allows skipping some allocations and copies
 // when creating subshells which will not be used concurrently with the parent shell.
 // A subshell which may outlive the current statement must use [Runner.bgSubshell].
-// TODO(v4): rename Subshell to Clone, making its deep copy explicit and
-// leaving room for exposing this cheaper variant under a name of its own,
-// if a use case for it ever appears.
 func (r *Runner) subshell(background bool) *Runner {
 	if !r.didReset {
 		r.Reset()
