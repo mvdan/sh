@@ -528,6 +528,9 @@ runeLoop:
 		case '\n', runeEOF:
 			break runeLoop
 		case escNewl:
+			if !p.litEscNewl {
+				break // removed, so the comment goes on
+			}
 			// A backslash has no meaning in a comment, so treat the
 			// escaped newline as a backslash and a plain newline.
 			p.litBs = append(p.litBs, '\\', '\n')

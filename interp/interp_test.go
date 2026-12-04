@@ -521,8 +521,8 @@ var runTests = []runTest{
 	{"echo \"`cat <<'EF'\na\nE\\\nF\necho b\n`\"", "a\nb\n"},
 	// Within backquotes, Bash removes line continuations in the input
 	// before parsing comments, so a comment goes on past them.
-	{"x=`# foo \\\necho hi`; echo \"[$x]\"", "[hi]\n #IGNORE the line continuation ends the comment"},
-	{"x=`echo a # foo \\\necho hi`; echo \"[$x]\"", "[a\nhi]\n #IGNORE the line continuation ends the comment"},
+	{"x=`# foo \\\necho hi`; echo \"[$x]\"", "[]\n"},
+	{"x=`echo a # foo \\\necho hi`; echo \"[$x]\"", "[a]\n"},
 	{"x=`echo a # foo \\\\\necho hi`; echo \"[$x]\"", "[a\nhi]\n"},
 
 	// escape characters in double quote literal
