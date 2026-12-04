@@ -43,8 +43,8 @@ The codebase follows a pipeline: **parse → expand → interpret/format**.
 
 The v3 exported API is frozen. Add new symbols and deprecate old ones rather
 than breaking them, as with `FunctionNextLine` → `BlockNextLine` and
-`ReadDirHandler` → `ReadDirHandler2`. Record desired breaking changes as
-`TODO(v4)` comments; see https://github.com/mvdan/sh/issues/630.
+`ReadDirHandler` → `ReadDirHandler2`. Record desired breaking changes in
+`doc/plan-v4.md` rather than as `TODO(v4)` comments in the code.
 
 Behavior is not frozen. `interp` and `expand` aim to follow the latest Bash
 release, so fixing a divergence is fine even when it changes what existing
