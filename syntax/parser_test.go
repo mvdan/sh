@@ -2961,6 +2961,24 @@ func TestPosEdgeCases(t *testing.T) {
 	lit = f.Stmts[0].Redirs[0].Hdoc.Parts[0].(*Lit)
 	qt.Check(t, qt.Equals(lit.ValuePos.String(), "2:1"))
 	qt.Check(t, qt.Equals(lit.ValuePos.Offset(), uint(12)))
+
+	// A quoted heredoc closing at a lone backslash ends after it,
+	// even within backquotes or with a CRLF newline.
+	// The end column misses the bytes before the newline.
+	for _, tc := range []struct{ in, end string }{
+		{"cat <<'\\'\nfoo\n\\\n", "3:1"},
+		{"`cat <<'\\'\nfoo\n\\\\\n`", "3:1"},
+		{"cat <<'\\'\r\nfoo\r\n\\\r\n", "3:1"},
+	} {
+		f, err := NewParser().Parse(strings.NewReader(tc.in), "")
+		qt.Assert(t, qt.IsNil(err))
+		Walk(f, func(node Node) bool {
+			if rd, ok := node.(*Redirect); ok {
+				qt.Check(t, qt.Equals(rd.Hdoc.End().String(), tc.end), qt.Commentf("%q", tc.in))
+			}
+			return true
+		})
+	}
 }
 
 func TestLitEndEscapedNewline(t *testing.T) {
