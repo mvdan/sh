@@ -2964,11 +2964,10 @@ func TestPosEdgeCases(t *testing.T) {
 
 	// A quoted heredoc closing at a lone backslash ends after it,
 	// even within backquotes or with a CRLF newline.
-	// The end column misses the bytes before the newline.
 	for _, tc := range []struct{ in, end string }{
-		{"cat <<'\\'\nfoo\n\\\n", "3:1"},
-		{"`cat <<'\\'\nfoo\n\\\\\n`", "3:1"},
-		{"cat <<'\\'\r\nfoo\r\n\\\r\n", "3:1"},
+		{"cat <<'\\'\nfoo\n\\\n", "3:2"},
+		{"`cat <<'\\'\nfoo\n\\\\\n`", "3:3"},
+		{"cat <<'\\'\r\nfoo\r\n\\\r\n", "3:3"},
 	} {
 		f, err := NewParser().Parse(strings.NewReader(tc.in), "")
 		qt.Assert(t, qt.IsNil(err))

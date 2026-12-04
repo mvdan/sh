@@ -180,6 +180,13 @@ func (p *Parser) escapedNewline(w, bquotes int) rune {
 	return escNewl
 }
 
+// plainNewline turns the escaped newline just read into the plain newline
+// it ends with, for when its backslash is kept as part of a literal.
+func (p *Parser) plainNewline() {
+	p.col += int64(p.w - 1)
+	p.r, p.w = '\n', 1
+}
+
 // fill reads more bytes from the input src into readBuf.
 // Any bytes that had not yet been used at the end of the buffer
 // are slid into the beginning of the buffer.
@@ -524,7 +531,7 @@ runeLoop:
 			// A backslash has no meaning in a comment, so treat the
 			// escaped newline as a backslash and a plain newline.
 			p.litBs = append(p.litBs, '\\', '\n')
-			p.r, p.w = '\n', 1
+			p.plainNewline()
 			break runeLoop
 		case '`':
 			if p.backquoteEnd() {
@@ -1518,7 +1525,7 @@ func (p *Parser) quotedHdocWord() *Word {
 			if r == escNewl {
 				// The closing line is a lone backslash, so its newline
 				// ends the heredoc like any other, as in [Parser.comment].
-				p.r, p.w = '\n', 1
+				p.plainNewline()
 			}
 			val := p.endLit()[:lStart]
 			if val == "" {
