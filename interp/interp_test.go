@@ -2221,23 +2221,23 @@ read -r l <err; echo "$l"`,
 	},
 	{
 		"cat <<'\\'\nfoo\n\\\necho after",
-		"foo\n\\\necho after\n #IGNORE a lone backslash does not end the heredoc",
+		"foo\nafter\n",
 	},
 	{
 		"cat <<'\\'\n\\\necho after",
-		"\\\necho after\n #IGNORE a lone backslash does not end the heredoc",
+		"after\n",
 	},
 	{
 		"cat <<'\\'; cat <<'B'\n\\\nb\nB\necho after",
-		"\\\nb\nB\necho after\n #IGNORE a lone backslash does not end the heredoc",
+		"b\nafter\n",
 	},
 	{
 		"cat <<'\\'; cat <<B\n\\\nB\necho after",
-		"\\\nB\necho after\n #IGNORE a lone backslash does not end the heredoc",
+		"after\n",
 	},
 	{
 		"cat <<'\\'; cat <<'\\'\n\\\nb\n\\\necho after",
-		"\\\nb\n\\\necho after\n #IGNORE a lone backslash does not end the heredoc",
+		"b\nafter\n",
 	},
 	{
 		"cat <<'EOF'\nback\\\\slash dollar\\$x tick\\`y\nEOF",

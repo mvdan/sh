@@ -1057,13 +1057,18 @@ func (p *Parser) newLit(r rune) {
 }
 
 func (p *Parser) endLit() (s string) {
-	if p.r == runeEOF || p.r == escNewl {
-		s = string(p.litBs)
-	} else {
-		s = string(p.litBs[:len(p.litBs)-p.w])
-	}
+	s = string(p.litBs[:p.litLen()])
 	p.litBs = nil
 	return s
+}
+
+// litLen returns the length of [Parser.litBs] without [Parser.r],
+// whose bytes are not in it when it is [escNewl].
+func (p *Parser) litLen() int {
+	if p.r == escNewl {
+		return len(p.litBs)
+	}
+	return len(p.litBs) - p.w
 }
 
 func (p *Parser) isLitRedir() bool {
@@ -1415,10 +1420,7 @@ func (p *Parser) advanceLitHdoc(r rune) {
 			for lineStart && (r == escNewl || (p.quote == hdocBodyTabs && r == '\t')) {
 				r = p.rune()
 			}
-			lStart = len(p.litBs)
-			if r != runeEOF {
-				lStart -= p.w // the bytes of r are in litBs
-			}
+			lStart = p.litLen()
 			lPos = p.nextPos() // the first rune in the line
 			atLineStart = false
 		}
@@ -1474,7 +1476,7 @@ func (p *Parser) quotedHdocWord() *Word {
 		for p.quote == hdocBodyTabs && r == '\t' {
 			r = p.rune()
 		}
-		lStart := len(p.litBs) - p.w
+		lStart := p.litLen()
 		lPos := p.nextPos()
 	runeLoop:
 		for {
@@ -1492,9 +1494,6 @@ func (p *Parser) quotedHdocWord() *Word {
 			}
 			r = p.rune()
 		}
-		if lStart < 0 {
-			continue
-		}
 		// Compare the current line with the stop word.
 		line := p.litBs[lStart:]
 		if r != runeEOF && len(line) > 0 {
@@ -1503,6 +1502,11 @@ func (p *Parser) quotedHdocWord() *Word {
 		if bytes.Equal(line, stop) {
 			p.hdocClosePos = lPos
 			p.hdocStops[len(p.hdocStops)-1] = nil
+			if r == escNewl {
+				// The closing line is a lone backslash, so its newline
+				// ends the heredoc like any other, as in [Parser.comment].
+				p.r, p.w = '\n', 1
+			}
 			val := p.endLit()[:lStart]
 			if val == "" {
 				return nil
