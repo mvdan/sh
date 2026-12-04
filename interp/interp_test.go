@@ -519,6 +519,9 @@ var runTests = []runTest{
 	{"echo \"`cat <<'E'\na\\\nb\nE\n`\"", "ab\n"},
 	{"echo \"`cat <<'E'\na\\\\\nb\nE\n`\"", "a\\\nb\n"},
 	{"echo \"`cat <<'EF'\na\nE\\\nF\necho b\n`\"", "a\nb\n"},
+	// A backslash which only escapes once backslashes are removed
+	// for backquotes escapes the byte after any line continuations.
+	{"echo \"`echo E\\\\\\\n\necho x`\"", "E\\\nx\n #IGNORE the line continuation stops the backslash from escaping"},
 	// Within backquotes, Bash removes line continuations in the input
 	// before parsing comments, so a comment goes on past them.
 	{"x=`# foo \\\necho hi`; echo \"[$x]\"", "[]\n"},
@@ -2202,6 +2205,11 @@ read -r l <err; echo "$l"`,
 	{
 		"cat <<EOF\nfoo\\\nbar\nEOF",
 		"foobar\n",
+	},
+	// Bash compares lines with the stop word once escaped newlines are removed.
+	{
+		"cat <<EOF\na\nE\\\nO\\\nF\necho b",
+		"a\nEOF\necho b\n #IGNORE the escaped newlines stop the heredoc from closing",
 	},
 	{
 		"x=v; cat <<EOF\n${x}EOF\nEOF",
