@@ -6631,38 +6631,34 @@ var fileTests = []fileTestCase{
 		}, LangBash),
 	),
 	fileTest(
-		// Bash's coprocess is a single command, piped into the rest,
-		// but the whole pipeline is parsed as the coprocess.
+		// Bash's coprocess is a single command, piped into the rest.
 		[]string{"coproc name foo | bar"},
-		langFile(&CoprocClause{
-			Name: litWord("name"),
-			Stmt: stmt(&BinaryCmd{
-				Op: Pipe,
-				X:  litStmt("foo"),
-				Y:  litStmt("bar"),
-			}),
+		langFile(&BinaryCmd{
+			Op: Pipe,
+			X:  stmt(&CoprocClause{Stmt: litStmt("name", "foo")}),
+			Y:  litStmt("bar"),
 		}, LangBash),
 	),
 	fileTest(
 		[]string{"coproc { foo; } | bar"},
-		langFile(&CoprocClause{Stmt: stmt(&BinaryCmd{
+		langFile(&BinaryCmd{
 			Op: Pipe,
-			X:  stmt(block(litStmt("foo"))),
+			X:  stmt(&CoprocClause{Stmt: stmt(block(litStmt("foo")))}),
 			Y:  litStmt("bar"),
-		})}, LangBash),
+		}, LangBash),
 	),
 	fileTest(
 		[]string{"coproc name { foo; } >f | bar"},
-		langFile(&CoprocClause{
-			Name: litWord("name"),
-			Stmt: stmt(&BinaryCmd{
-				Op: Pipe,
-				X: &Stmt{
+		langFile(&BinaryCmd{
+			Op: Pipe,
+			X: stmt(&CoprocClause{
+				Name: litWord("name"),
+				Stmt: &Stmt{
 					Cmd:    block(litStmt("foo")),
 					Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}},
 				},
-				Y: litStmt("bar"),
 			}),
+			Y: litStmt("bar"),
 		}, LangBash),
 	),
 	fileTest(

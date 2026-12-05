@@ -3416,14 +3416,15 @@ func (p *Parser) coprocClause(s *Stmt) {
 	cc := &CoprocClause{Coproc: p.pos}
 	p.enterNode()
 	defer p.leaveNode()
+	// A single command, so "coproc a | b" pipes "a" into "b".
 	if p.next(); isBashCompoundCommand(p.tok, p.val) {
 		// has no name
-		cc.Stmt = p.gotStmtPipe(&Stmt{Position: p.pos}, false)
+		cc.Stmt = p.gotStmtPipe(&Stmt{Position: p.pos}, true)
 		s.Cmd = cc
 		return
 	}
 	cc.Name = p.getWord()
-	cc.Stmt = p.gotStmtPipe(&Stmt{Position: p.pos}, false)
+	cc.Stmt = p.gotStmtPipe(&Stmt{Position: p.pos}, true)
 	if cc.Stmt == nil {
 		if cc.Name == nil {
 			p.posErr(cc.Coproc, "coproc clause requires a command")
