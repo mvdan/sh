@@ -1397,6 +1397,55 @@ var fileTests = []fileTestCase{
 			Body:     stmt(block(litStmt("a"))),
 		}, LangZsh),
 	),
+	// Only mksh accepts a negated body after `foo()`, and only zsh after
+	// `function foo()`, yet both are accepted wherever they parse.
+	fileTest(
+		[]string{"foo() ! bar"},
+		langFile(&FuncDecl{
+			Parens: true,
+			Name:   lit("foo"),
+			Body:   &Stmt{Negated: true, Cmd: litCall("bar")},
+		}),
+		flipConfirm2(LangPOSIX|LangBash|LangZsh),
+	),
+	fileTest(
+		[]string{"function foo() ! bar"},
+		langFile(&FuncDecl{
+			RsrvWord: true,
+			Parens:   true,
+			Name:     lit("foo"),
+			Body:     &Stmt{Negated: true, Cmd: litCall("bar")},
+		}, LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm2(LangBash|LangMirBSDKorn),
+	),
+	// The same applies to a body which is a list with `&&` or `||`.
+	fileTest(
+		[]string{"foo() ! bar && baz"},
+		langFile(&FuncDecl{
+			Parens: true,
+			Name:   lit("foo"),
+			Body: stmt(&BinaryCmd{
+				Op: AndStmt,
+				X:  &Stmt{Negated: true, Cmd: litCall("bar")},
+				Y:  litStmt("baz"),
+			}),
+		}),
+		flipConfirm2(LangPOSIX|LangBash|LangZsh),
+	),
+	fileTest(
+		[]string{"function foo() ! bar || baz"},
+		langFile(&FuncDecl{
+			RsrvWord: true,
+			Parens:   true,
+			Name:     lit("foo"),
+			Body: stmt(&BinaryCmd{
+				Op: OrStmt,
+				X:  &Stmt{Negated: true, Cmd: litCall("bar")},
+				Y:  litStmt("baz"),
+			}),
+		}, LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm2(LangBash|LangMirBSDKorn),
+	),
 	fileTest(
 		[]string{"function f1 f2 f3() {\n\ta\n}"},
 		langFile(&FuncDecl{
