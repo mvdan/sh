@@ -2093,9 +2093,9 @@ var errorCases = []errorCase{
 		langErr("1:6: reached EOF without matching `{` with `}`", LangBash|LangMirBSDKorn|LangZsh),
 	),
 	errCase(
-		"time ! foo",
+		"time ! ! true",
 		langErr("1:6: `!` can only be used in full statements", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm(LangBash), // TODO: why is this valid?
+		flipConfirm(LangBash|LangMirBSDKorn), // bash and mksh cancel out the two
 	),
 	errCase(
 		"coproc",

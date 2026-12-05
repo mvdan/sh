@@ -6410,6 +6410,23 @@ var fileTests = []fileTestCase{
 		[]string{"time { foo; }"},
 		langFile(&TimeClause{Stmt: stmt(block(litStmt("foo")))}, LangBash|LangMirBSDKorn|LangZsh),
 	),
+	// Bash, mksh, and zsh accept `!` after `time`, yet these are rejected.
+	fileTest(
+		[]string{"time ! foo"},
+		langFile(litStmt("time", "!", "foo"), LangPOSIX),
+		langErr2("1:6: `!` can only be used in full statements", LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"time ! foo | bar"},
+		langFile(&BinaryCmd{
+			Op: Pipe,
+			X:  litStmt("time", "!", "foo"),
+			Y:  litStmt("bar"),
+		}, LangPOSIX),
+		langErr2("1:6: `!` can only be used in full statements", LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh),
+	),
 	fileTest(
 		[]string{"time\nfoo"},
 		langFile([]*Stmt{
