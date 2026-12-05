@@ -258,8 +258,8 @@ var printTests = []printCase{
 	samePrint("foo <<EOF\nEOF\n\nbar"),
 	samePrint("foo <<'EOF'\nEOF\n\nbar"),
 	{"foo <<-EOF\n\t\\\n\tEOF\nbar", "foo <<-EOF\nEOF\nbar"},
-	// A line continuation before the closing word adds a blank line.
-	{"foo <<EOF\n\\\nEOF\nbar", "foo <<EOF\nEOF\n\nbar"},
+	// A line continuation before the closing word adds no blank line.
+	{"foo <<EOF\n\\\nEOF\nbar", "foo <<EOF\nEOF\nbar"},
 	samePrint("if cmd <<EOF\nbody\nEOF\nthen\n\tfoo\nfi"),
 	samePrint("while cmd <<EOF\nbody\nEOF\ndo\n\tfoo\ndone"),
 	samePrint("if true; then\n\tcat <<-EOF # comment\n\t\tcontent\n\tEOF\nfi"),
@@ -1951,10 +1951,10 @@ func TestPrintMinify(t *testing.T) {
 		samePrint("#!/usr/bin/env\tsh\fx\necho"),
 		samePrint("foo >bar 2>baz <etc"),
 		samePrint("<<-EOF\n$(a|b)\nEOF"),
-		// The closing line's leading tabs are kept.
+		// The closing line's leading tabs are dropped.
 		{
 			"{\n\tfoo <<-EOF\n\t\tbar\n\tEOF\n}",
-			"{\nfoo <<-EOF\n\t\tbar\n\tEOF\n}",
+			"{\nfoo <<-EOF\n\t\tbar\nEOF\n}",
 		},
 		{
 			"a=$(\n\tcat <<'EOF'\n  hello\nEOF\n)",

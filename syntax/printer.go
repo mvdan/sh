@@ -620,12 +620,18 @@ func (p *Printer) flushHeredocs() {
 			if r.Hdoc != nil {
 				p.hdocBody(r)
 			}
+			if r.Op == DashHdoc && !p.minify && r.ClosePos.IsValid() {
+				// Keep the closing line's leading tabs, like the body's.
+				p.writeLit(strings.Repeat("\t", int(r.ClosePos.Col())-1))
+			}
 			p.unquotedWord(r.Word)
 			p.w = w
 		}
-		if r.Hdoc != nil {
-			// Overwrite p.line, since printing r.Word again can set
-			// p.line to the beginning of the heredoc again.
+		// Overwrite p.line, since printing r.Word again can set
+		// p.line to the beginning of the heredoc again.
+		if r.ClosePos.IsValid() {
+			p.advanceLine(r.ClosePos.Line())
+		} else if r.Hdoc != nil { // ended by EOF or a closing backquote
 			p.advanceLine(r.Hdoc.End().Line())
 		}
 		p.wantSpace = spaceNotRequired

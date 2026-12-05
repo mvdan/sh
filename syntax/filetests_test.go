@@ -2051,7 +2051,7 @@ var fileTests = []fileTestCase{
 			}},
 		}),
 	),
-	// The closing line's leading tabs are part of the body.
+	// The closing line's leading tabs are not part of the body.
 	fileTest(
 		[]string{"if true; then\n\tfoo <<-EOF\n\t\tbar\n\tEOF\nfi"},
 		langFile(&IfClause{
@@ -2061,7 +2061,7 @@ var fileTests = []fileTestCase{
 				Redirs: []*Redirect{{
 					Op:   DashHdoc,
 					Word: litWord("EOF"),
-					Hdoc: litWord("\t\tbar\n\t"),
+					Hdoc: litWord("\t\tbar\n"),
 				}},
 			}},
 		}),
@@ -2075,7 +2075,6 @@ var fileTests = []fileTestCase{
 				Redirs: []*Redirect{{
 					Op:   DashHdoc,
 					Word: litWord("EOF"),
-					Hdoc: litWord("\t"),
 				}},
 			}},
 		}),
@@ -2270,7 +2269,7 @@ var fileTests = []fileTestCase{
 			}},
 		}),
 	),
-	// The closing line's leading tabs are part of the body.
+	// The closing line's leading tabs are not part of the body.
 	fileTest(
 		[]string{"foo <<-EOF\n\t$bar\n\t\tEOF"},
 		printsAs("foo <<-EOF\n\t$bar\nEOF"),
@@ -2279,7 +2278,7 @@ var fileTests = []fileTestCase{
 			Redirs: []*Redirect{{
 				Op:   DashHdoc,
 				Word: litWord("EOF"),
-				Hdoc: word(lit("\t"), litParamExp("bar"), lit("\n\t\t")),
+				Hdoc: word(lit("\t"), litParamExp("bar"), lit("\n")),
 			}},
 		}),
 	),
@@ -2291,7 +2290,7 @@ var fileTests = []fileTestCase{
 			Redirs: []*Redirect{{
 				Op:   DashHdoc,
 				Word: word(sglQuoted("EOF")),
-				Hdoc: litWord("\tbar\n\t\t"),
+				Hdoc: litWord("\tbar\n"),
 			}},
 		}),
 	),
@@ -2303,7 +2302,6 @@ var fileTests = []fileTestCase{
 			Redirs: []*Redirect{{
 				Op:   DashHdoc,
 				Word: word(sglQuoted("EOF")),
-				Hdoc: litWord("\t"),
 			}},
 		}),
 	),

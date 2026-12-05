@@ -1431,10 +1431,12 @@ func (p *Parser) advanceLitHdoc(r rune) {
 
 	p.tok = _Lit
 	p.newLit(r)
-	var lStart int // the start of the current line in litBs
+	var lBeg int   // the start of the current line in litBs
+	var lStart int // the same, after any skipped tabs and line continuations
 	var lPos Pos
 	for atLineStart := true; ; r = p.rune() {
 		if atLineStart {
+			lBeg = p.litLen()
 			// Like Bash, skip line continuations and, with <<-, leading tabs,
 			// in any order.
 			for lineStart && (r == escNewl || (p.quote == hdocBodyTabs && r == '\t')) {
@@ -1465,7 +1467,7 @@ func (p *Parser) advanceLitHdoc(r rune) {
 				}
 				if bytes.Equal(line, stop) {
 					p.tok = _LitWord
-					p.val = p.endLit()[:lStart]
+					p.val = p.endLit()[:lBeg]
 					if p.val == "" {
 						p.tok = _Newl
 					}
@@ -1493,6 +1495,7 @@ func (p *Parser) quotedHdocWord() *Word {
 	pos := p.nextPos()
 	stop := p.hdocStops[len(p.hdocStops)-1]
 	for ; r != runeEOF; r = p.rune() {
+		lBeg := p.litLen()
 		for p.quote == hdocBodyTabs && r == '\t' {
 			r = p.rune()
 		}
@@ -1530,7 +1533,7 @@ func (p *Parser) quotedHdocWord() *Word {
 				// ends the heredoc like any other, as in [Parser.comment].
 				p.plainNewline()
 			}
-			val := p.endLit()[:lStart]
+			val := p.endLit()[:lBeg]
 			if val == "" {
 				return nil
 			}
