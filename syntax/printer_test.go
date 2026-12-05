@@ -768,6 +768,23 @@ var printTests = []printCase{
 		"[[ a ||\n# c\n$(b) ]]",
 		"[[ a ||\n\t# c\n\t$(b) ]]",
 	},
+	// The comments before "&&", "||", and ")", and after "!", move.
+	{
+		"[[ -n a # c\n\t&& -n b ]]",
+		"[[ -n a && # c\n\t-n b ]]",
+	},
+	{
+		"time [[ -n a # c\n\t&& -n b ]]",
+		"time [[ -n a && # c\n\t-n b ]]",
+	},
+	{
+		"[[ -n a # c\n\t|| (-n b # d\n\t) ]]",
+		"[[ -n a || # c\n\t(-n b) ]] # d",
+	},
+	{
+		"[[ ! # c\n\t-n a ]]",
+		"[[ ! -n a ]] # c",
+	},
 	{
 		"((a\n)) && b",
 		"((a)) && b",
@@ -1952,6 +1969,10 @@ func TestPrintMinify(t *testing.T) {
 		{
 			"case x # c\nin 1) foo ;; esac",
 			"case x in 1)foo;esac",
+		},
+		{
+			"[[ -n a # c\n&& (-n b # d\n) && ! # e\n-n c ]]",
+			"[[ -n a &&\n(-n b) && ! -n c ]]",
 		},
 	}
 	parser := NewParser(KeepComments(true))
