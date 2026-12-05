@@ -2103,11 +2103,33 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"coproc",
-		langErr("1:1: coproc clause requires a command", LangBash),
+		langErr("1:1: coproc clause requires a command", LangBash|LangZsh),
+		flipConfirm(LangZsh), // zsh runs an empty coprocess
 	),
 	errCase(
 		"coproc\n$",
-		langErr("1:1: coproc clause requires a command", LangBash),
+		langErr("1:1: coproc clause requires a command", LangBash|LangZsh),
+		flipConfirm(LangZsh),
+	),
+	errCase(
+		"foo | coproc bar",
+		langErr("1:7: `coproc` can only be used to start a pipeline", LangZsh),
+	),
+	errCase(
+		">f coproc foo",
+		langErr("1:4: `coproc` can only be used to start a pipeline", LangZsh),
+	),
+	errCase(
+		"coproc coproc foo",
+		langErr("1:8: `coproc` can only be used to start a pipeline", LangZsh),
+	),
+	errCase(
+		"! coproc foo",
+		langErr("1:3: `coproc` cannot be negated", LangZsh),
+	),
+	errCase(
+		"coproc ! foo",
+		langErr("1:8: `!` can only be used in full statements", LangZsh),
 	),
 	errCase(
 		"coproc declare (",

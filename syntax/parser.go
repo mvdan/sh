@@ -2401,7 +2401,12 @@ func (p *Parser) getStmt(readEnd, binCmd, fnBody bool) *Stmt {
 	defer func(n int) { p.openNodes = n }(p.openNodes)
 	p.enterNode()
 	s := &Stmt{Position: p.pos}
-	if p.gotNegation(s) {
+	if p.atZshCoproc() {
+		s.Comments, p.accComs = p.accComs, nil
+		if p.coprocClause(s); p.err != nil {
+			return nil
+		}
+	} else if p.gotNegation(s) {
 		s.Comments, p.accComs = p.accComs, nil
 	} else if s = p.gotStmtPipe(s, false); s == nil || p.err != nil {
 		return nil
@@ -2599,8 +2604,16 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 				p.timeClause(s)
 			}
 		case "coproc":
-			if p.lang.in(langBashLike) { // Note that mksh lacks this one.
+			switch {
+			case p.lang.in(langBashLike): // Note that mksh lacks this one.
 				p.coprocClause(s)
+			case p.lang.in(LangZsh):
+				// Like `!`, parsed by getStmt and timeClause before a pipeline.
+				if s.Negated {
+					p.curErr("%#q cannot be negated", p.val)
+				} else {
+					p.curErr("%#q can only be used to start a pipeline", p.val)
+				}
 			}
 		case "select":
 			if p.lang.in(langBashLike | LangMirBSDKorn | LangZsh) {
@@ -3403,7 +3416,10 @@ func (p *Parser) timeClause(s *Stmt) {
 	}
 	p.enterNode()
 	st := &Stmt{Position: p.pos}
-	if p.gotNegation(st) {
+	if p.atZshCoproc() {
+		p.coprocClause(st)
+		tc.Stmt = st
+	} else if p.gotNegation(st) {
 		tc.Stmt = st
 	} else {
 		tc.Stmt = p.gotStmtPipe(st, false)
@@ -3412,19 +3428,17 @@ func (p *Parser) timeClause(s *Stmt) {
 	s.Cmd = tc
 }
 
+// coprocClause parses a coprocess, which is a single command in Bash,
+// so "coproc a | b" pipes "a" into "b", and a whole pipeline in zsh.
 func (p *Parser) coprocClause(s *Stmt) {
 	cc := &CoprocClause{Coproc: p.pos}
+	zsh := p.lang.in(LangZsh)
 	p.enterNode()
 	defer p.leaveNode()
-	// A single command, so "coproc a | b" pipes "a" into "b".
-	if p.next(); isBashCompoundCommand(p.tok, p.val) {
-		// has no name
-		cc.Stmt = p.gotStmtPipe(&Stmt{Position: p.pos}, true)
-		s.Cmd = cc
-		return
+	if p.next(); !zsh && !isBashCompoundCommand(p.tok, p.val) {
+		cc.Name = p.getWord()
 	}
-	cc.Name = p.getWord()
-	cc.Stmt = p.gotStmtPipe(&Stmt{Position: p.pos}, true)
+	cc.Stmt = p.gotStmtPipe(&Stmt{Position: p.pos}, !zsh)
 	if cc.Stmt == nil {
 		if cc.Name == nil {
 			p.posErr(cc.Coproc, "coproc clause requires a command")
@@ -3442,6 +3456,11 @@ func (p *Parser) coprocClause(s *Stmt) {
 		}
 	}
 	s.Cmd = cc
+}
+
+// atZshCoproc reports whether a zsh coproc starts here.
+func (p *Parser) atZshCoproc() bool {
+	return p.lang.in(LangZsh) && p.tok == _LitWord && p.val == "coproc"
 }
 
 func (p *Parser) letClause(s *Stmt) {

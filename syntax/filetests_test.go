@@ -6598,7 +6598,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"coproc foo bar"},
 		langFile(litStmt("coproc", "foo", "bar")),
-		langFile(&CoprocClause{Stmt: litStmt("foo", "bar")}, langBashLike),
+		langFile(&CoprocClause{Stmt: litStmt("foo", "bar")}, langBashLike|LangZsh),
 	),
 	fileTest(
 		[]string{"coproc name { foo; }"},
@@ -6606,6 +6606,7 @@ var fileTests = []fileTestCase{
 			Name: litWord("name"),
 			Stmt: stmt(block(litStmt("foo"))),
 		}, LangBash),
+		langErr2("1:20: `}` can only be used to close a block", LangZsh),
 	),
 	fileTest(
 		[]string{"coproc $namevar { foo; }"},
@@ -6616,19 +6617,19 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"coproc foo", "coproc foo;"},
-		langFile(&CoprocClause{Stmt: litStmt("foo")}, LangBash),
+		langFile(&CoprocClause{Stmt: litStmt("foo")}, LangBash|LangZsh),
 	),
 	fileTest(
 		[]string{"coproc { foo; }"},
 		langFile(&CoprocClause{
 			Stmt: stmt(block(litStmt("foo"))),
-		}, LangBash),
+		}, LangBash|LangZsh),
 	),
 	fileTest(
 		[]string{"coproc (foo)"},
 		langFile(&CoprocClause{
 			Stmt: stmt(subshell(litStmt("foo"))),
-		}, LangBash),
+		}, LangBash|LangZsh),
 	),
 	fileTest(
 		// Bash's coprocess is a single command, piped into the rest.
@@ -6638,6 +6639,11 @@ var fileTests = []fileTestCase{
 			X:  stmt(&CoprocClause{Stmt: litStmt("name", "foo")}),
 			Y:  litStmt("bar"),
 		}, LangBash),
+		langFile(&CoprocClause{Stmt: stmt(&BinaryCmd{
+			Op: Pipe,
+			X:  litStmt("name", "foo"),
+			Y:  litStmt("bar"),
+		})}, LangZsh),
 	),
 	fileTest(
 		[]string{"coproc { foo; } | bar"},
@@ -6646,6 +6652,11 @@ var fileTests = []fileTestCase{
 			X:  stmt(&CoprocClause{Stmt: stmt(block(litStmt("foo")))}),
 			Y:  litStmt("bar"),
 		}, LangBash),
+		langFile(&CoprocClause{Stmt: stmt(&BinaryCmd{
+			Op: Pipe,
+			X:  stmt(block(litStmt("foo"))),
+			Y:  litStmt("bar"),
+		})}, LangZsh),
 	),
 	fileTest(
 		[]string{"coproc name { foo; } >f | bar"},
@@ -6662,10 +6673,47 @@ var fileTests = []fileTestCase{
 		}, LangBash),
 	),
 	fileTest(
+		[]string{"coproc foo | bar && baz", "coproc foo |\nbar &&\nbaz"},
+		langFile(&BinaryCmd{
+			Op: AndStmt,
+			X: stmt(&BinaryCmd{
+				Op: Pipe,
+				X:  stmt(&CoprocClause{Stmt: litStmt("foo")}),
+				Y:  litStmt("bar"),
+			}),
+			Y: litStmt("baz"),
+		}, LangBash),
+		langFile(&BinaryCmd{
+			Op: AndStmt,
+			X: stmt(&CoprocClause{Stmt: stmt(&BinaryCmd{
+				Op: Pipe,
+				X:  litStmt("foo"),
+				Y:  litStmt("bar"),
+			})}),
+			Y: litStmt("baz"),
+		}, LangZsh),
+	),
+	fileTest(
+		[]string{"coproc foo |& bar"},
+		langFile(&CoprocClause{Stmt: stmt(&BinaryCmd{
+			Op: PipeAll,
+			X:  litStmt("foo"),
+			Y:  litStmt("bar"),
+		})}, LangZsh),
+	),
+	fileTest(
+		[]string{"time coproc foo | bar"},
+		langFile(&TimeClause{Stmt: stmt(&CoprocClause{Stmt: stmt(&BinaryCmd{
+			Op: Pipe,
+			X:  litStmt("foo"),
+			Y:  litStmt("bar"),
+		})})}, LangZsh),
+	),
+	fileTest(
 		[]string{"coproc $()", "coproc ``"},
 		langFile(&CoprocClause{Stmt: stmt(call(
 			word(cmdSubst()),
-		))}, LangBash),
+		))}, LangBash|LangZsh),
 	),
 	fileTest(
 		[]string{`let i++`},

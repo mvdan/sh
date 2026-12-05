@@ -1190,9 +1190,10 @@ func (c *TimeClause) End() Pos {
 	return posAddCol(c.Time, len("time"))
 }
 
-// CoprocClause represents a Bash coproc clause.
+// CoprocClause represents a Bash or Zsh coproc clause.
 //
-// This node will only appear with [LangBash].
+// This node will only appear with [LangBash] and [LangZsh].
+// With [LangZsh], Name is nil, and Stmt may be a whole pipeline.
 type CoprocClause struct {
 	Coproc Pos
 	Name   *Word
