@@ -46,22 +46,19 @@ func TestOperatorJSON(t *testing.T) {
 				if i == 0 {
 					// The zero value means no operator, as in [syntax.ParamExp.Names].
 					str = ""
-				} else {
-					dst := reflect.New(typ).Interface().(encoding.TextUnmarshaler)
-					if err := dst.UnmarshalText([]byte(str)); err != nil {
-						continue
-					}
+				} else if err := reflect.New(typ).Interface().(encoding.TextUnmarshaler).UnmarshalText([]byte(str)); err != nil {
+					_, err := json.Marshal(op.Interface())
+					qt.Assert(t, qt.ErrorMatches(err, fmt.Sprintf(".*: invalid %s: %d", typ.Name(), i)))
+					continue
 				}
 				count++
 				data, err := json.Marshal(op.Interface())
 				qt.Assert(t, qt.IsNil(err))
-				var enc any
-				qt.Assert(t, qt.IsNil(json.Unmarshal(data, &enc)))
-				// Operators encode as numbers, which they do not decode from.
-				qt.Assert(t, qt.Equals(enc, any(float64(i))), qt.Commentf("%q", str))
+				qt.Assert(t, qt.JSONEquals(data, str))
 				got := reflect.New(typ)
 				err = json.Unmarshal(data, got.Interface())
-				qt.Assert(t, qt.IsNotNil(err), qt.Commentf("%q", str))
+				qt.Assert(t, qt.IsNil(err))
+				qt.Assert(t, qt.Equals(got.Elem().Interface(), op.Interface()))
 			}
 			qt.Assert(t, qt.IsTrue(count > 1))
 		})

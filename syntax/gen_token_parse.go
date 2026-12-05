@@ -3,8 +3,9 @@
 
 //go:build ignore
 
-// gen_token_parse emits tokens_parse.go with an [encoding.TextUnmarshaler]
-// implementation per exported operator type declared in tokens.go.
+// gen_token_parse emits tokens_parse.go with [encoding.TextMarshaler] and
+// [encoding.TextUnmarshaler] implementations per exported operator type
+// declared in tokens.go.
 package main
 
 import (
@@ -132,8 +133,23 @@ package syntax
 
 import "fmt"
 {{range .}}
+func (o {{.Name}}) MarshalText() ([]byte, error) {
+	switch o {
+	case 0:
+		return nil, nil
+{{- range .Entries}}
+	case {{.Name}}:
+		return []byte({{printf "%q" .Str}}), nil
+{{- end}}
+	default:
+		return nil, fmt.Errorf("invalid {{.Name}}: %d", o)
+	}
+}
+
 func (o *{{.Name}}) UnmarshalText(text []byte) error {
 	switch string(text) {
+	case "":
+		*o = 0
 {{- range .Entries}}
 	case {{printf "%q" .Str}}:
 		*o = {{.Name}}

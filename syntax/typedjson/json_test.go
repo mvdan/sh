@@ -181,6 +181,7 @@ func TestDecodeErrors(t *testing.T) {
 		{"PosFractionField", `{"Type":"Lit","ValuePos":{"Offset":1.5,"Line":1,"Col":1}}`, `the position field "Offset" is out of range: 1.5`},
 
 		{"UnknownOperator", `{"Type":"ExtGlob","Op":"x"}`, `invalid GlobOperator: "x"`},
+		{"EmptyOperator", `{"Type":"ExtGlob","Op":""}`, `invalid GlobOperator: ""`},
 		{"NumberIntoOperator", `{"Type":"ExtGlob","Op":3}`, "cannot decode JSON number into syntax.GlobOperator; a string is required"},
 		{"OptStateOverflow", `{"Type":"ParamExp","Split":300}`, "cannot decode the JSON number 300 into syntax.OptState"},
 		{"OptStateNegative", `{"Type":"ParamExp","Split":-1}`, "cannot decode the JSON number -1 into syntax.OptState"},

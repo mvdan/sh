@@ -4,8 +4,49 @@ package syntax
 
 import "fmt"
 
+func (o RedirOperator) MarshalText() ([]byte, error) {
+	switch o {
+	case 0:
+		return nil, nil
+	case RdrOut:
+		return []byte(">"), nil
+	case AppOut:
+		return []byte(">>"), nil
+	case RdrIn:
+		return []byte("<"), nil
+	case RdrInOut:
+		return []byte("<>"), nil
+	case DplIn:
+		return []byte("<&"), nil
+	case DplOut:
+		return []byte(">&"), nil
+	case RdrClob:
+		return []byte(">|"), nil
+	case AppClob:
+		return []byte(">>|"), nil
+	case Hdoc:
+		return []byte("<<"), nil
+	case DashHdoc:
+		return []byte("<<-"), nil
+	case WordHdoc:
+		return []byte("<<<"), nil
+	case RdrAll:
+		return []byte("&>"), nil
+	case RdrAllClob:
+		return []byte("&>|"), nil
+	case AppAll:
+		return []byte("&>>"), nil
+	case AppAllClob:
+		return []byte("&>>|"), nil
+	default:
+		return nil, fmt.Errorf("invalid RedirOperator: %d", o)
+	}
+}
+
 func (o *RedirOperator) UnmarshalText(text []byte) error {
 	switch string(text) {
+	case "":
+		*o = 0
 	case ">":
 		*o = RdrOut
 	case ">>":
@@ -42,8 +83,25 @@ func (o *RedirOperator) UnmarshalText(text []byte) error {
 	return nil
 }
 
+func (o ProcOperator) MarshalText() ([]byte, error) {
+	switch o {
+	case 0:
+		return nil, nil
+	case CmdIn:
+		return []byte("<("), nil
+	case CmdInTemp:
+		return []byte("=("), nil
+	case CmdOut:
+		return []byte(">("), nil
+	default:
+		return nil, fmt.Errorf("invalid ProcOperator: %d", o)
+	}
+}
+
 func (o *ProcOperator) UnmarshalText(text []byte) error {
 	switch string(text) {
+	case "":
+		*o = 0
 	case "<(":
 		*o = CmdIn
 	case "=(":
@@ -56,8 +114,29 @@ func (o *ProcOperator) UnmarshalText(text []byte) error {
 	return nil
 }
 
+func (o GlobOperator) MarshalText() ([]byte, error) {
+	switch o {
+	case 0:
+		return nil, nil
+	case GlobZeroOrOne:
+		return []byte("?("), nil
+	case GlobZeroOrMore:
+		return []byte("*("), nil
+	case GlobOneOrMore:
+		return []byte("+("), nil
+	case GlobOne:
+		return []byte("@("), nil
+	case GlobExcept:
+		return []byte("!("), nil
+	default:
+		return nil, fmt.Errorf("invalid GlobOperator: %d", o)
+	}
+}
+
 func (o *GlobOperator) UnmarshalText(text []byte) error {
 	switch string(text) {
+	case "":
+		*o = 0
 	case "?(":
 		*o = GlobZeroOrOne
 	case "*(":
@@ -74,8 +153,27 @@ func (o *GlobOperator) UnmarshalText(text []byte) error {
 	return nil
 }
 
+func (o BinCmdOperator) MarshalText() ([]byte, error) {
+	switch o {
+	case 0:
+		return nil, nil
+	case AndStmt:
+		return []byte("&&"), nil
+	case OrStmt:
+		return []byte("||"), nil
+	case Pipe:
+		return []byte("|"), nil
+	case PipeAll:
+		return []byte("|&"), nil
+	default:
+		return nil, fmt.Errorf("invalid BinCmdOperator: %d", o)
+	}
+}
+
 func (o *BinCmdOperator) UnmarshalText(text []byte) error {
 	switch string(text) {
+	case "":
+		*o = 0
 	case "&&":
 		*o = AndStmt
 	case "||":
@@ -90,8 +188,27 @@ func (o *BinCmdOperator) UnmarshalText(text []byte) error {
 	return nil
 }
 
+func (o CaseOperator) MarshalText() ([]byte, error) {
+	switch o {
+	case 0:
+		return nil, nil
+	case Break:
+		return []byte(";;"), nil
+	case Fallthrough:
+		return []byte(";&"), nil
+	case Resume:
+		return []byte(";;&"), nil
+	case ResumeKorn:
+		return []byte(";|"), nil
+	default:
+		return nil, fmt.Errorf("invalid CaseOperator: %d", o)
+	}
+}
+
 func (o *CaseOperator) UnmarshalText(text []byte) error {
 	switch string(text) {
+	case "":
+		*o = 0
 	case ";;":
 		*o = Break
 	case ";&":
@@ -106,8 +223,23 @@ func (o *CaseOperator) UnmarshalText(text []byte) error {
 	return nil
 }
 
+func (o ParNamesOperator) MarshalText() ([]byte, error) {
+	switch o {
+	case 0:
+		return nil, nil
+	case NamesPrefix:
+		return []byte("*"), nil
+	case NamesPrefixWords:
+		return []byte("@"), nil
+	default:
+		return nil, fmt.Errorf("invalid ParNamesOperator: %d", o)
+	}
+}
+
 func (o *ParNamesOperator) UnmarshalText(text []byte) error {
 	switch string(text) {
+	case "":
+		*o = 0
 	case "*":
 		*o = NamesPrefix
 	case "@":
@@ -118,8 +250,59 @@ func (o *ParNamesOperator) UnmarshalText(text []byte) error {
 	return nil
 }
 
+func (o ParExpOperator) MarshalText() ([]byte, error) {
+	switch o {
+	case 0:
+		return nil, nil
+	case AlternateUnset:
+		return []byte("+"), nil
+	case AlternateUnsetOrNull:
+		return []byte(":+"), nil
+	case DefaultUnset:
+		return []byte("-"), nil
+	case DefaultUnsetOrNull:
+		return []byte(":-"), nil
+	case ErrorUnset:
+		return []byte("?"), nil
+	case ErrorUnsetOrNull:
+		return []byte(":?"), nil
+	case AssignUnset:
+		return []byte("="), nil
+	case AssignUnsetOrNull:
+		return []byte(":="), nil
+	case RemSmallSuffix:
+		return []byte("%"), nil
+	case RemLargeSuffix:
+		return []byte("%%"), nil
+	case RemSmallPrefix:
+		return []byte("#"), nil
+	case RemLargePrefix:
+		return []byte("##"), nil
+	case MatchEmpty:
+		return []byte(":#"), nil
+	case ArrayExclude:
+		return []byte(":|"), nil
+	case ArrayIntersect:
+		return []byte(":*"), nil
+	case UpperFirst:
+		return []byte("^"), nil
+	case UpperAll:
+		return []byte("^^"), nil
+	case LowerFirst:
+		return []byte(","), nil
+	case LowerAll:
+		return []byte(",,"), nil
+	case OtherParamOps:
+		return []byte("@"), nil
+	default:
+		return nil, fmt.Errorf("invalid ParExpOperator: %d", o)
+	}
+}
+
 func (o *ParExpOperator) UnmarshalText(text []byte) error {
 	switch string(text) {
+	case "":
+		*o = 0
 	case "+":
 		*o = AlternateUnset
 	case ":+":
@@ -166,8 +349,31 @@ func (o *ParExpOperator) UnmarshalText(text []byte) error {
 	return nil
 }
 
+func (o UnAritOperator) MarshalText() ([]byte, error) {
+	switch o {
+	case 0:
+		return nil, nil
+	case Not:
+		return []byte("!"), nil
+	case BitNegation:
+		return []byte("~"), nil
+	case Inc:
+		return []byte("++"), nil
+	case Dec:
+		return []byte("--"), nil
+	case Plus:
+		return []byte("+"), nil
+	case Minus:
+		return []byte("-"), nil
+	default:
+		return nil, fmt.Errorf("invalid UnAritOperator: %d", o)
+	}
+}
+
 func (o *UnAritOperator) UnmarshalText(text []byte) error {
 	switch string(text) {
+	case "":
+		*o = 0
 	case "!":
 		*o = Not
 	case "~":
@@ -186,8 +392,95 @@ func (o *UnAritOperator) UnmarshalText(text []byte) error {
 	return nil
 }
 
+func (o BinAritOperator) MarshalText() ([]byte, error) {
+	switch o {
+	case 0:
+		return nil, nil
+	case Add:
+		return []byte("+"), nil
+	case Sub:
+		return []byte("-"), nil
+	case Mul:
+		return []byte("*"), nil
+	case Quo:
+		return []byte("/"), nil
+	case Rem:
+		return []byte("%"), nil
+	case Pow:
+		return []byte("**"), nil
+	case Eql:
+		return []byte("=="), nil
+	case Gtr:
+		return []byte(">"), nil
+	case Lss:
+		return []byte("<"), nil
+	case Neq:
+		return []byte("!="), nil
+	case Leq:
+		return []byte("<="), nil
+	case Geq:
+		return []byte(">="), nil
+	case And:
+		return []byte("&"), nil
+	case Or:
+		return []byte("|"), nil
+	case Xor:
+		return []byte("^"), nil
+	case Shr:
+		return []byte(">>"), nil
+	case Shl:
+		return []byte("<<"), nil
+	case AndArit:
+		return []byte("&&"), nil
+	case OrArit:
+		return []byte("||"), nil
+	case XorBool:
+		return []byte("^^"), nil
+	case Comma:
+		return []byte(","), nil
+	case TernQuest:
+		return []byte("?"), nil
+	case TernColon:
+		return []byte(":"), nil
+	case Assgn:
+		return []byte("="), nil
+	case AddAssgn:
+		return []byte("+="), nil
+	case SubAssgn:
+		return []byte("-="), nil
+	case MulAssgn:
+		return []byte("*="), nil
+	case QuoAssgn:
+		return []byte("/="), nil
+	case RemAssgn:
+		return []byte("%="), nil
+	case AndAssgn:
+		return []byte("&="), nil
+	case OrAssgn:
+		return []byte("|="), nil
+	case XorAssgn:
+		return []byte("^="), nil
+	case ShlAssgn:
+		return []byte("<<="), nil
+	case ShrAssgn:
+		return []byte(">>="), nil
+	case AndBoolAssgn:
+		return []byte("&&="), nil
+	case OrBoolAssgn:
+		return []byte("||="), nil
+	case XorBoolAssgn:
+		return []byte("^^="), nil
+	case PowAssgn:
+		return []byte("**="), nil
+	default:
+		return nil, fmt.Errorf("invalid BinAritOperator: %d", o)
+	}
+}
+
 func (o *BinAritOperator) UnmarshalText(text []byte) error {
 	switch string(text) {
+	case "":
+		*o = 0
 	case "+":
 		*o = Add
 	case "-":
@@ -270,8 +563,71 @@ func (o *BinAritOperator) UnmarshalText(text []byte) error {
 	return nil
 }
 
+func (o UnTestOperator) MarshalText() ([]byte, error) {
+	switch o {
+	case 0:
+		return nil, nil
+	case TsExists:
+		return []byte("-e"), nil
+	case TsRegFile:
+		return []byte("-f"), nil
+	case TsDirect:
+		return []byte("-d"), nil
+	case TsCharSp:
+		return []byte("-c"), nil
+	case TsBlckSp:
+		return []byte("-b"), nil
+	case TsNmPipe:
+		return []byte("-p"), nil
+	case TsSocket:
+		return []byte("-S"), nil
+	case TsSmbLink:
+		return []byte("-L"), nil
+	case TsSticky:
+		return []byte("-k"), nil
+	case TsGIDSet:
+		return []byte("-g"), nil
+	case TsUIDSet:
+		return []byte("-u"), nil
+	case TsGrpOwn:
+		return []byte("-G"), nil
+	case TsUsrOwn:
+		return []byte("-O"), nil
+	case TsModif:
+		return []byte("-N"), nil
+	case TsRead:
+		return []byte("-r"), nil
+	case TsWrite:
+		return []byte("-w"), nil
+	case TsExec:
+		return []byte("-x"), nil
+	case TsNoEmpty:
+		return []byte("-s"), nil
+	case TsFdTerm:
+		return []byte("-t"), nil
+	case TsEmpStr:
+		return []byte("-z"), nil
+	case TsNempStr:
+		return []byte("-n"), nil
+	case TsOptSet:
+		return []byte("-o"), nil
+	case TsVarSet:
+		return []byte("-v"), nil
+	case TsRefVar:
+		return []byte("-R"), nil
+	case TsNot:
+		return []byte("!"), nil
+	case TsParen:
+		return []byte("("), nil
+	default:
+		return nil, fmt.Errorf("invalid UnTestOperator: %d", o)
+	}
+}
+
 func (o *UnTestOperator) UnmarshalText(text []byte) error {
 	switch string(text) {
+	case "":
+		*o = 0
 	case "-e":
 		*o = TsExists
 	case "-f":
@@ -330,8 +686,53 @@ func (o *UnTestOperator) UnmarshalText(text []byte) error {
 	return nil
 }
 
+func (o BinTestOperator) MarshalText() ([]byte, error) {
+	switch o {
+	case 0:
+		return nil, nil
+	case TsReMatch:
+		return []byte("=~"), nil
+	case TsNewer:
+		return []byte("-nt"), nil
+	case TsOlder:
+		return []byte("-ot"), nil
+	case TsDevIno:
+		return []byte("-ef"), nil
+	case TsEql:
+		return []byte("-eq"), nil
+	case TsNeq:
+		return []byte("-ne"), nil
+	case TsLeq:
+		return []byte("-le"), nil
+	case TsGeq:
+		return []byte("-ge"), nil
+	case TsLss:
+		return []byte("-lt"), nil
+	case TsGtr:
+		return []byte("-gt"), nil
+	case AndTest:
+		return []byte("&&"), nil
+	case OrTest:
+		return []byte("||"), nil
+	case TsMatchShort:
+		return []byte("="), nil
+	case TsMatch:
+		return []byte("=="), nil
+	case TsNoMatch:
+		return []byte("!="), nil
+	case TsBefore:
+		return []byte("<"), nil
+	case TsAfter:
+		return []byte(">"), nil
+	default:
+		return nil, fmt.Errorf("invalid BinTestOperator: %d", o)
+	}
+}
+
 func (o *BinTestOperator) UnmarshalText(text []byte) error {
 	switch string(text) {
+	case "":
+		*o = 0
 	case "=~":
 		*o = TsReMatch
 	case "-nt":

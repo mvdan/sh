@@ -420,7 +420,11 @@ func decodeValue(val reflect.Value, enc any) error {
 			break
 		}
 		// Operators are encoded as their syntax form, such as "&&".
+		// The zero value is omitted rather than encoded as empty text.
 		if u, ok := textUnmarshaler(val); ok {
+			if enc == "" {
+				return fmt.Errorf("invalid %s: %q", val.Type().Name(), enc)
+			}
 			return u.UnmarshalText([]byte(enc))
 		}
 		return fmt.Errorf("cannot decode JSON string into %s", val.Type())
