@@ -982,6 +982,7 @@ type CaseItem struct {
 	Op       CaseOperator
 	OpPos    Pos // unset if it was finished by "esac"
 	Lparen   Pos // unset if the patterns have no optional opening "("
+	Rparen   Pos // closing ")" of the patterns
 	Comments []Comment
 	Patterns []*Word
 
@@ -999,7 +1000,10 @@ func (c *CaseItem) End() Pos {
 	if c.OpPos.IsValid() {
 		return posAddCol(c.OpPos, len(c.Op.String()))
 	}
-	return stmtsEnd(c.Stmts, c.Last)
+	if end := stmtsEnd(c.Stmts, c.Last); end.IsValid() {
+		return end
+	}
+	return posAddCol(c.Rparen, 1)
 }
 
 // TestClause represents a Bash extended test clause.

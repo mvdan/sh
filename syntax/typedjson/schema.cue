@@ -403,6 +403,7 @@ _node: {
 	Op?:       #CaseOperator
 	OpPos?:    #Pos
 	Lparen?:   #Pos
+	Rparen?:   #Pos
 	Comments?: [...#Comment]
 	Patterns?: [...#Word]
 	Stmts?:    [...#Stmt]

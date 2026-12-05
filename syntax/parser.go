@@ -3129,6 +3129,7 @@ func (p *Parser) caseItems(stop string) (items []*CaseItem) {
 				p.zshCaseGroup(ci)
 			}
 			if p.tok == rightParen {
+				ci.Rparen = p.pos
 				break
 			}
 			if !p.got(or) {
@@ -3140,6 +3141,7 @@ func (p *Parser) caseItems(stop string) (items []*CaseItem) {
 				p.curErr("case patterns must consist of words")
 			}
 			ci.Patterns = append(ci.Patterns, p.wordOne(&Lit{ValuePos: recoveredPos}))
+			ci.Rparen = recoveredPos
 		}
 		old := p.preNested(switchCase)
 		p.next()

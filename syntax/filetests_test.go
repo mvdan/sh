@@ -8170,6 +8170,7 @@ func (c sanityChecker) visit(node Node) bool {
 		if node.Lparen.IsValid() {
 			c.checkPos(node, node.Lparen, "(")
 		}
+		c.checkPos(node, node.Rparen, ")")
 		if node.OpPos.IsValid() {
 			c.checkPos(node, node.OpPos, node.Op.String(), "esac")
 		}

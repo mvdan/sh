@@ -3234,11 +3234,11 @@ func TestNodeEnd(t *testing.T) {
 		node string // type name of the first node of that type
 		want string // as printed by [Pos.String]
 	}{
-		// A case item without commands nor an operator has an invalid end.
-		{LangBash, "case a in b) esac", "CaseItem", "?:?"},
-		{LangBash, "case a in b ) esac", "CaseItem", "?:?"},
-		{LangBash, "case a in (b\\\n) esac", "CaseItem", "?:?"},
-		{LangBash, "case a in b)\nesac", "CaseItem", "?:?"},
+		// A case item without commands nor an operator ends after its ")".
+		{LangBash, "case a in b) esac", "CaseItem", "1:13"},
+		{LangBash, "case a in b ) esac", "CaseItem", "1:14"},
+		{LangBash, "case a in (b\\\n) esac", "CaseItem", "2:2"},
+		{LangBash, "case a in b)\nesac", "CaseItem", "1:13"},
 		// Otherwise, it ends with its last command or its operator.
 		{LangBash, "case a in b) c\nesac", "CaseItem", "1:15"},
 		{LangBash, "case a in b) ;; esac", "CaseItem", "1:16"},
@@ -3392,7 +3392,7 @@ func TestParseRecoverErrors(t *testing.T) {
 		},
 		{
 			src:         "case x in (",
-			wantMissing: 2,
+			wantMissing: 3,
 		},
 		{
 			src:     "badsyntax)",

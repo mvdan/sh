@@ -561,6 +561,9 @@
                 "Pos": {
                     "$ref": "#/$defs/Pos"
                 },
+                "Rparen": {
+                    "$ref": "#/$defs/Pos"
+                },
                 "Stmts": {
                     "type": "array",
                     "items": {

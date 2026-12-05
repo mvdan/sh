@@ -2497,6 +2497,11 @@
 							"Line": 15,
 							"Col": 20
 						},
+						"Rparen": {
+							"Offset": 232,
+							"Line": 15,
+							"Col": 14
+						},
 						"Patterns": [
 							{
 								"Pos": {
@@ -3985,6 +3990,11 @@
 							"Offset": 379,
 							"Line": 31,
 							"Col": 11
+						},
+						"Rparen": {
+							"Offset": 383,
+							"Line": 31,
+							"Col": 15
 						},
 						"Patterns": [
 							{
