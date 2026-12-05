@@ -1157,7 +1157,11 @@ func (s *ProcSubst) End() Pos { return posAddCol(s.Rparen, 1) }
 // TimeClause represents a Bash time clause. PosixFormat corresponds to the -p
 // flag.
 //
-// This node will only appear with [LangBash] and [LangMirBSDKorn].
+// In Bash, a time clause can only start a pipeline, so "foo | time bar" runs a
+// "time" command. mksh and Zsh also accept one after "|", timing the rest of
+// the pipeline.
+//
+// This node will only appear with [LangBash], [LangMirBSDKorn], and [LangZsh].
 type TimeClause struct {
 	Time        Pos
 	PosixFormat bool

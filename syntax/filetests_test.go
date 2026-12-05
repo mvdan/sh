@@ -6484,7 +6484,7 @@ var fileTests = []fileTestCase{
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 	),
 	// mksh and zsh time the rest of the pipeline after `|`, while Bash runs
-	// `time` as a command name there, yet it times the rest with Bash too.
+	// `time` as a command name there.
 	fileTest(
 		[]string{"foo | time bar | baz"},
 		langFile(&BinaryCmd{
@@ -6495,7 +6495,7 @@ var fileTests = []fileTestCase{
 				Y:  litStmt("time", "bar"),
 			}),
 			Y: litStmt("baz"),
-		}, LangPOSIX),
+		}, LangPOSIX|LangBash),
 		langFile(&BinaryCmd{
 			Op: Pipe,
 			X:  litStmt("foo"),
@@ -6504,7 +6504,7 @@ var fileTests = []fileTestCase{
 				X:  litStmt("bar"),
 				Y:  litStmt("baz"),
 			})}),
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
 		[]string{"time\nfoo"},

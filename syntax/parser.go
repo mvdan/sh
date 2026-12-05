@@ -2565,7 +2565,11 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 				p.declClause(s, nil)
 			}
 		case "time":
-			if p.lang.in(langBashLike | LangMirBSDKorn | LangZsh) {
+			// Bash's grammar only has `time` before a whole pipeline, so it is
+			// a command name after a pipe, even though its manual lists `time`
+			// among the words reserved as the first word of any command.
+			// mksh and zsh time the rest of the pipeline instead.
+			if p.lang.in(LangMirBSDKorn|LangZsh) || (p.lang.in(langBashLike) && !binCmd) {
 				p.timeClause(s)
 			}
 		case "coproc":
