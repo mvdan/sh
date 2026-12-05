@@ -6481,10 +6481,23 @@ var fileTests = []fileTestCase{
 		langFile(litStmt("time", "-a"), LangPOSIX),
 		langFile(&TimeClause{Stmt: litStmt("-a")}, LangBash|LangMirBSDKorn|LangZsh),
 	),
+	// Bash takes `--` after `time` or `time -p` as part of the keyword, while
+	// mksh and zsh take it as a word, yet Bash parses it as a word too.
 	fileTest(
 		[]string{"time --"},
 		langFile(litStmt("time", "--"), LangPOSIX),
 		langFile(&TimeClause{Stmt: litStmt("--")}, LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"time -p -- foo"},
+		langFile(&TimeClause{
+			PosixFormat: true,
+			Stmt:        litStmt("--", "foo"),
+		}, LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"time -- ! foo"},
+		langFile(&TimeClause{Stmt: litStmt("--", "!", "foo")}, LangBash|LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
 		[]string{"time foo"},
