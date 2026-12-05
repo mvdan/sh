@@ -3079,6 +3079,9 @@ func (p *Parser) caseClause(s *Stmt) {
 	}
 	end := "esac"
 	p.got(_Newl)
+	// Like the comments in a for clause's header,
+	// the comments before "in" belong to its statement.
+	s.Comments, p.accComs = append(s.Comments, p.accComs...), nil
 	if pos, ok := p.gotRsrv("{"); ok {
 		cc.In = pos
 		cc.Braces = true

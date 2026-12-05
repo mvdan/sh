@@ -1380,6 +1380,16 @@ func (p *Printer) heldNewlines(pos Pos, coms *[]Comment) {
 	p.newlines(pos)
 }
 
+// heldBreak is like [Printer.heldNewlines] if any of the held back comments
+// in coms come before pos, reporting whether they did.
+func (p *Printer) heldBreak(pos Pos, coms *[]Comment) bool {
+	if len(*coms) == 0 || !pos.After((*coms)[0].Pos()) {
+		return false
+	}
+	p.heldNewlines(pos, coms)
+	return true
+}
+
 func (p *Printer) testExprSameLine(expr TestExpr, coms *[]Comment) {
 	p.advanceLine(expr.Pos().Line())
 	switch expr := expr.(type) {
@@ -1751,8 +1761,14 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		p.wordJoin(cmd.Args)
 	case *CaseClause:
 		p.w.WriteString("case ")
+		coms, after := p.holdComments(cmd.Case, cmd.In)
 		p.word(cmd.Word)
-		p.w.WriteString(" in")
+		// Comments before "in" must end their line.
+		if !p.heldBreak(cmd.In, &coms) {
+			p.space()
+		}
+		p.w.WriteString("in")
+		p.pendingComments = append(p.pendingComments, after...)
 		p.advanceLine(cmd.In.Line())
 		p.wantSpace = spaceRequired
 		if p.swtCaseIndent {
@@ -1844,11 +1860,8 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		p.incLevel()
 		p.testExpr(cmd.X, &coms)
 		p.decLevel()
-		if len(coms) > 0 {
-			// Comments right before "]]" must end their line.
-			p.comments(coms...)
-			p.newlines(cmd.Right)
-		}
+		// Comments right before "]]" must end their line.
+		p.heldBreak(cmd.Right, &coms)
 		p.spacedString("]]", cmd.Right)
 		p.pendingComments = append(p.pendingComments, after...)
 	case *DeclClause:
