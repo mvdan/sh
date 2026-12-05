@@ -3246,9 +3246,9 @@ func TestNodeEnd(t *testing.T) {
 		// An assignment without a value ends after its "=" or "+=".
 		{LangBash, "a=", "Assign", "1:3"},
 		{LangBash, "a[1]=", "Assign", "1:6"},
-		{LangBash, "a+=", "Assign", "1:3"},          // one column short
-		{LangBash, "a[1]+=", "Assign", "1:6"},       // one column short
-		{LangBash, "declare a+=", "Assign", "1:11"}, // one column short
+		{LangBash, "a+=", "Assign", "1:4"},
+		{LangBash, "a[1]+=", "Assign", "1:7"},
+		{LangBash, "declare a+=", "Assign", "1:12"},
 		{LangBash, "a+=b", "Assign", "1:5"},
 	}
 	for _, tc := range tests {

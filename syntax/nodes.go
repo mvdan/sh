@@ -323,16 +323,17 @@ func (a *Assign) End() Pos {
 	if a.Array != nil {
 		return a.Array.End()
 	}
+	end := a.Name.End()
 	if a.Index != nil {
-		if a.Naked {
-			return posAddCol(a.Index.End(), len("]"))
-		}
-		return posAddCol(a.Index.End(), len("]="))
+		end = posAddCol(a.Index.End(), len("]"))
 	}
-	if a.Naked {
-		return a.Name.End()
+	switch {
+	case a.Naked:
+		return end
+	case a.Append:
+		return posAddCol(end, len("+="))
 	}
-	return posAddCol(a.Name.End(), 1)
+	return posAddCol(end, len("="))
 }
 
 // Redirect represents an input/output redirection.
