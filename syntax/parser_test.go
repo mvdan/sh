@@ -3242,6 +3242,14 @@ func TestNodeEnd(t *testing.T) {
 		// Otherwise, it ends with its last command or its operator.
 		{LangBash, "case a in b) c\nesac", "CaseItem", "1:15"},
 		{LangBash, "case a in b) ;; esac", "CaseItem", "1:16"},
+
+		// An assignment without a value ends after its "=" or "+=".
+		{LangBash, "a=", "Assign", "1:3"},
+		{LangBash, "a[1]=", "Assign", "1:6"},
+		{LangBash, "a+=", "Assign", "1:3"},          // one column short
+		{LangBash, "a[1]+=", "Assign", "1:6"},       // one column short
+		{LangBash, "declare a+=", "Assign", "1:11"}, // one column short
+		{LangBash, "a+=b", "Assign", "1:5"},
 	}
 	for _, tc := range tests {
 		t.Run(fmt.Sprintf("%q", tc.in), func(t *testing.T) {
