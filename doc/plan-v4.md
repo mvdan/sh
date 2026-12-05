@@ -377,8 +377,7 @@ So each level gets its own node:
   `Body`; and `TestDecl.Body`. Bash requires a compound command as a
   function body, but dash, mksh, and Zsh accept `f() echo hi`, and mksh
   also accepts `f() ! a | b`. Zsh's `coproc` takes a whole pipeline, as in
-  `coproc a | b`, which v3 does not parse with `LangZsh`, while Bash's
-  takes a single command.
+  `coproc a | b`, while Bash's takes a single command.
 
 The tree gets no deeper for common code, and flatter for some, counting
 the nodes between a list and the command node in it:
@@ -1145,7 +1144,6 @@ a design change above, the section is linked instead.
    - new formatting behaviors, such as aligning array elements (#678);
    - resolving `/dev/stderr` and friends to the shell's own streams;
    - running `((echo a); (echo b))` as nested subshells, as Bash does;
-   - parsing zsh's `coproc`, which takes a pipeline;
    - accepting `a=1 let b=(1+2)`, `$(( ))`, `cat <<$x`, and `a=([0]+=2)`;
    - keeping quotes and expansions inside extended globs, so that
      `x=a; case a in @($x|b))` matches;
