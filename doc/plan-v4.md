@@ -342,10 +342,7 @@ So each level gets its own node:
   `a && for i in x  # c` with `do` on the next line, and after its
   terminator. The printer already splits such a list by position.
   Per-node comment fields cannot cover the headers of every compound
-  command, and neither would one list on the file like `go/ast` has. This
-  is where v3 loses comments today: `case x  # c` with `in` on the next
-  line prints the comment after the first pattern, and `[[ a  # c` with
-  `&& b ]]` on the next line moves it after the `&&` (#1019).
+  command, and neither would one list on the file like `go/ast` has.
 - `Pipeline` replaces `BinaryCmd` for `|` and `|&`, with the same `Cmds`
   and `Ops` lists, and holds the positions of `!` and `time`, replacing
   `Stmt.Negated` and `TimeClause`. Positions rather than booleans keep
@@ -1154,8 +1151,6 @@ a design change above, the section is linked instead.
      `x=a; case a in @($x|b))` matches;
    - printing `exec {a[$i]}>f` without changing its meaning;
    - keeping the closing line's leading tab out of a `<<-` body;
-   - keeping the comments in `case x  # c` and `[[ a  # c` where they were
-     (#1019);
    - fixing the invalid end of an empty `CaseItem`, the end of `a+=`, and
      ends after escaped newlines;
    - evaluating `[[ 1+1 -eq 2 ]]` as arithmetic in `interp`, and treating
