@@ -2770,6 +2770,33 @@ var fileTests = []fileTestCase{
 		}),
 		langSkip(LangZsh), // fails to confirm?
 	),
+	// Bash and zsh accept a lone `!` in some places, yet these are rejected.
+	fileTest(
+		[]string{"{ !; }", "{ ! ; }", "{ !\n}"},
+		langErr2("1:3: `!` cannot form a statement alone"),
+		flipConfirm2(LangBash|LangZsh),
+	),
+	fileTest(
+		[]string{"! &"},
+		langErr2("1:1: `!` cannot form a statement alone"),
+		flipConfirm2(LangBash),
+	),
+	fileTest(
+		[]string{"(!)"},
+		langErr2("1:2: `!` cannot form a statement alone"),
+		flipConfirm2(LangZsh),
+	),
+	fileTest(
+		[]string{"{ ! && foo; }"},
+		langErr2("1:3: `!` cannot form a statement alone"),
+		flipConfirm2(LangZsh),
+	),
+	fileTest(
+		[]string{"time !"},
+		langFile(litStmt("time", "!"), LangPOSIX),
+		langErr2("1:6: `!` cannot form a statement alone", LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm2(LangBash|LangZsh),
+	),
 	fileTest(
 		[]string{"foo &\nbar", "foo & bar", "foo&bar"},
 		langFile([]*Stmt{

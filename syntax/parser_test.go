@@ -638,6 +638,10 @@ var errorCases = []errorCase{
 		langErr("1:1: `!` cannot form a statement alone"),
 	),
 	errCase(
+		"! | foo",
+		langErr("1:1: `!` cannot form a statement alone"),
+	),
+	errCase(
 		"! !",
 		langErr("1:1: cannot negate a command multiple times"),
 		flipConfirm(LangBash), // bash allows lone `!`, unlike dash, mksh, and us.
