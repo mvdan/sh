@@ -400,6 +400,8 @@ func (r *Runner) stmt(ctx context.Context, st *syntax.Stmt) {
 		r2.bgJobs = new(sync.WaitGroup)
 		st2 := *st
 		st2.Background = false
+		// Bash only negates the status of a pipeline it waits for.
+		st2.Negated = false
 		r2.bgDropHolds = true
 		bg := r.newBgProc()
 		parent, stopAfter := ctx, func() bool { return false }
