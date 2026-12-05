@@ -663,7 +663,8 @@ func (e *expander) fieldJoin(parts []fieldPart) (string, error) {
 func (e *expander) escapedGlobField(parts []fieldPart) (escaped string, glob bool) {
 	candidate := false
 	for _, part := range parts {
-		if part.quote == quoteNone && strings.ContainsAny(part.val, "*?[") {
+		if part.quote == quoteNone && (strings.ContainsAny(part.val, "*?[") ||
+			(e.ExtGlob && strings.Contains(part.val, "("))) {
 			candidate = true
 			break
 		}
@@ -680,10 +681,32 @@ func (e *expander) escapedGlobField(parts []fieldPart) (escaped string, glob boo
 		quote = globQuoter
 	}
 	escaped = e.joinPattern(parts, quote)
-	if pattern.HasMeta(escaped, 0) {
+	if e.hasMeta(escaped) {
 		return escaped, true
 	}
 	return "", false
+}
+
+// hasMeta is like [pattern.HasMeta], but also reports extended globbing
+// operators like `@(` when [Config.ExtGlob] is set.
+func (e *expander) hasMeta(pat string) bool {
+	if pattern.HasMeta(pat, 0) {
+		return true
+	}
+	if !e.ExtGlob {
+		return false
+	}
+	for i := 0; i+1 < len(pat); i++ {
+		switch pat[i] {
+		case '\\':
+			i++
+		case '+', '@', '!': // '?' and '*' are already metacharacters
+			if pat[i+1] == '(' {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Fields is a pre-iterators API which now wraps [FieldsSeq].
@@ -1503,7 +1526,7 @@ func (e *expander) glob(base, pat string) ([]string, error) {
 				matches[i] = pathJoin2(sep, dir, part)
 			}
 			continue
-		case !pattern.HasMeta(part, 0):
+		case !e.hasMeta(part):
 			part = internal.UnescapeMeta(part)
 			var newMatches []string
 			for _, dir := range matches {

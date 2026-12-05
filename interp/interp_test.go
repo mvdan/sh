@@ -5105,11 +5105,11 @@ echo "${m[k]}"; declare -p a || echo unset`,
 	},
 	{
 		"shopt -s extglob\ntouch a b c; echo @(a|b) +(c) !(a|b) @(x)",
-		"@(a|b) +(c) !(a|b) @(x)\n #IGNORE extended patterns only glob with *, ?, or [",
+		"a b c c @(x)\n",
 	},
 	{
 		"shopt -s extglob\ntouch a b; x='@(a|b)'; echo $x; shopt -u extglob; echo $x",
-		"@(a|b)\n@(a|b)\n #IGNORE extended patterns only glob with *, ?, or [",
+		"a b\n@(a|b)\n",
 	},
 	// !(pattern) extglob negation in case and [[ ]] matching
 	{
