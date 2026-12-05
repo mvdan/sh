@@ -2401,8 +2401,9 @@ func (p *Parser) getStmt(readEnd, binCmd, fnBody bool) *Stmt {
 	defer func(n int) { p.openNodes = n }(p.openNodes)
 	p.enterNode()
 	s := &Stmt{Position: p.pos}
-	p.gotNegation(s)
-	if s = p.gotStmtPipe(s, false); s == nil || p.err != nil {
+	if p.gotNegation(s) {
+		s.Comments, p.accComs = p.accComs, nil
+	} else if s = p.gotStmtPipe(s, false); s == nil || p.err != nil {
 		return nil
 	}
 	// instead of using recursion, iterate manually
@@ -2450,18 +2451,35 @@ func (p *Parser) getStmt(readEnd, binCmd, fnBody bool) *Stmt {
 	return s
 }
 
-// gotNegation parses a leading `!` into s.
-func (p *Parser) gotNegation(s *Stmt) {
+// gotNegation parses a leading `!` into s, reporting whether it is a lone `!`
+// with no command to negate, which Bash and Zsh accept.
+func (p *Parser) gotNegation(s *Stmt) (lone bool) {
 	if _, ok := p.gotRsrv("!"); !ok {
-		return
+		return false
 	}
 	s.Negated = true
 	if p.stopToken() {
+		switch {
+		case p.lang.in(langBashLike):
+			// Only where a whole list may end.
+			switch p.tok {
+			case _EOF, _Newl, semicolon, and, bckQuote:
+				return true
+			}
+		case p.lang.in(LangZsh):
+			// Not in a pipeline nor before `&`.
+			switch p.tok {
+			case or, orAnd, and, andPipe, andBang:
+			default:
+				return true
+			}
+		}
 		p.posErr(s.Pos(), `%#q cannot form a statement alone`, exclMark)
 	}
 	if _, ok := p.gotRsrv("!"); ok {
 		p.posErr(s.Pos(), `cannot negate a command multiple times`)
 	}
+	return false
 }
 
 // gotLineCom attaches the comment which ended the logical line to s.
@@ -3368,8 +3386,11 @@ func (p *Parser) timeClause(s *Stmt) {
 	}
 	p.enterNode()
 	st := &Stmt{Position: p.pos}
-	p.gotNegation(st)
-	tc.Stmt = p.gotStmtPipe(st, false)
+	if p.gotNegation(st) {
+		tc.Stmt = st
+	} else {
+		tc.Stmt = p.gotStmtPipe(st, false)
+	}
 	p.leaveNode()
 	s.Cmd = tc
 }

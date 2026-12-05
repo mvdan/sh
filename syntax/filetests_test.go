@@ -2770,32 +2770,40 @@ var fileTests = []fileTestCase{
 		}),
 		langSkip(LangZsh), // fails to confirm?
 	),
-	// Bash and zsh accept a lone `!` in some places, yet these are rejected.
+	// A lone `!` negates nothing, so it exits with status 1.
+	fileTest(
+		[]string{"!", "!;", "!\n"},
+		langFile(&Stmt{Negated: true}, LangBash),
+	),
 	fileTest(
 		[]string{"{ !; }", "{ ! ; }", "{ !\n}"},
-		langErr2("1:3: `!` cannot form a statement alone"),
-		flipConfirm2(LangBash|LangZsh),
+		langFile(block(&Stmt{Negated: true}), LangBash|LangZsh),
+		langErr2("1:3: `!` cannot form a statement alone", LangPOSIX|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"! &"},
-		langErr2("1:1: `!` cannot form a statement alone"),
-		flipConfirm2(LangBash),
+		langFile(&Stmt{Negated: true, Background: true}, LangBash),
+		langErr2("1:1: `!` cannot form a statement alone", LangPOSIX|LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
 		[]string{"(!)"},
-		langErr2("1:2: `!` cannot form a statement alone"),
-		flipConfirm2(LangZsh),
+		langFile(subshell(&Stmt{Negated: true}), LangZsh),
+		langErr2("1:2: `!` cannot form a statement alone", LangPOSIX|LangBash|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"{ ! && foo; }"},
-		langErr2("1:3: `!` cannot form a statement alone"),
-		flipConfirm2(LangZsh),
+		langFile(block(stmt(&BinaryCmd{
+			Op: AndStmt,
+			X:  &Stmt{Negated: true},
+			Y:  litStmt("foo"),
+		})), LangZsh),
+		langErr2("1:3: `!` cannot form a statement alone", LangPOSIX|LangBash|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"time !"},
 		langFile(litStmt("time", "!"), LangPOSIX),
-		langErr2("1:6: `!` cannot form a statement alone", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangBash|LangZsh),
+		langFile(&TimeClause{Stmt: &Stmt{Negated: true}}, LangBash|LangZsh),
+		langErr2("1:6: `!` cannot form a statement alone", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"foo &\nbar", "foo & bar", "foo&bar"},

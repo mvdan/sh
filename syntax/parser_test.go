@@ -635,7 +635,7 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"!",
-		langErr("1:1: `!` cannot form a statement alone"),
+		langErr("1:1: `!` cannot form a statement alone", LangPOSIX|LangMirBSDKorn),
 	),
 	errCase(
 		"! | foo",
@@ -644,12 +644,12 @@ var errorCases = []errorCase{
 	errCase(
 		"! !",
 		langErr("1:1: cannot negate a command multiple times"),
-		flipConfirm(LangBash), // bash allows lone `!`, unlike dash, mksh, and us.
+		flipConfirm(LangBash), // bash negates a lone `!`; we reject it like zsh
 	),
 	errCase(
 		"! ! foo",
 		langErr("1:1: cannot negate a command multiple times"),
-		flipConfirm(LangBash|LangMirBSDKorn), // bash allows lone `!`, unlike dash, mksh, and us.
+		flipConfirm(LangBash|LangMirBSDKorn), // bash and mksh cancel out the two
 	),
 	errCase(
 		"}",
