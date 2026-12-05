@@ -6631,6 +6631,8 @@ var fileTests = []fileTestCase{
 		}, LangBash),
 	),
 	fileTest(
+		// Bash's coprocess is a single command, piped into the rest,
+		// but the whole pipeline is parsed as the coprocess.
 		[]string{"coproc name foo | bar"},
 		langFile(&CoprocClause{
 			Name: litWord("name"),
@@ -6638,6 +6640,28 @@ var fileTests = []fileTestCase{
 				Op: Pipe,
 				X:  litStmt("foo"),
 				Y:  litStmt("bar"),
+			}),
+		}, LangBash),
+	),
+	fileTest(
+		[]string{"coproc { foo; } | bar"},
+		langFile(&CoprocClause{Stmt: stmt(&BinaryCmd{
+			Op: Pipe,
+			X:  stmt(block(litStmt("foo"))),
+			Y:  litStmt("bar"),
+		})}, LangBash),
+	),
+	fileTest(
+		[]string{"coproc name { foo; } >f | bar"},
+		langFile(&CoprocClause{
+			Name: litWord("name"),
+			Stmt: stmt(&BinaryCmd{
+				Op: Pipe,
+				X: &Stmt{
+					Cmd:    block(litStmt("foo")),
+					Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}},
+				},
+				Y: litStmt("bar"),
 			}),
 		}, LangBash),
 	),
