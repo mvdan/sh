@@ -498,6 +498,9 @@
                 "Esac": {
                     "$ref": "#/$defs/Pos"
                 },
+                "EsacEnd": {
+                    "$ref": "#/$defs/Pos"
+                },
                 "In": {
                     "$ref": "#/$defs/Pos"
                 },
@@ -904,6 +907,9 @@
                 "DoPos": {
                     "$ref": "#/$defs/Pos"
                 },
+                "DoneEnd": {
+                    "$ref": "#/$defs/Pos"
+                },
                 "DonePos": {
                     "$ref": "#/$defs/Pos"
                 },
@@ -1004,6 +1010,9 @@
                     "$ref": "#/$defs/IfClause"
                 },
                 "End": {
+                    "$ref": "#/$defs/Pos"
+                },
+                "FiEnd": {
                     "$ref": "#/$defs/Pos"
                 },
                 "FiPos": {
@@ -1420,6 +1429,9 @@
                 "DoPos": {
                     "$ref": "#/$defs/Pos"
                 },
+                "DoneEnd": {
+                    "$ref": "#/$defs/Pos"
+                },
                 "DonePos": {
                     "$ref": "#/$defs/Pos"
                 },
@@ -1589,6 +1601,9 @@
                     "$ref": "#/$defs/Pos"
                 },
                 "Right": {
+                    "$ref": "#/$defs/Pos"
+                },
+                "RightEnd": {
                     "$ref": "#/$defs/Pos"
                 },
                 "Type": {
@@ -1820,6 +1835,9 @@
                     }
                 },
                 "DoPos": {
+                    "$ref": "#/$defs/Pos"
+                },
+                "DoneEnd": {
                     "$ref": "#/$defs/Pos"
                 },
                 "DonePos": {

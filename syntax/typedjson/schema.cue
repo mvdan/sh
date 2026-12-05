@@ -146,6 +146,7 @@ _node: {
 	Position?: #Pos
 	ThenPos?:  #Pos
 	FiPos?:    #Pos
+	FiEnd?:    #Pos
 	Cond?:     [...#Stmt]
 	CondLast?: [...#Comment]
 	Then?:     [...#Stmt]
@@ -160,6 +161,7 @@ _node: {
 	WhilePos?: #Pos
 	DoPos?:    #Pos
 	DonePos?:  #Pos
+	DoneEnd?:  #Pos
 	Until?:    bool
 	Braces?:   bool
 	Short?:    bool
@@ -175,6 +177,7 @@ _node: {
 	ForPos?:  #Pos
 	DoPos?:   #Pos
 	DonePos?: #Pos
+	DoneEnd?: #Pos
 	Select?:  bool
 	Foreach?: bool
 	Braces?:  bool
@@ -190,6 +193,7 @@ _node: {
 	RepeatPos?: #Pos
 	DoPos?:     #Pos
 	DonePos?:   #Pos
+	DoneEnd?:   #Pos
 	Braces?:    bool
 	Short?:     bool
 	Count?:     #Word
@@ -387,14 +391,15 @@ _node: {
 
 #CaseClause: {
 	_node
-	Type?:   "CaseClause"
-	Case?:   #Pos
-	In?:     #Pos
-	Esac?:   #Pos
-	Braces?: bool
-	Word?:   #Word
-	Items?:  [...#CaseItem]
-	Last?:   [...#Comment]
+	Type?:    "CaseClause"
+	Case?:    #Pos
+	In?:      #Pos
+	Esac?:    #Pos
+	EsacEnd?: #Pos
+	Braces?:  bool
+	Word?:    #Word
+	Items?:   [...#CaseItem]
+	Last?:    [...#Comment]
 }
 
 #CaseItem: {
@@ -412,10 +417,11 @@ _node: {
 
 #TestClause: {
 	_node
-	Type?:  "TestClause"
-	Left?:  #Pos
-	Right?: #Pos
-	X?:     #TestExpr
+	Type?:     "TestClause"
+	Left?:     #Pos
+	Right?:    #Pos
+	RightEnd?: #Pos
+	X?:        #TestExpr
 }
 
 #BinaryTest: {

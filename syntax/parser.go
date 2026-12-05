@@ -937,19 +937,27 @@ func (p *Parser) got(tok token) bool {
 }
 
 func (p *Parser) gotRsrv(val string) (Pos, bool) {
-	pos := p.pos
+	pos, _, ok := p.gotRsrvEnd(val)
+	return pos, ok
+}
+
+// gotRsrvEnd is like [Parser.gotRsrv], also returning the end of the reserved word,
+// which is past its length when it contains escaped newlines.
+func (p *Parser) gotRsrvEnd(val string) (pos, end Pos, ok bool) {
+	pos = p.pos
 	if p.tok == _LitWord && p.val == val {
 		if p.zshSplit && p.zshKeptRbrace.IsValid() {
 			// zsh keeps the first `}` in a word like `bar}}`, but it would
 			// close the block too once separated by a space or semicolon,
 			// so the input cannot be formatted.
 			p.posErr(p.zshKeptRbrace, "%#q ending a word before a closing %#q must be quoted or escaped", rightBrace, rightBrace)
-			return pos, false
+			return pos, Pos{}, false
 		}
+		end = p.litEnd(pos)
 		p.next()
-		return pos, true
+		return pos, end, true
 	}
-	return pos, false
+	return pos, Pos{}, false
 }
 
 func (p *Parser) recoverError() bool {
@@ -1038,15 +1046,17 @@ func (p *Parser) followWordTok(tok any, pos Pos) *Word {
 	return w
 }
 
-func (p *Parser) stmtEnd(n Node, start, end string) Pos {
-	pos, ok := p.gotRsrv(end)
+// stmtEnd parses the reserved word closing a compound command,
+// returning its position and end.
+func (p *Parser) stmtEnd(n Node, start, stop string) (pos, end Pos) {
+	pos, end, ok := p.gotRsrvEnd(stop)
 	if !ok {
 		if p.recoverError() {
-			return recoveredPos
+			return recoveredPos, Pos{}
 		}
-		p.posErr(n.Pos(), "%#q statement must end with %#q", start, end)
+		p.posErr(n.Pos(), "%#q statement must end with %#q", start, stop)
 	}
-	return pos
+	return pos, end
 }
 
 func (p *Parser) quoteErr(lpos Pos, quote token) {
@@ -1069,16 +1079,17 @@ func (p *Parser) closedQuote(lpos Pos, quote token) Pos {
 	return pos
 }
 
-// matchedRsrv is like [Parser.matched] for closing reserved words.
-func (p *Parser) matchedRsrv(lpos Pos, left, right token) Pos {
-	pos, ok := p.gotRsrv(right.String())
+// matchedRsrv is like [Parser.matched] for closing reserved words,
+// also returning the end of the reserved word.
+func (p *Parser) matchedRsrv(lpos Pos, left, right token) (pos, end Pos) {
+	pos, end, ok := p.gotRsrvEnd(right.String())
 	if !ok {
 		if p.recoverError() {
-			return recoveredPos
+			return recoveredPos, Pos{}
 		}
 		p.matchingErr(lpos, left, right)
 	}
-	return pos
+	return pos, end
 }
 
 func (p *Parser) matched(lpos Pos, left, right token) Pos {
@@ -1425,7 +1436,7 @@ func (p *Parser) wordPart() WordPart {
 			p.next()
 			cs.Stmts, cs.Last = p.stmtList("}")
 			p.postNested(old)
-			cs.Right = p.matchedRsrv(cs.Left, dollBrace, rightBrace)
+			cs.Right, _ = p.matchedRsrv(cs.Left, dollBrace, rightBrace)
 			return cs
 		default:
 			return p.paramExp()
@@ -2861,7 +2872,7 @@ func zshLbraceEnd(s string) int {
 func (p *Parser) blockBody(lbrace Pos) *Block {
 	b := &Block{Lbrace: lbrace}
 	b.Stmts, b.Last = p.followStmts("{", b.Lbrace, "}")
-	b.Rbrace = p.matchedRsrv(b.Lbrace, leftBrace, rightBrace)
+	b.Rbrace, _ = p.matchedRsrv(b.Lbrace, leftBrace, rightBrace)
 	return b
 }
 
@@ -2893,10 +2904,10 @@ func (p *Parser) ifClause(s *Stmt) {
 		curIf = els
 	}
 	curIf.Last, p.accComs = p.accComs, nil
-	rootIf.FiPos = p.stmtEnd(rootIf, "if", "fi")
+	rootIf.FiPos, rootIf.FiEnd = p.stmtEnd(rootIf, "if", "fi")
 	for els := rootIf.Else; els != nil; els = els.Else {
-		// All the nested IfClauses share the same FiPos.
-		els.FiPos = rootIf.FiPos
+		// All the nested IfClauses share the same FiPos and FiEnd.
+		els.FiPos, els.FiEnd = rootIf.FiPos, rootIf.FiEnd
 	}
 	s.Cmd = rootIf
 }
@@ -2912,7 +2923,7 @@ func (p *Parser) whileClause(s *Stmt) {
 	wc.Cond, wc.CondLast = p.followStmts(rsrv, wc.WhilePos, "do")
 	p.unsepEnds = false // followStmts may return without parsing a list
 	var end string
-	wc.DoPos, end, wc.Do, wc.DoLast, wc.DonePos = p.loopBody(s, wc, rsrv)
+	wc.DoPos, end, wc.Do, wc.DoLast, wc.DonePos, wc.DoneEnd = p.loopBody(s, wc, rsrv)
 	wc.Braces, wc.Short = end == "}", end == ""
 	s.Cmd = wc
 }
@@ -2924,7 +2935,7 @@ func (p *Parser) forClause(s *Stmt) {
 	p.next()
 	fc.Loop = p.loop(rsrv, fc.ForPos)
 	var end string
-	fc.DoPos, end, fc.Do, fc.DoLast, fc.DonePos = p.loopBody(s, fc, rsrv)
+	fc.DoPos, end, fc.Do, fc.DoLast, fc.DonePos, fc.DoneEnd = p.loopBody(s, fc, rsrv)
 	fc.Braces, fc.Foreach, fc.Short = end == "}", end == "end", end == ""
 	s.Cmd = fc
 }
@@ -2934,7 +2945,7 @@ func (p *Parser) repeatClause(s *Stmt) {
 	p.next()
 	rc.Count = p.followWordTok("repeat", rc.RepeatPos)
 	var end string
-	rc.DoPos, end, rc.Do, rc.DoLast, rc.DonePos = p.loopBody(s, rc, "repeat")
+	rc.DoPos, end, rc.Do, rc.DoLast, rc.DonePos, rc.DoneEnd = p.loopBody(s, rc, "repeat")
 	rc.Braces, rc.Short = end == "}", end == ""
 	s.Cmd = rc
 }
@@ -2942,7 +2953,7 @@ func (p *Parser) repeatClause(s *Stmt) {
 // loopBody parses the body of the loop n, as `do list done` or `{ list }`.
 // With [LangZsh], it can also be `list end` in a foreach loop,
 // or a single statement in the short form, for which it returns an empty end.
-func (p *Parser) loopBody(s *Stmt, n Node, rsrv string) (doPos Pos, end string, body []*Stmt, last []Comment, donePos Pos) {
+func (p *Parser) loopBody(s *Stmt, n Node, rsrv string) (doPos Pos, end string, body []*Stmt, last []Comment, donePos, doneEnd Pos) {
 	// Comments left over from the header go before the body,
 	// including those between zsh's parenthesized words.
 	s.Comments, p.accComs = append(s.Comments, p.accComs...), nil
@@ -2972,7 +2983,7 @@ func (p *Parser) loopBody(s *Stmt, n Node, rsrv string) (doPos Pos, end string, 
 	switch {
 	case end != "":
 		body, last = p.followStmts(start, doPos, end)
-		donePos = p.stmtEnd(n, rsrv, end)
+		donePos, doneEnd = p.stmtEnd(n, rsrv, end)
 	case p.tok == _LitWord && slices.Contains(p.stops[:], p.val):
 		// The short form, allowed by zsh's SHORT_LOOPS option, which is on by default.
 		// Like zsh, allow an empty body, such as before the enclosing list's closing word.
@@ -2989,7 +3000,7 @@ func (p *Parser) loopBody(s *Stmt, n Node, rsrv string) (doPos Pos, end string, 
 			p.invalidStmtStart()
 		}
 	}
-	return doPos, end, body, last, donePos
+	return doPos, end, body, last, donePos, doneEnd
 }
 
 func (p *Parser) loop(ftok string, fpos Pos) Loop {
@@ -3105,7 +3116,7 @@ func (p *Parser) caseClause(s *Stmt) {
 	}
 	cc.Items = p.caseItems(end)
 	cc.Last, p.accComs = p.accComs, nil
-	cc.Esac = p.stmtEnd(cc, "case", end)
+	cc.Esac, cc.EsacEnd = p.stmtEnd(cc, "case", end)
 	s.Cmd = cc
 }
 
@@ -3222,7 +3233,7 @@ func (p *Parser) testClause(s *Stmt) {
 	// the comments inside the test belong to its statement.
 	s.Comments = append(s.Comments, p.accComs...)
 	p.accComs = nil
-	tc.Right = p.matchedRsrv(tc.Left, dblLeftBrack, dblRightBrack)
+	tc.Right, tc.RightEnd = p.matchedRsrv(tc.Left, dblLeftBrack, dblRightBrack)
 	p.postNested(old)
 	s.Cmd = tc
 }

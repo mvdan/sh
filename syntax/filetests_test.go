@@ -281,6 +281,7 @@ var fileTests = []fileTestCase{
 			"if a;\nthen\nb\nfi",
 			"if a \nthen\nb\nfi",
 			"if\x00 a; th\x00en b; \x00fi",
+			"if a; then b; f\\\ni",
 		},
 		langFile(&IfClause{
 			Cond: litStmts("a"),
@@ -491,6 +492,7 @@ var fileTests = []fileTestCase{
 			"while a; do b; done",
 			"wh\\\nile a; do b; done",
 			"wh\\\r\nile a; do b; done",
+			"while a; do b; do\\\nne",
 			"while a\ndo\nb\ndone",
 			"while a;\ndo\nb\ndone",
 		},
@@ -539,6 +541,7 @@ var fileTests = []fileTestCase{
 			"for i\ndo foo\ndone",
 			"for i;\ndo foo\ndone",
 			"for i in; do foo; done",
+			"for i; do foo; do\\\nne",
 		},
 		langFile(&ForClause{
 			Loop: &WordIter{Name: lit("i")},
@@ -656,6 +659,7 @@ var fileTests = []fileTestCase{
 			"for i (a b) { foo }",
 			"for i (a b) foo",
 			"foreach i (a b) foo; end",
+			"foreach i (a b) foo; e\\\nnd",
 			"foreach i (a b); do foo; done",
 		},
 		langFile(&ForClause{
@@ -5407,6 +5411,7 @@ var fileTests = []fileTestCase{
 			"case $i in 1) foo ;; 2 | 3*) bar ;; esac",
 			"case $i in 1) foo;; 2 | 3*) bar; esac",
 			"case $i in (1) foo;; 2 | 3*) bar;; esac",
+			"case $i in 1) foo ;; 2 | 3*) bar ;; es\\\nac",
 			"case $i\nin\n#etc\n1)\nfoo\n;;\n2 | 3*)\nbar\n;;\nesac",
 		},
 		langFile(&CaseClause{
@@ -5671,7 +5676,7 @@ var fileTests = []fileTestCase{
 		}),
 	),
 	fileTest(
-		[]string{"[[ a ]]"},
+		[]string{"[[ a ]]", "[[ a ]\\\n]"},
 		langFile(&TestClause{X: litWord("a")}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr2("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 		flipConfirm2(LangPOSIX), // dash runs it as a command
@@ -7812,23 +7817,23 @@ type sanityChecker struct {
 }
 
 // checkLoopBody checks the positions of a loop body according to its form.
-func (c sanityChecker) checkLoopBody(node Node, braces, foreach, short bool, doPos, donePos Pos) {
+func (c sanityChecker) checkLoopBody(node Node, braces, foreach, short bool, doPos, donePos, doneEnd Pos) {
 	switch {
 	case short:
-		if braces || foreach || doPos.IsValid() || donePos.IsValid() {
-			c.tb.Errorf("short %T has a closing word or valid DoPos or DonePos", node)
+		if braces || foreach || doPos.IsValid() || donePos.IsValid() || doneEnd.IsValid() {
+			c.tb.Errorf("short %T has a closing word or valid DoPos, DonePos, or DoneEnd", node)
 		}
 	case braces:
 		c.checkPos(node, doPos, "{")
-		c.checkPos(node, donePos, "}")
+		c.checkRsrv(node, donePos, doneEnd, "}")
 	case foreach:
 		if doPos.IsValid() {
 			c.tb.Errorf("foreach %T has a valid DoPos", node)
 		}
-		c.checkPos(node, donePos, "end")
+		c.checkRsrv(node, donePos, doneEnd, "end")
 	default:
 		c.checkPos(node, doPos, "do")
-		c.checkPos(node, donePos, "done")
+		c.checkRsrv(node, donePos, doneEnd, "done")
 	}
 }
 
@@ -7871,8 +7876,7 @@ func (c sanityChecker) checkPos(node Node, pos Pos, strs ...string) {
 		if i == 0 {
 			gotErr = got
 		}
-		got = strings.ReplaceAll(got, "\x00", "")
-		got = strings.ReplaceAll(got, "\r\n", "\n")
+		got = normalizeSrc(got)
 		if strings.HasPrefix(got, want) {
 			return
 		}
@@ -7884,6 +7888,27 @@ func (c sanityChecker) checkPos(node Node, pos Pos, strs ...string) {
 	}
 	c.tb.Errorf("Expected one of %q at %s in %q, found %q",
 		strs, pos, c.src, gotErr)
+}
+
+// normalizeSrc drops the null bytes and carriage returns which the parser skips.
+func normalizeSrc(s string) string {
+	s = strings.ReplaceAll(s, "\x00", "")
+	return strings.ReplaceAll(s, "\r\n", "\n")
+}
+
+// checkRsrv checks that the source from pos to end is the reserved word str,
+// ignoring escaped newlines.
+func (c sanityChecker) checkRsrv(node Node, pos, end Pos, str string) {
+	c.checkPos(node, pos)
+	c.checkPos(node, end)
+	if strings.Contains(c.src, "<<-") || pos.After(end) || end.Offset() > uint(len(c.src)) {
+		return // see [sanityChecker.checkPos]
+	}
+	src := c.src[pos.Offset():end.Offset()]
+	if got := strings.ReplaceAll(normalizeSrc(src), "\\\n", ""); got != str {
+		c.tb.Errorf("Expected %q from %s to %s in %q, found %q",
+			str, pos, end, c.src, src)
+	}
 }
 
 func (c sanityChecker) visit(node Node) bool {
@@ -8011,14 +8036,14 @@ func (c sanityChecker) visit(node Node) bool {
 		} else {
 			c.checkPos(node, node.Position, "else")
 		}
-		c.checkPos(node, node.FiPos, "fi")
+		c.checkRsrv(node, node.FiPos, node.FiEnd, "fi")
 	case *WhileClause:
 		rsrv := "while"
 		if node.Until {
 			rsrv = "until"
 		}
 		c.checkPos(node, node.WhilePos, rsrv)
-		c.checkLoopBody(node, node.Braces, false, node.Short, node.DoPos, node.DonePos)
+		c.checkLoopBody(node, node.Braces, false, node.Short, node.DoPos, node.DonePos, node.DoneEnd)
 		// Zero out Braces and Short, to not duplicate all the test cases.
 		node.Braces, node.Short = false, false
 	case *ForClause:
@@ -8030,12 +8055,12 @@ func (c sanityChecker) visit(node Node) bool {
 		default:
 			c.checkPos(node, node.ForPos, "for")
 		}
-		c.checkLoopBody(node, node.Braces, node.Foreach, node.Short, node.DoPos, node.DonePos)
+		c.checkLoopBody(node, node.Braces, node.Foreach, node.Short, node.DoPos, node.DonePos, node.DoneEnd)
 		// Zero out Braces, Foreach, and Short, to not duplicate all the test cases.
 		node.Braces, node.Foreach, node.Short = false, false, false
 	case *RepeatClause:
 		c.checkPos(node, node.RepeatPos, "repeat")
-		c.checkLoopBody(node, node.Braces, false, node.Short, node.DoPos, node.DonePos)
+		c.checkLoopBody(node, node.Braces, false, node.Short, node.DoPos, node.DonePos, node.DoneEnd)
 		// Zero out Braces and Short, to not duplicate all the test cases.
 		node.Braces, node.Short = false, false
 	case *WordIter:
@@ -8158,13 +8183,13 @@ func (c sanityChecker) visit(node Node) bool {
 		c.checkPos(node, node.Case, "case")
 		if node.Braces {
 			c.checkPos(node, node.In, "{")
-			c.checkPos(node, node.Esac, "}")
+			c.checkRsrv(node, node.Esac, node.EsacEnd, "}")
 			// Zero out Braces, to not duplicate all the test cases.
 			// The printer ignores the field anyway.
 			node.Braces = false
 		} else {
 			c.checkPos(node, node.In, "in")
-			c.checkPos(node, node.Esac, "esac")
+			c.checkRsrv(node, node.Esac, node.EsacEnd, "esac")
 		}
 	case *CaseItem:
 		if node.Lparen.IsValid() {
@@ -8176,7 +8201,7 @@ func (c sanityChecker) visit(node Node) bool {
 		}
 	case *TestClause:
 		c.checkPos(node, node.Left, "[[")
-		c.checkPos(node, node.Right, "]]")
+		c.checkRsrv(node, node.Right, node.RightEnd, "]]")
 	case *TimeClause:
 		c.checkPos(node, node.Time, "time")
 		if node.DashDash.IsValid() {

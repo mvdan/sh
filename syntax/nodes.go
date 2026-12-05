@@ -181,6 +181,15 @@ func (p Pos) After(p2 Pos) bool {
 	return p.offs > p2.offs
 }
 
+// keywordEnd returns end if it is set, or else the end of a keyword of length n at pos,
+// which is wrong if the keyword contains escaped newlines.
+func keywordEnd(end, pos Pos, n int) Pos {
+	if end.IsValid() {
+		return end
+	}
+	return posAddCol(pos, n)
+}
+
 func posAddCol(p Pos, n int) Pos {
 	if !p.IsValid() {
 		return p
@@ -426,7 +435,8 @@ func (t *TryClause) End() Pos { return t.Always.End() }
 type IfClause struct {
 	Position Pos // position of the starting "if", "elif", or "else" token
 	ThenPos  Pos // position of "then", empty if this is an "else"
-	FiPos    Pos // position of "fi", shared with .Else if non-nil
+	FiPos    Pos // position of "fi", shared with [IfClause.Else] if non-nil
+	FiEnd    Pos // end of "fi", shared with [IfClause.Else] if non-nil
 
 	Cond     []*Stmt
 	CondLast []Comment
@@ -439,11 +449,12 @@ type IfClause struct {
 }
 
 func (c *IfClause) Pos() Pos { return c.Position }
-func (c *IfClause) End() Pos { return posAddCol(c.FiPos, 2) }
+func (c *IfClause) End() Pos { return keywordEnd(c.FiEnd, c.FiPos, len("fi")) }
 
 // WhileClause represents a while or an until clause.
 type WhileClause struct {
 	WhilePos, DoPos, DonePos Pos
+	DoneEnd                  Pos // end of the closing "done" or "}"
 	Until                    bool
 	Braces                   bool // zsh's form with { } instead of do/done
 	Short                    bool // zsh's form with a single statement and no do/done
@@ -456,7 +467,7 @@ type WhileClause struct {
 
 func (w *WhileClause) Pos() Pos { return w.WhilePos }
 func (w *WhileClause) End() Pos {
-	if end, ok := loopEnd(w.Braces, false, w.Short, w.DonePos, w.Do); ok {
+	if end, ok := loopEnd(w.Braces, false, w.Short, w.DonePos, w.DoneEnd, w.Do); ok {
 		return end
 	}
 	if len(w.Cond) > 0 {
@@ -467,7 +478,8 @@ func (w *WhileClause) End() Pos {
 
 // loopEnd returns the end of a loop body closed at donePos by `done`, `}`, or `end`,
 // or at its last statement in the short form, reporting false if it has none.
-func loopEnd(braces, foreach, short bool, donePos Pos, do []*Stmt) (Pos, bool) {
+func loopEnd(braces, foreach, short bool, donePos, doneEnd Pos, do []*Stmt) (Pos, bool) {
+	n := len("done")
 	switch {
 	case short:
 		if len(do) > 0 {
@@ -475,17 +487,18 @@ func loopEnd(braces, foreach, short bool, donePos Pos, do []*Stmt) (Pos, bool) {
 		}
 		return Pos{}, false
 	case braces:
-		return posAddCol(donePos, len("}")), true
+		n = len("}")
 	case foreach:
-		return posAddCol(donePos, len("end")), true
+		n = len("end")
 	}
-	return posAddCol(donePos, len("done")), true
+	return keywordEnd(doneEnd, donePos, n), true
 }
 
 // ForClause represents a for or a select clause. The latter is only present in
 // Bash, mksh, and zsh.
 type ForClause struct {
 	ForPos, DoPos, DonePos Pos
+	DoneEnd                Pos // end of the closing "done", "}", or "end"
 	Select                 bool
 	Foreach                bool // zsh's form `foreach name (words) list end`
 	Braces                 bool // form with { } instead of do/done
@@ -498,7 +511,7 @@ type ForClause struct {
 
 func (f *ForClause) Pos() Pos { return f.ForPos }
 func (f *ForClause) End() Pos {
-	if end, ok := loopEnd(f.Braces, f.Foreach, f.Short, f.DonePos, f.Do); ok {
+	if end, ok := loopEnd(f.Braces, f.Foreach, f.Short, f.DonePos, f.DoneEnd, f.Do); ok {
 		return end
 	}
 	return f.Loop.End()
@@ -511,6 +524,7 @@ func (f *ForClause) End() Pos {
 // This node will only appear with [LangZsh].
 type RepeatClause struct {
 	RepeatPos, DoPos, DonePos Pos
+	DoneEnd                   Pos  // end of the closing "done" or "}"
 	Braces                    bool // form with { } instead of do/done
 	Short                     bool // form with a single statement and no do/done
 
@@ -522,7 +536,7 @@ type RepeatClause struct {
 
 func (r *RepeatClause) Pos() Pos { return r.RepeatPos }
 func (r *RepeatClause) End() Pos {
-	if end, ok := loopEnd(r.Braces, false, r.Short, r.DonePos, r.Do); ok {
+	if end, ok := loopEnd(r.Braces, false, r.Short, r.DonePos, r.DoneEnd, r.Do); ok {
 		return end
 	}
 	return r.Count.End()
@@ -963,6 +977,7 @@ func (c *CallArithm) End() Pos { return posAddCol(c.Rparen, 1) }
 // CaseClause represents a case (switch) clause.
 type CaseClause struct {
 	Case, In, Esac Pos
+	EsacEnd        Pos  // end of the closing "esac" or "}"
 	Braces         bool // deprecated mksh form with braces instead of in/esac
 
 	Word  *Word
@@ -972,10 +987,11 @@ type CaseClause struct {
 
 func (c *CaseClause) Pos() Pos { return c.Case }
 func (c *CaseClause) End() Pos {
+	n := len("esac")
 	if c.Braces {
-		return posAddCol(c.Esac, len("}"))
+		n = len("}")
 	}
-	return posAddCol(c.Esac, len("esac"))
+	return keywordEnd(c.EsacEnd, c.Esac, n)
 }
 
 // CaseItem represents a pattern list (case) within a [CaseClause].
@@ -1012,12 +1028,13 @@ func (c *CaseItem) End() Pos {
 // This node will only appear with [LangBash] and [LangMirBSDKorn].
 type TestClause struct {
 	Left, Right Pos
+	RightEnd    Pos // end of the closing "]]"
 
 	X TestExpr
 }
 
 func (t *TestClause) Pos() Pos { return t.Left }
-func (t *TestClause) End() Pos { return posAddCol(t.Right, 2) }
+func (t *TestClause) End() Pos { return keywordEnd(t.RightEnd, t.Right, len("]]")) }
 
 // TestExpr represents all nodes that form test expressions.
 //

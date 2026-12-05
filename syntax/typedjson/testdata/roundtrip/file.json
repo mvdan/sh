@@ -1366,6 +1366,11 @@
 					"Line": 11,
 					"Col": 19
 				},
+				"FiEnd": {
+					"Offset": 125,
+					"Line": 11,
+					"Col": 21
+				},
 				"Cond": [
 					{
 						"Pos": {
@@ -1564,6 +1569,11 @@
 					"Offset": 150,
 					"Line": 12,
 					"Col": 25
+				},
+				"DoneEnd": {
+					"Offset": 154,
+					"Line": 12,
+					"Col": 29
 				},
 				"Loop": {
 					"Type": "WordIter",
@@ -1843,6 +1853,11 @@
 					"Offset": 190,
 					"Line": 13,
 					"Col": 36
+				},
+				"DoneEnd": {
+					"Offset": 194,
+					"Line": 13,
+					"Col": 40
 				},
 				"Loop": {
 					"Type": "CStyleLoop",
@@ -2242,6 +2257,11 @@
 					"Line": 14,
 					"Col": 20
 				},
+				"DoneEnd": {
+					"Offset": 218,
+					"Line": 14,
+					"Col": 24
+				},
 				"Cond": [
 					{
 						"Pos": {
@@ -2440,6 +2460,11 @@
 					"Offset": 241,
 					"Line": 15,
 					"Col": 23
+				},
+				"EsacEnd": {
+					"Offset": 245,
+					"Line": 15,
+					"Col": 27
 				},
 				"Word": {
 					"Pos": {
@@ -3656,6 +3681,11 @@
 					"Line": 26,
 					"Col": 19
 				},
+				"RightEnd": {
+					"Offset": 352,
+					"Line": 26,
+					"Col": 21
+				},
 				"X": {
 					"Type": "UnaryTest",
 					"Pos": {
@@ -3929,6 +3959,11 @@
 					"Offset": 392,
 					"Line": 31,
 					"Col": 24
+				},
+				"EsacEnd": {
+					"Offset": 396,
+					"Line": 31,
+					"Col": 28
 				},
 				"Word": {
 					"Pos": {
