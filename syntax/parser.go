@@ -2400,17 +2400,8 @@ func (p *Parser) doRedirect(s *Stmt) {
 func (p *Parser) getStmt(readEnd, binCmd, fnBody bool) *Stmt {
 	defer func(n int) { p.openNodes = n }(p.openNodes)
 	p.enterNode()
-	pos, ok := p.gotRsrv("!")
-	s := &Stmt{Position: pos}
-	if ok {
-		s.Negated = true
-		if p.stopToken() {
-			p.posErr(s.Pos(), `%#q cannot form a statement alone`, exclMark)
-		}
-		if _, ok := p.gotRsrv("!"); ok {
-			p.posErr(s.Pos(), `cannot negate a command multiple times`)
-		}
-	}
+	s := &Stmt{Position: p.pos}
+	p.gotNegation(s)
 	if s = p.gotStmtPipe(s, false); s == nil || p.err != nil {
 		return nil
 	}
@@ -2457,6 +2448,20 @@ func (p *Parser) getStmt(readEnd, binCmd, fnBody bool) *Stmt {
 		p.gotLineCom(s)
 	}
 	return s
+}
+
+// gotNegation parses a leading `!` into s.
+func (p *Parser) gotNegation(s *Stmt) {
+	if _, ok := p.gotRsrv("!"); !ok {
+		return
+	}
+	s.Negated = true
+	if p.stopToken() {
+		p.posErr(s.Pos(), `%#q cannot form a statement alone`, exclMark)
+	}
+	if _, ok := p.gotRsrv("!"); ok {
+		p.posErr(s.Pos(), `cannot negate a command multiple times`)
+	}
 }
 
 // gotLineCom attaches the comment which ended the logical line to s.
@@ -3358,7 +3363,9 @@ func (p *Parser) timeClause(s *Stmt) {
 		tc.PosixFormat = true
 	}
 	p.enterNode()
-	tc.Stmt = p.gotStmtPipe(&Stmt{Position: p.pos}, false)
+	st := &Stmt{Position: p.pos}
+	p.gotNegation(st)
+	tc.Stmt = p.gotStmtPipe(st, false)
 	p.leaveNode()
 	s.Cmd = tc
 }

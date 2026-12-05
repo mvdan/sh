@@ -2094,7 +2094,7 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"time ! ! true",
-		langErr("1:6: `!` can only be used in full statements", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:6: cannot negate a command multiple times", LangBash|LangMirBSDKorn|LangZsh),
 		flipConfirm(LangBash|LangMirBSDKorn), // bash and mksh cancel out the two
 	),
 	errCase(

@@ -5360,6 +5360,8 @@ echo "${m[k]}"; declare -p a || echo unset`,
 	{"{ time echo -n; } |& wc | tr -s ' '", " 4 6 42\n"},
 	{"{ time -p; } |& wc | tr -s ' '", " 3 6 29\n"},
 	{"{ time -p echo -n; } |& wc | tr -s ' '", " 3 6 29\n"},
+	{"{ time ! true; } >/dev/null 2>&1; echo $?", "1\n"},
+	{"{ time -p ! false | true; } >/dev/null 2>&1; echo $?", "1\n"},
 
 	// exec
 	{"exec", ""},
