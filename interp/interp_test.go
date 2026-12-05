@@ -2452,6 +2452,11 @@ read -r l <err; echo "$l"`,
 	{"echo foo | true | false & wait $!", "exit status 1"},
 	{"echo foo | false | true & wait $!", ""},
 	{"f() { false & true; }; f; wait $!", "exit status 1"},
+	// Bash only negates the status of a pipeline it waits for.
+	{"! true & wait $!", "exit status 1 #IGNORE we negate the status of a background pipeline"},
+	{"! false | false & wait $!", " #IGNORE we negate the status of a background pipeline"},
+	{"! & wait $!", "exit status 1 #IGNORE we negate the status of a background pipeline"},
+	{"! false && false & wait $!", "exit status 1"},
 	// Background jobs keep using the files redirected by their parents.
 	{"{ (sleep 0.01; echo foo) & } >a; wait; cat a", "foo\n"},
 	{"f() { (sleep 0.01; echo foo) & }; f >a; wait; cat a", "foo\n"},
