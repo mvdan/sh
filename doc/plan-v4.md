@@ -695,6 +695,7 @@ rule which a stream parser can follow without backtracking:
   follows right away. The read-ahead is bounded only by the input, as Bash
   also holds the whole construct in memory. Keeping the matching positions
   found avoids scanning nested prefixes like `((((x) ) ) )` repeatedly.
+  v3 does this within its read buffer.
 - For subscripts, a `[` at the start of an array element, or after a name
   before the command name, is read up to its matching `]` as part of the
   word, blanks included: `a=([1 + 1]=x)` and `a[1 + 1]=x` set index 2,
@@ -1897,7 +1898,6 @@ There is no tracking issue for v4 as a whole yet.
 
 Parser and printer:
 
-- running `((echo a); (echo b))` as nested subshells, as Bash does;
 - printing `exec {a[$i]}>f` without changing its meaning;
 - new formatting behaviors, such as aligning array elements (#678).
 
