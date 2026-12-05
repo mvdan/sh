@@ -3250,6 +3250,21 @@ func TestNodeEnd(t *testing.T) {
 		{LangBash, "a[1]+=", "Assign", "1:7"},
 		{LangBash, "declare a+=", "Assign", "1:12"},
 		{LangBash, "a+=b", "Assign", "1:5"},
+
+		// A closing word ends after any escaped newlines within it.
+		{LangBash, "if a; then b; f\\\ni", "IfClause", "1:17"},         // its length past its start
+		{LangBash, "if a; then b; f\\\ni", "Stmt", "1:17"},             // its length past its start
+		{LangBash, "if a; then b; else c; f\\\ni", "IfClause", "1:25"}, // its length past its start
+		{LangBash, "if a; then b; fi\\\n", "IfClause", "1:17"},
+		{LangBash, "while a; do b; do\\\nne", "WhileClause", "1:20"},     // its length past its start
+		{LangBash, "until a; do b; d\\\no\\\nne", "WhileClause", "1:20"}, // its length past its start
+		{LangBash, "for i; do b; do\\\nne", "ForClause", "1:18"},         // its length past its start
+		{LangZsh, "foreach i (a) b; en\\\nd", "ForClause", "1:21"},       // its length past its start
+		{LangZsh, "repeat 3 do b; do\\\nne", "RepeatClause", "1:20"},     // its length past its start
+		{LangBash, "case a in b) c;; es\\\nac", "CaseClause", "1:22"},    // its length past its start
+		{LangBash, "[[ a ]\\\n]", "TestClause", "1:8"},                   // its length past its start
+		{LangZsh, "{ if a; then b; fi}", "IfClause", "1:19"},
+		{LangZsh, "{ if a; then b; f\\\ni}", "IfClause", "1:19"}, // its length past its start
 	}
 	for _, tc := range tests {
 		t.Run(fmt.Sprintf("%q", tc.in), func(t *testing.T) {

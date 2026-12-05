@@ -311,6 +311,11 @@ var printTests = []printCase{
 	{"a\\\n\tb\\\n\tc", "a \\\n\tb \\\n\tc"},
 	{"a $b\\\n\tc", "a $b \\\n\tc"},
 	{"if a\\\n\t; then b; fi", "if a \\\n\t; then b; fi"},
+	// What follows a closing word split by escaped newlines
+	// is on the same line as its end.
+	{"if a; then b; f\\\ni >c", "if a; then b; fi \\\n\t>c"},         // continues the line
+	{"while a; do b; do\\\nne; c", "while a; do b; done \\\n\t;\nc"}, // continues the line
+	{"[[ a ]\\\n] && b # c", "[[ a ]] &&\n\tb # c"},                  // breaks the line
 	{
 		"a=\\\nfoo\nb=\\\n\"bar\"\nc=\\\n'baz'",
 		"a=foo\nb=\"bar\"\nc='baz'",
