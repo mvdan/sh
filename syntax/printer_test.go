@@ -994,6 +994,7 @@ var printTests = []printCase{
 	samePrint("\"foo\\\n$(bar)\""),
 	samePrint("\"foo\\\nbar\""),
 	samePrint("((foo++)) || bar"),
+	samePrint("(()) && a | b # c\n(()) >f"),
 	{
 		"(( ! 0 )) && echo true",
 		"((! 0)) && echo true",
@@ -1884,6 +1885,10 @@ func TestPrintMinify(t *testing.T) {
 		{
 			"((\nfoo\n))",
 			"((foo))",
+		},
+		{
+			"(( ))\nfoo",
+			"(())\nfoo",
 		},
 		{
 			"((\na > 0\n&&\na < 10\n))",

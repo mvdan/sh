@@ -848,7 +848,7 @@ type ArithmExp struct {
 	Bracket     bool // deprecated $[expr] form
 	Unsigned    bool // mksh's $((# expr))
 
-	X ArithmExpr
+	X ArithmExpr // nil when empty, as in $(( )), which evaluates to 0
 }
 
 func (a *ArithmExp) Pos() Pos { return a.Left }
@@ -866,7 +866,7 @@ type ArithmCmd struct {
 	Left, Right Pos
 	Unsigned    bool // mksh's ((# expr))
 
-	X ArithmExpr
+	X ArithmExpr // nil when empty, as in (( )), which evaluates to 0
 }
 
 func (a *ArithmCmd) Pos() Pos { return a.Left }

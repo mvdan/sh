@@ -1871,6 +1871,7 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		}
 		p.arithmExpr(cmd.X, false, false)
 		p.w.WriteString("))")
+		p.wantSpace = spaceRequired
 	case *TestClause:
 		p.w.WriteString("[[")
 		p.wantSpace = spaceRequired

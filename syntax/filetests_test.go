@@ -4892,6 +4892,14 @@ var fileTests = []fileTestCase{
 		})),
 	),
 	fileTest(
+		[]string{"$(())", "$(( ))", "$((\n))"},
+		langFile(arithmExp(nil)),
+	),
+	fileTest(
+		[]string{"(())", "(( ))", "((\n))"},
+		langFile(arithmCmd(nil), LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
 		[]string{`"$((foo))"`},
 		langFile(dblQuoted(arithmExp(
 			litWord("foo"),
@@ -7635,6 +7643,10 @@ var fileTestsNoPrint = []fileTestCase{
 			X:  litWord("1"),
 			Y:  litWord("3"),
 		})), LangBash),
+	),
+	fileTest(
+		[]string{`$[ ]`, `$[]`},
+		langFile(arithmExpBr(nil), LangBash),
 	),
 }
 

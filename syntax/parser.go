@@ -1451,7 +1451,7 @@ func (p *Parser) wordPart() WordPart {
 			p.checkLang(ar.Pos(), LangMirBSDKorn, "unsigned expressions")
 			ar.Unsigned = true
 		}
-		ar.X = p.followArithm(left, ar.Left)
+		ar.X = p.arithmExpr(false) // can be empty, as in $(( ))
 		if ar.Bracket {
 			if p.tok != rightBrack {
 				if p.recoverError() {
@@ -2770,7 +2770,7 @@ func (p *Parser) arithmExpCmd(s *Stmt) {
 		p.checkLang(ar.Pos(), LangMirBSDKorn, "unsigned expressions")
 		ar.Unsigned = true
 	}
-	ar.X = p.followArithm(dblLeftParen, ar.Left)
+	ar.X = p.arithmExpr(false) // can be empty, as in (( ))
 	ar.Right = p.arithmEnd(dblLeftParen, ar.Left, old)
 	s.Cmd = ar
 }

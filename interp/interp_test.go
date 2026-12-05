@@ -3130,6 +3130,9 @@ read -r l <err; echo "$l"`,
 		"((3 == 4))",
 		"exit status 1",
 	},
+	// Empty arithmetic evaluates to zero.
+	{"echo $(( )) $(()) $[ ]; x=$(( )); echo \"[$x]\"", "0 0 0\n[0]\n"},
+	{"(( )) || echo false; (( ))", "false\nexit status 1"},
 	{
 		"let i=(3+4); let i++; echo $i; let i--; echo $i",
 		"8\n7\n",

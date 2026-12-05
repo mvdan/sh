@@ -1328,11 +1328,6 @@ var errorCases = []errorCase{
 		langErr("1:11: not a valid arithmetic operator: `b`"),
 	),
 	errCase(
-		"echo $(())",
-		langErr("1:6: `$((` must be followed by an expression"),
-		flipConfirmAll, // TODO: empty arithmetic expressions seem to be OK?
-	),
-	errCase(
 		"echo $((()))",
 		langErr("1:9: `(` must be followed by an expression"),
 	),
@@ -1431,7 +1426,7 @@ var errorCases = []errorCase{
 	// ),
 	errCase(
 		"<<EOF\n$(()a",
-		langErr("2:1: `$((` must be followed by an expression"),
+		langErr("2:1: reached `)` without matching `$((` with `))`"),
 	),
 	errCase(
 		"<<EOF\n`))",
@@ -1722,10 +1717,6 @@ var errorCases = []errorCase{
 		"((foo",
 		langErr("1:1: reached EOF without matching `((` with `))`", LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:2: reached EOF without matching `(` with `)`", LangPOSIX),
-	),
-	errCase(
-		"(())",
-		langErr("1:1: `((` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
 	),
 	errCase(
 		"echo ((foo",

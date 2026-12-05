@@ -20,6 +20,7 @@ import (
 //
 // Unlike in Bash, each word in expr is only expanded once evaluation reaches
 // it, and is then evaluated as a separate expression.
+// A nil expr evaluates to 0, as with an empty `$(( ))`.
 func Arithm(cfg *Config, expr syntax.ArithmExpr) (int, error) {
 	e := newExpander(cfg)
 	defer e.release()
@@ -49,6 +50,8 @@ func (e *expander) arithm(expr syntax.ArithmExpr) (int, error) {
 
 func (e *expander) arithmExpr(expr syntax.ArithmExpr) (int, error) {
 	switch expr := expr.(type) {
+	case nil:
+		return 0, nil // empty, as in $(( ))
 	case *syntax.Word:
 		str, err := e.literal(expr)
 		if err != nil {
