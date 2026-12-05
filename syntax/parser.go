@@ -3570,6 +3570,14 @@ func (p *Parser) funcDecl(s *Stmt, pos Pos, long, withParens bool, names ...*Lit
 		fd.Names = names
 	}
 	p.got(_Newl)
+	if p.tok == _LitWord && p.val == "!" {
+		// mksh accepts `foo() ! bar`, and zsh `function foo() ! bar`.
+		langs := LangMirBSDKorn
+		if long {
+			langs = LangZsh
+		}
+		p.checkLang(p.pos, langs, "negated function bodies")
+	}
 	// TODO: reject any body which isn't a compound command, like a quoted word
 	if fd.Body = p.getStmt(false, false, true); fd.Body == nil {
 		p.followErr(fd.Pos(), "foo()", noQuote("a statement"))

@@ -1398,15 +1398,15 @@ var fileTests = []fileTestCase{
 		}, LangZsh),
 	),
 	// Only mksh accepts a negated body after `foo()`, and only zsh after
-	// `function foo()`, yet both are accepted wherever they parse.
+	// `function foo()`.
 	fileTest(
 		[]string{"foo() ! bar"},
 		langFile(&FuncDecl{
 			Parens: true,
 			Name:   lit("foo"),
 			Body:   &Stmt{Negated: true, Cmd: litCall("bar")},
-		}),
-		flipConfirm2(LangPOSIX|LangBash|LangZsh),
+		}, LangMirBSDKorn),
+		langErr2("1:7: negated function bodies are a mksh feature; tried parsing as LANG", LangPOSIX|LangBash|LangZsh),
 	),
 	fileTest(
 		[]string{"function foo() ! bar"},
@@ -1415,8 +1415,8 @@ var fileTests = []fileTestCase{
 			Parens:   true,
 			Name:     lit("foo"),
 			Body:     &Stmt{Negated: true, Cmd: litCall("bar")},
-		}, LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangBash|LangMirBSDKorn),
+		}, LangZsh),
+		langErr2("1:16: negated function bodies are a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
 	),
 	// The same applies to a body which is a list with `&&` or `||`.
 	fileTest(
@@ -1429,8 +1429,8 @@ var fileTests = []fileTestCase{
 				X:  &Stmt{Negated: true, Cmd: litCall("bar")},
 				Y:  litStmt("baz"),
 			}),
-		}),
-		flipConfirm2(LangPOSIX|LangBash|LangZsh),
+		}, LangMirBSDKorn),
+		langErr2("1:7: negated function bodies are a mksh feature; tried parsing as LANG", LangPOSIX|LangBash|LangZsh),
 	),
 	fileTest(
 		[]string{"function foo() ! bar || baz"},
@@ -1443,8 +1443,8 @@ var fileTests = []fileTestCase{
 				X:  &Stmt{Negated: true, Cmd: litCall("bar")},
 				Y:  litStmt("baz"),
 			}),
-		}, LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangBash|LangMirBSDKorn),
+		}, LangZsh),
+		langErr2("1:16: negated function bodies are a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"function f1 f2 f3() {\n\ta\n}"},
