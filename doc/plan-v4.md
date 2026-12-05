@@ -56,9 +56,9 @@ most design work, down to mechanical renames and removals.
   API without another break. More dialects such as ksh (#614) are bits in
   the `uint32`, of which five are in use. A cursor to replace nodes while
   walking (#1165) and parsing without building a tree (#621) are a new
-  function and method. A limit on ambiguous parsing (#686) and a single
-  process mode (#171) are options fields, where the former must treat zero
-  as its default.
+  function and method. A single process mode (#171) is an options field.
+  A limit on ambiguous parsing (#686) is not needed; see
+  [Ambiguous prefixes](#ambiguous-prefixes).
 
 ## Interpreter handlers and filesystems
 
@@ -664,6 +664,33 @@ associative array, while `${a['1']}` on an indexed one is an arithmetic
 error. So subscript words keep their quoted parts, and when `interp`
 evaluates one as arithmetic via the second layer, single-quoted parts go
 back to text with their quotes.
+
+### Ambiguous prefixes
+
+Two prefixes cannot be told apart by the next token (#686). `$((` may start
+an arithmetic expansion or a command substitution beginning with a
+subshell, and `((` an arithmetic command or nested subshells. In Bash, `[`
+in `a=([` may start a subscript, as in `a=([3]=x)`, or a glob, as in
+`a=([^_]*.txt)` (#558), which v3 fails to parse as it commits to a
+subscript.
+
+#686 proposes forking the parser state at such a prefix, with a limit on
+how deeply forks nest. That is not needed, as Bash settles both with a
+rule which a stream parser can follow without backtracking:
+
+- For `((` and `$((`, Bash reads ahead to the `)` matching the second `(`,
+  skipping quotes and escapes, and parses arithmetic only if another `)`
+  follows right away. The read-ahead is bounded only by the input, as Bash
+  also holds the whole construct in memory. Keeping the matching positions
+  found avoids scanning nested prefixes like `((((x) ) ) )` repeatedly.
+- For subscripts, a `[` at the start of an array element, or after a name
+  before the command name, is read up to its matching `]` as part of the
+  word, blanks included: `a=([1 + 1]=x)` and `a[1 + 1]=x` set index 2,
+  and `a=( [1 + 1] )` holds the single element `[1 + 1]`. The word is a
+  keyed element or an assignment only if `=` or `+=` follows the `]`, and
+  otherwise an ordinary word, so `[^_]*.txt` globs. With subscripts as
+  words, the bracketed text is a word either way, so nothing is parsed
+  twice. mksh and Zsh split such words at blanks.
 
 ## Options structs instead of functional options
 
