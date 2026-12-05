@@ -699,6 +699,28 @@ var printTests = []printCase{
 	samePrint("case $i in\n#foo\nesac"),
 	samePrint("case $i in\n#before\n1) ;;\nesac"),
 	samePrint("case $i in\n#bef\n1) ;; #inl\nesac"),
+	samePrint("case x in # c\n1) ;;\nesac"),
+	// The comments before "in" move after it.
+	{
+		"case x # c\nin\n1) ;;\nesac",
+		"case x in # c\n1) ;;\nesac",
+	},
+	{
+		"case $(a) # c\nin\n1) ;;\nesac",
+		"case $(a) in # c\n1) ;;\nesac",
+	},
+	{
+		"time case x # c\nin\n1) ;;\nesac",
+		"time case x in # c\n1) ;;\nesac",
+	},
+	{
+		"case x # c\nin 1) foo ;; esac",
+		"case x in 1) # c\n\tfoo\n\t;;\nesac",
+	},
+	{
+		"case x\n# c\nin\nesac",
+		"case x in\n# c\nesac",
+	},
 	samePrint("case $i in\n#before1\n'1') ;;\n#before2\n'2') ;;\nesac"),
 	samePrint("case $i in\n1) ;; #inl1\n2) ;; #inl2\nesac"),
 	samePrint("case $i in\n#bef\n1) #inl\n\tfoo\n\t;;\nesac"),
@@ -1926,6 +1948,10 @@ func TestPrintMinify(t *testing.T) {
 		{
 			"foo <<EOF \\\n\t# comment\nbody\nEOF",
 			"foo <<EOF\nbody\nEOF",
+		},
+		{
+			"case x # c\nin 1) foo ;; esac",
+			"case x in 1)foo;esac",
 		},
 	}
 	parser := NewParser(KeepComments(true))
