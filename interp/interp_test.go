@@ -5103,6 +5103,14 @@ echo "${m[k]}"; declare -p a || echo unset`,
 		"shopt -s extglob\ntouch az a1z a12z a123z; echo a!([0-9])z",
 		"a123z a12z az\n",
 	},
+	{
+		"shopt -s extglob\ntouch a b c; echo @(a|b) +(c) !(a|b) @(x)",
+		"@(a|b) +(c) !(a|b) @(x)\n #IGNORE extended patterns only glob with *, ?, or [",
+	},
+	{
+		"shopt -s extglob\ntouch a b; x='@(a|b)'; echo $x; shopt -u extglob; echo $x",
+		"@(a|b)\n@(a|b)\n #IGNORE extended patterns only glob with *, ?, or [",
+	},
 	// !(pattern) extglob negation in case and [[ ]] matching
 	{
 		"shopt -s extglob\ncase \"bar\" in !(foo)) echo match;; esac",
