@@ -257,6 +257,9 @@ var printTests = []printCase{
 	samePrint("<<EOF\nEOF"),
 	samePrint("foo <<EOF\nEOF\n\nbar"),
 	samePrint("foo <<'EOF'\nEOF\n\nbar"),
+	{"foo <<-EOF\n\t\\\n\tEOF\nbar", "foo <<-EOF\nEOF\nbar"},
+	// A line continuation before the closing word adds a blank line.
+	{"foo <<EOF\n\\\nEOF\nbar", "foo <<EOF\nEOF\n\nbar"},
 	samePrint("if cmd <<EOF\nbody\nEOF\nthen\n\tfoo\nfi"),
 	samePrint("while cmd <<EOF\nbody\nEOF\ndo\n\tfoo\ndone"),
 	samePrint("if true; then\n\tcat <<-EOF # comment\n\t\tcontent\n\tEOF\nfi"),
@@ -1392,6 +1395,17 @@ func TestPrintSpaces(t *testing.T) {
 			"array=('one'\n    # 'two'\n    'three')",
 			"array=('one'\n  # 'two'\n  'three')",
 		},
+		// The body and closing line of a <<- heredoc keep their leading tabs.
+		{
+			2,
+			"{\n\tfoo <<-EOF\n\t\tbar\n\tEOF\n}",
+			"{\n  foo <<-EOF\n\t\tbar\n\tEOF\n}",
+		},
+		{
+			2,
+			"{\n\tfoo <<-'EOF'\n\tEOF\n}",
+			"{\n  foo <<-'EOF'\n\tEOF\n}",
+		},
 	}
 
 	parser := NewParser(KeepComments(true))
@@ -1937,6 +1951,11 @@ func TestPrintMinify(t *testing.T) {
 		samePrint("#!/usr/bin/env\tsh\fx\necho"),
 		samePrint("foo >bar 2>baz <etc"),
 		samePrint("<<-EOF\n$(a|b)\nEOF"),
+		// The closing line's leading tabs are kept.
+		{
+			"{\n\tfoo <<-EOF\n\t\tbar\n\tEOF\n}",
+			"{\nfoo <<-EOF\n\t\tbar\n\tEOF\n}",
+		},
 		{
 			"a=$(\n\tcat <<'EOF'\n  hello\nEOF\n)",
 			"a=$(cat <<'EOF'\n  hello\nEOF\n)",
