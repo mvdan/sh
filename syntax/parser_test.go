@@ -2900,6 +2900,8 @@ func TestIsIncomplete(t *testing.T) {
 		{in: "foo 'incomp", want: true},
 		{in: `foo "incomp`, want: true},
 		{in: "foo ${incomp", want: true},
+		{in: "foo @(incomp", want: true},
+		{in: "foo @($x|incomp", want: true},
 
 		{in: "foo; 'incomp", notWords: true, want: true},
 		{in: `foo; "incomp`, notWords: true, want: true},

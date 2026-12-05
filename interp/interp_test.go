@@ -5160,6 +5160,31 @@ echo "${m[k]}"; declare -p a || echo unset`,
 		"shopt -s extglob\np='(a)'; for c in a '@(a)'; do [[ $c == \"@\"$p ]] && echo \"$c match\" || echo \"$c miss\"; done",
 		"a miss\n@(a) match\n",
 	},
+	// Quotes and expansions inside extended patterns.
+	{
+		"shopt -s extglob\nx=a; for c in a b c; do case $c in @($x|b)) echo \"$c match\" ;; *) echo \"$c miss\" ;; esac; done",
+		"a miss\nb match\nc miss\n #IGNORE quotes and expansions in extended globs are literal",
+	},
+	{
+		"shopt -s extglob\nx='*'; for c in a '*'; do case $c in @(\"$x\")) echo \"$c match\" ;; *) echo \"$c miss\" ;; esac; done",
+		"a miss\n* miss\n #IGNORE quotes and expansions in extended globs are literal",
+	},
+	{
+		"shopt -s extglob\nx='a|b'; for c in b 'a|b'; do case $c in +($x)) echo \"$c match\" ;; *) echo \"$c miss\" ;; esac; done",
+		"b miss\na|b miss\n #IGNORE quotes and expansions in extended globs are literal",
+	},
+	{
+		`x=a; for c in a '*'; do [[ $c == @($x|'*') ]] && echo "$c match"; [[ $c == @(*) ]] && echo "$c glob"; done`,
+		"a glob\n* glob\n #IGNORE quotes and expansions in extended globs are literal",
+	},
+	{
+		"shopt -s extglob\ntouch a b; x='a b'; printf '<%s>\\n' @($x)",
+		"<@($x)>\n #IGNORE quotes and expansions in extended globs are literal",
+	},
+	{
+		"x=a; echo @($x)",
+		"extended globbing operator used without the \"extglob\" option set\n #JUSTERR",
+	},
 	// Unsupported: multiple groups, glob prefix, or glob suffix.
 	{
 		"shopt -s extglob\ncase \"xabab\" in *a!(b)) echo match;; esac",
@@ -5772,6 +5797,11 @@ echo "${m[k]}"; declare -p a || echo unset`,
 }
 
 var runTestsUnix = []runTest{
+	// Windows does not allow "|" in file names.
+	{
+		"shopt -s extglob\ntouch a b 'a|b'; x=a; echo @($x|\"b\") @(\"a|b\"|c) x@(\"$x\")",
+		"@($x|\"b\") @(\"a|b\"|c) x@(\"$x\")\n #IGNORE quotes and expansions in extended globs are literal",
+	},
 	// Redirections create files with 0666 masked by the shell's umask.
 	{"umask 077; echo x >f; ls -l f | cut -c1-10", "-rw-------\n"},
 	{"umask 027; echo x >>f; ls -l f | cut -c1-10", "-rw-r-----\n"},

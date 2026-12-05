@@ -7321,6 +7321,47 @@ var fileTests = []fileTestCase{
 		)), LangBash|LangMirBSDKorn),
 	),
 	fileTest(
+		[]string{`echo @(a\)b|c d)`},
+		// An escaped closing parenthesis ends the extended glob, unlike in Bash.
+		langErr2("1:16: a command can only contain words and redirects; encountered `)`", LangBash|LangMirBSDKorn),
+		flipConfirm2(LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{`echo @(a$|b)`},
+		langFile(call(litWord("echo"), word(
+			&ExtGlob{Op: GlobOne, Pattern: lit(`a$|b`)},
+		)), LangBash|LangMirBSDKorn),
+	),
+	// Quotes and expansions in an extended glob are kept as literal text
+	// in its pattern, unlike in Bash.
+	fileTest(
+		[]string{`echo foo@($x|"b")bar`},
+		langFile(call(litWord("echo"), word(
+			lit("foo"),
+			&ExtGlob{Op: GlobOne, Pattern: lit(`$x|"b"`)},
+			lit("bar"),
+		)), LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{`echo @(")"|'(')`},
+		langErr2("1:10: reached EOF without closing quote `\"`", LangBash|LangMirBSDKorn),
+		flipConfirm2(LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{`echo x@(a|$(echo b)|$((1)))y`},
+		langFile(call(litWord("echo"), word(
+			lit("x"),
+			&ExtGlob{Op: GlobOne, Pattern: lit("a|$(echo b)|$((1))")},
+			lit("y"),
+		)), LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{`echo @(@($x))`},
+		langFile(call(litWord("echo"), word(
+			&ExtGlob{Op: GlobOne, Pattern: lit("@($x)")},
+		)), LangBash|LangMirBSDKorn),
+	),
+	fileTest(
 		[]string{"echo $a@(b)$c?(d)$e*(f)$g+(h)$i!(j)$k"},
 		langFile(call(litWord("echo"), word(
 			litParamExp("a"),
