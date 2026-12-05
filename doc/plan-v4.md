@@ -1148,7 +1148,6 @@ a design change above, the section is linked instead.
    - keeping quotes and expansions inside extended globs, so that
      `x=a; case a in @($x|b))` matches;
    - printing `exec {a[$i]}>f` without changing its meaning;
-   - keeping the closing line's leading tab out of a `<<-` body;
    - fixing the invalid end of an empty `CaseItem`, the end of `a+=`, and
      ends after escaped newlines;
    - evaluating `[[ 1+1 -eq 2 ]]` as arithmetic in `interp`, and treating
