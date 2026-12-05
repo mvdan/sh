@@ -318,12 +318,11 @@ in how Bash behaves, each of those belongs to a different level:
   redirects the brace group.
 
 As one type serves every level, v3 can represent `&` on a pipeline element
-or a function body, and `!` on an operand of `|`. Its parser also rejects
-`time ! false`, which Bash and mksh accept, and accepts `f() ! false`, which
-Bash rejects. Bash's own `COMMAND` struct in `command.h` is just as uniform,
-with flags for `!`, `time`, and `&` next to its redirections, but it is
-built for executing commands. Our tree is mainly read by formatters and
-linters, which are better served by the grammar's levels.
+or a function body, and `!` on an operand of `|`. Bash's own `COMMAND`
+struct in `command.h` is just as uniform, with flags for `!`, `time`, and
+`&` next to its redirections, but it is built for executing commands. Our
+tree is mainly read by formatters and linters, which are better served by
+the grammar's levels.
 
 So each level gets its own node:
 
@@ -361,7 +360,7 @@ So each level gets its own node:
   in `a | time b | c`, which times `b | c`; mksh does the same with `!`.
   These are a `Pipeline` as the last element of another `Pipeline`, only
   valid in those dialects. In Bash, `time` after `|` is a plain command
-  word, which v3 gets wrong.
+  word.
 - Redirections move onto commands. Simple commands get a `Redirs` field, as
   in POSIX's `simple_command`, and so do compound commands, as in
   `compound_command redirect_list`.
@@ -487,7 +486,8 @@ need yet another field.
   flat structure takes up more space.
 - `FuncDecl.RsrvWord` and `Parens`, where both being false is invalid.
 - `Pipeline`: its `time` form: none, `time`, `time -p`, and the forms with
-  `--`, which Bash treats as part of the keyword and v3 runs as a command.
+  `--`, which Bash treats as part of the keyword, replacing
+  `TimeClause.PosixFormat` and `DashDash`.
 - `CmdSubst.Backquotes`, `TempFile`, and `ReplyVar`, naming the latter two
   after what they mean rather than how mksh implements them.
 - `ArithmExp.Bracket`, for the deprecated `$[ ]`.
@@ -1147,9 +1147,6 @@ a design change above, the section is linked instead.
    possible:
    - new formatting behaviors, such as aligning array elements (#678);
    - resolving `/dev/stderr` and friends to the shell's own streams;
-   - accepting `time ! false`, `time --`, and a lone `!`; rejecting
-     `f() ! false` for Bash; parsing `time` after `|` as a command word for
-     Bash;
    - running `((echo a); (echo b))` as nested subshells, as Bash does;
    - parsing zsh's `coproc`, which takes a pipeline;
    - accepting `a=1 let b=(1+2)`, `$(( ))`, `cat <<$x`, and `a=([0]+=2)`;
