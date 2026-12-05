@@ -454,8 +454,7 @@ POSIX grammar, and what Bash, mksh, and Zsh accept:
   either a number or a word.
 - `ArrayElem` cannot append, as in `a=([0]=1 [0]+=2)`, which Bash and Zsh
   accept and v3 rejects. Give it an append flag, and both it and `Assign`
-  the position of their `=` or `+=`; `Assign.End` is one column short for
-  `a+=` today.
+  the position of their `=` or `+=`.
 
 ### Enumerations instead of exclusive fields
 
@@ -505,12 +504,13 @@ need yet another field.
   body word ends at its last newline, and `ClosePos` gives the closing
   word; only lists and `Script` take the maximum over their children.
 - Record the positions which tools need to point at, and take every end
-  position from the lexer rather than adding a keyword's length, which is
-  wrong across escaped newlines, as in `f\` followed by `i` on the next
-  line. The parentheses of `FuncDef`, the `)` and `|` of a `CaseItem`, `-p`
-  after `time`, and the operators of `ParamExp`, `Substr`, and `PatSubst`
-  have no positions today, and a `CaseItem` with no commands and no `;;`
-  has an invalid end.
+  position from the lexer rather than adding a length to a child's end,
+  which is wrong across escaped newlines and spaces, as in `a[ 1 ]=` or
+  `@(a\` followed by `)` on the next line. The parentheses of `FuncDef`,
+  the `|` of a `CaseItem`, `-p` after `time`, and the operators of
+  `ParamExp`, `Substr`, and `PatSubst` have no positions. v3 records the
+  ends of closing words like `fi` and `done` in separate fields such as
+  `IfClause.FiEnd`, which can become the positions of those words.
 - Make clear which node fields are required, meaning never nil in a parsed
   tree, like `Redirect.Word`, unlike `ArrayElem.Index` for `(x y)` (#374),
   the words of [two-layer parsing](#parsing-expansions-in-two-layers)
@@ -1148,8 +1148,6 @@ a design change above, the section is linked instead.
    - keeping quotes and expansions inside extended globs, so that
      `x=a; case a in @($x|b))` matches;
    - printing `exec {a[$i]}>f` without changing its meaning;
-   - fixing the invalid end of an empty `CaseItem`, the end of `a+=`, and
-     ends after escaped newlines;
    - evaluating `[[ 1+1 -eq 2 ]]` as arithmetic in `interp`, and treating
      `$(( '1' + 1 ))` as an error.
 2. **Cut `release-v3`.** Master becomes v4 with `module mvdan.cc/sh/v4`. v3
