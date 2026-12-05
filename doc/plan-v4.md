@@ -567,9 +567,8 @@ What follows from it:
 - The tree and the `typedjson` schema shrink, losing the arithmetic nodes.
 - `ExtGlob` goes away, and its contents are lexed as an ordinary word:
   `@(`, `|`, and `)` become literal text like `*`, and quotes and
-  expansions inside become normal word parts. v3 keeps the whole pattern as
-  one literal, so `x=a; case a in @($x|b))` does not match and
-  `@(")"|a)` fails to parse, unlike in Bash.
+  expansions inside become normal word parts, as v3 already does for a
+  pattern which holds quotes or expansions.
 - The printer formats arithmetic, such as `$((a+b))` as `$((a + b))`, by
   running the second layer, and prints the word as written when that
   fails. It formats `$(($x+1))` too, as v3 does. The first layer then keeps
@@ -1899,8 +1898,6 @@ There is no tracking issue for v4 as a whole yet.
 Parser and printer:
 
 - running `((echo a); (echo b))` as nested subshells, as Bash does;
-- keeping quotes and expansions inside extended globs, so that
-  `x=a; case a in @($x|b))` matches;
 - printing `exec {a[$i]}>f` without changing its meaning;
 - new formatting behaviors, such as aligning array elements (#678).
 
