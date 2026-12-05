@@ -6482,22 +6482,36 @@ var fileTests = []fileTestCase{
 		langFile(&TimeClause{Stmt: litStmt("-a")}, LangBash|LangMirBSDKorn|LangZsh),
 	),
 	// Bash takes `--` after `time` or `time -p` as part of the keyword, while
-	// mksh and zsh take it as a word, yet Bash parses it as a word too.
+	// mksh and zsh take it as a word.
 	fileTest(
-		[]string{"time --"},
+		[]string{"time --", "time  --", "time \\\n--"},
 		langFile(litStmt("time", "--"), LangPOSIX),
-		langFile(&TimeClause{Stmt: litStmt("--")}, LangBash|LangMirBSDKorn|LangZsh),
+		langFile(&TimeClause{}, LangBash),
+		langFile(&TimeClause{Stmt: litStmt("--")}, LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"time -p --", "time -p\t--", "time  -p \\\n --"},
+		langFile(litStmt("time", "-p", "--"), LangPOSIX),
+		langFile(&TimeClause{PosixFormat: true}, LangBash),
+		langFile(&TimeClause{PosixFormat: true, Stmt: litStmt("--")}, LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
 		[]string{"time -p -- foo"},
 		langFile(&TimeClause{
 			PosixFormat: true,
+			Stmt:        litStmt("foo"),
+		}, LangBash),
+		langFile(&TimeClause{
+			PosixFormat: true,
 			Stmt:        litStmt("--", "foo"),
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
 		[]string{"time -- ! foo"},
-		langFile(&TimeClause{Stmt: litStmt("--", "!", "foo")}, LangBash|LangMirBSDKorn|LangZsh),
+		langFile(&TimeClause{
+			Stmt: &Stmt{Negated: true, Cmd: litCall("foo")},
+		}, LangBash),
+		langFile(&TimeClause{Stmt: litStmt("--", "!", "foo")}, LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
 		[]string{"time foo"},
@@ -8040,6 +8054,9 @@ func (c sanityChecker) visit(node Node) bool {
 		c.checkPos(node, node.Right, "]]")
 	case *TimeClause:
 		c.checkPos(node, node.Time, "time")
+		if node.DashDash.IsValid() {
+			c.checkPos(node, node.DashDash, "--")
+		}
 	case *CoprocClause:
 		c.checkPos(node, node.Coproc, "coproc")
 	case *LetClause:

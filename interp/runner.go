@@ -1199,17 +1199,18 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 		if cm.Stmt != nil {
 			r.stmt(ctx, cm.Stmt)
 		}
+		posix := cm.PosixFormat || cm.DashDash.IsValid()
 		format := "%s\t%s\n"
-		if cm.PosixFormat {
+		if posix {
 			format = "%s %s\n"
 		} else {
 			r.outf("\n")
 		}
 		real := time.Since(start)
-		r.outf(format, "real", elapsedString(real, cm.PosixFormat))
+		r.outf(format, "real", elapsedString(real, posix))
 		// TODO: can we do these?
-		r.outf(format, "user", elapsedString(0, cm.PosixFormat))
-		r.outf(format, "sys", elapsedString(0, cm.PosixFormat))
+		r.outf(format, "user", elapsedString(0, posix))
+		r.outf(format, "sys", elapsedString(0, posix))
 	default:
 		// Should only happen if we forgot a case above.
 		r.errf("unhandled command node: %T\n", cm)

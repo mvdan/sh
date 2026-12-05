@@ -1846,6 +1846,9 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		if cmd.PosixFormat {
 			p.spacedString("-p", cmd.Pos())
 		}
+		if cmd.DashDash.IsValid() {
+			p.spacedString("--", cmd.DashDash)
+		}
 		if cmd.Stmt != nil {
 			p.stmt(cmd.Stmt)
 		}

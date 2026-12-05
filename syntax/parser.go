@@ -3381,8 +3381,11 @@ func isBashCompoundCommand(tok token, val string) bool {
 func (p *Parser) timeClause(s *Stmt) {
 	tc := &TimeClause{Time: p.pos}
 	p.next()
-	if _, ok := p.gotRsrv("-p"); ok {
-		tc.PosixFormat = true
+	_, tc.PosixFormat = p.gotRsrv("-p")
+	if p.lang.in(langBashLike) {
+		if pos, ok := p.gotRsrv("--"); ok {
+			tc.DashDash = pos
+		}
 	}
 	p.enterNode()
 	st := &Stmt{Position: p.pos}

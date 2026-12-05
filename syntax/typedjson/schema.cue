@@ -490,6 +490,7 @@ _node: {
 	Type?:        "TimeClause"
 	Time?:        #Pos
 	PosixFormat?: bool
+	DashDash?:    #Pos
 	Stmt?:        #Stmt
 }
 

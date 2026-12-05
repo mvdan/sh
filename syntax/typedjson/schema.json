@@ -1647,6 +1647,9 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+                "DashDash": {
+                    "$ref": "#/$defs/Pos"
+                },
                 "End": {
                     "$ref": "#/$defs/Pos"
                 },

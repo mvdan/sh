@@ -1157,6 +1157,10 @@ func (s *ProcSubst) End() Pos { return posAddCol(s.Rparen, 1) }
 // TimeClause represents a Bash time clause. PosixFormat corresponds to the -p
 // flag.
 //
+// DashDash is the position of a "--" after "time" or "time -p", which Bash
+// takes as part of the keyword, also selecting the POSIX format. It is only
+// valid with [LangBash].
+//
 // In Bash, a time clause can only start a pipeline, so "foo | time bar" runs a
 // "time" command. mksh and Zsh also accept one after "|", timing the rest of
 // the pipeline.
@@ -1165,6 +1169,7 @@ func (s *ProcSubst) End() Pos { return posAddCol(s.Rparen, 1) }
 type TimeClause struct {
 	Time        Pos
 	PosixFormat bool
+	DashDash    Pos
 	Stmt        *Stmt
 }
 
