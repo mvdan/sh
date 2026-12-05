@@ -250,11 +250,21 @@ func (p *Parser) nextKeepSpaces() {
 		switch {
 		case r == '`', r == '$':
 			p.tok = p.dqToken(r)
-		case r == ']' && p.zshSubDepth == 0:
+		case r == ']' && p.nestDepth == 0:
 			p.rune()
 			p.tok = rightBrack
 		default:
-			p.advanceLitZshSubscript(r)
+			p.advanceLitNested(r, '[', ']')
+		}
+	case extGlobPattern:
+		switch {
+		case r == '\'', r == '"', r == '`', r == '$':
+			p.tok = p.regToken(r)
+		case r == ')' && p.nestDepth == 0:
+			p.rune()
+			p.tok = rightParen
+		default:
+			p.advanceLitNested(r, '(', ')')
 		}
 	case hdocBody, hdocBodyTabs:
 		switch r {
@@ -1388,23 +1398,29 @@ loop:
 	p.tok, p.val = tok, p.endLit()
 }
 
-// advanceLitZshSubscript lexes a literal in a zsh subscript, which ends at
-// the ']' matching the opening bracket. Quotes are literal, while a backslash
-// escapes the next byte, which is how zsh allows a literal bracket in a key.
-func (p *Parser) advanceLitZshSubscript(r rune) {
+// advanceLitNested lexes a literal in a zsh subscript or an extended glob,
+// which ends at the bracket matching the opening one. A backslash escapes the
+// next byte, which is how zsh allows a literal bracket in a key, and quotes
+// are literal in zsh subscripts.
+func (p *Parser) advanceLitNested(r, opening, closing rune) {
 	tok := _LitWord
 loop:
 	for p.newLit(r); r != runeEOF; r = p.rune() {
 		switch r {
 		case '\\': // escaped byte follows
 			p.rune()
-		case '[':
-			p.zshSubDepth++
-		case ']':
-			if p.zshSubDepth == 0 {
+		case opening:
+			p.nestDepth++
+		case closing:
+			if p.nestDepth == 0 {
 				break loop
 			}
-			p.zshSubDepth--
+			p.nestDepth--
+		case '\'', '"':
+			if p.quote == extGlobPattern {
+				tok = _Lit
+				break loop
+			}
 		case escNewl, '`', '$':
 			tok = _Lit
 			break loop

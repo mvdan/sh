@@ -545,9 +545,9 @@ type Parser struct {
 	// a following '=', as in `declare a[i]`.
 	nakedIndex bool
 
-	// zshSubDepth counts the unclosed '[' within the current zsh subscript,
-	// as brackets nest and only a matching ']' ends it.
-	zshSubDepth int
+	// nestDepth counts the unclosed brackets within the current zsh subscript
+	// or extended glob, as they nest and only a matching one ends it.
+	nestDepth int
 
 	// zshBraceDepth counts the unmatched '{' within the current unquoted zsh word.
 	zshBraceDepth int
@@ -800,6 +800,9 @@ const (
 	// zshSubscript is a subscript with [LangZsh], lexed like a double-quoted
 	// string where brackets nest unless escaped; see [Assign.Index].
 	zshSubscript
+	// extGlobPattern is the pattern list of an extended glob like `@(a|b)`,
+	// where blanks and operators are literal and parentheses nest.
+	extGlobPattern
 	// paramExpSlice is a slice like ${a:i:j}, which is always arithmetic.
 	paramExpSlice
 	paramExpRepl
@@ -810,7 +813,7 @@ const (
 	arrayElems
 
 	allKeepSpaces = runeByRune | paramExpRepl | dblQuotes | hdocBody |
-		hdocBodyTabs | allParamExpExp | zshSubscript
+		hdocBodyTabs | allParamExpExp | zshSubscript | extGlobPattern
 	allRegTokens = noState | subCmd | subCmdBckquo | subCmdBraces |
 		hdocWord | switchCase | arrayElems | testExpr
 	allArithmExpr = arithmExpr | arithmExprLet | arithmExprCmd |
@@ -1391,15 +1394,21 @@ func (p *Parser) wordParts(wps []WordPart) []WordPart {
 	p.wordCont = true
 	for {
 		p.enterNode()
-		n := p.wordPart()
-		p.leaveNode()
-		if n == nil {
-			if len(wps) == 0 {
-				return nil // normalize empty lists into nil
+		switch p.tok {
+		case globQuest, globStar, globPlus, globAt, globExcl:
+			wps = p.extGlob(wps)
+		default:
+			wp := p.wordPart()
+			if wp == nil {
+				p.leaveNode()
+				if len(wps) == 0 {
+					return nil // normalize empty lists into nil
+				}
+				return wps
 			}
-			return wps
+			wps = append(wps, wp)
 		}
-		wps = append(wps, n)
+		p.leaveNode()
 		if p.spaced {
 			return wps
 		}
@@ -1597,34 +1606,61 @@ func (p *Parser) wordPart() WordPart {
 			return l
 		}
 		return nil
-	case globQuest, globStar, globPlus, globAt, globExcl:
-		p.checkLang(p.pos, langBashLike|LangMirBSDKorn, "extended globs")
-		eg := &ExtGlob{Op: GlobOperator(p.tok), OpPos: p.pos}
-		lparens := 1
-		r := p.r
-	globLoop:
-		for p.newLit(r); ; r = p.rune() {
-			switch r {
-			case runeEOF:
-				break globLoop
-			case '(':
-				lparens++
-			case ')':
-				if lparens--; lparens == 0 {
-					break globLoop
-				}
-			}
-		}
-		eg.Pattern = p.lit(posAddCol(eg.OpPos, 2), p.endLit())
-		p.rune()
-		p.next()
-		if lparens != 0 {
-			p.matchingErr(eg.OpPos, token(eg.Op), rightParen)
-		}
-		return eg
 	default:
 		return nil
 	}
+}
+
+// extGlob parses an extended glob like `@(a|b)` and appends it to wps.
+// If its pattern list holds quotes or expansions, as in `@($x|b)`, it is
+// appended as literal text around those word parts rather than as an
+// [ExtGlob], along with any literal which follows it.
+func (p *Parser) extGlob(wps []WordPart) []WordPart {
+	p.checkLang(p.pos, langBashLike|LangMirBSDKorn, "extended globs")
+	eg := &ExtGlob{Op: GlobOperator(p.tok), OpPos: p.pos}
+	old, oldDepth := p.quote, p.nestDepth
+	p.quote, p.nestDepth = extGlobPattern, 0
+	p.next()
+	parts := p.wordParts(nil)
+	p.quote, p.nestDepth = old, oldDepth
+	rparen := p.pos
+	if p.tok != rightParen {
+		p.matchingErr(eg.OpPos, token(eg.Op), rightParen)
+	}
+	p.next()
+	// Join literals, as a lone `$` is one too, like in `@(a$)`.
+	// Starting from an empty one covers an empty pattern list.
+	start := posAddCol(eg.OpPos, 2)
+	pat := []WordPart{&Lit{ValuePos: start, ValueEnd: start}}
+	for _, wp := range parts {
+		pat = appendLit(pat, wp)
+	}
+	if len(pat) == 1 {
+		eg.Pattern = pat[0].(*Lit)
+		return append(wps, eg)
+	}
+	wps = appendLit(wps, &Lit{ValuePos: eg.OpPos, ValueEnd: posAddCol(eg.OpPos, 2), Value: eg.Op.String()})
+	for _, wp := range pat {
+		wps = appendLit(wps, wp)
+	}
+	wps = appendLit(wps, &Lit{ValuePos: rparen, ValueEnd: posAddCol(rparen, 1), Value: ")"})
+	if !p.spaced && p.tok.isLit() {
+		wps = appendLit(wps, p.getLit())
+	}
+	return wps
+}
+
+// appendLit appends wp to wps, joining it with the last part
+// if both are literals.
+func appendLit(wps []WordPart, wp WordPart) []WordPart {
+	if l, ok := wp.(*Lit); ok && len(wps) > 0 {
+		if last, ok := wps[len(wps)-1].(*Lit); ok {
+			last.Value += l.Value
+			last.ValueEnd = l.ValueEnd
+			return wps
+		}
+	}
+	return append(wps, wp)
 }
 
 func (p *Parser) cmdSubst() *CmdSubst {
@@ -2063,11 +2099,11 @@ func (p *Parser) zshSubscript(lpos Pos) ArithmExpr {
 			paren = l
 		}
 	}
-	old, oldDepth := p.quote, p.zshSubDepth
-	p.quote, p.zshSubDepth = zshSubscript, 0
+	old, oldDepth := p.quote, p.nestDepth
+	p.quote, p.nestDepth = zshSubscript, 0
 	p.next()
 	w := p.getWord()
-	p.quote, p.zshSubDepth = old, oldDepth
+	p.quote, p.nestDepth = old, oldDepth
 	p.matchedArithm(lpos, leftBrack, rightBrack)
 	if paren != nil {
 		if w == nil {

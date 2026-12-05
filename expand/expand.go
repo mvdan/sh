@@ -690,17 +690,17 @@ func (e *expander) escapedGlobField(parts []fieldPart) (escaped string, glob boo
 // hasMeta is like [pattern.HasMeta], but also reports extended globbing
 // operators like `@(` when [Config.ExtGlob] is set.
 func (e *expander) hasMeta(pat string) bool {
-	if pattern.HasMeta(pat, 0) {
-		return true
-	}
-	if !e.ExtGlob {
-		return false
-	}
+	return pattern.HasMeta(pat, 0) || (e.ExtGlob && hasExtGlobOp(pat))
+}
+
+// hasExtGlobOp reports whether pat holds an unescaped extended globbing
+// operator like `@(`.
+func hasExtGlobOp(pat string) bool {
 	for i := 0; i+1 < len(pat); i++ {
 		switch pat[i] {
 		case '\\':
 			i++
-		case '+', '@', '!': // '?' and '*' are already metacharacters
+		case '?', '*', '+', '@', '!':
 			if pat[i+1] == '(' {
 				return true
 			}
@@ -970,6 +970,8 @@ func (e *expander) cmdSubst(cs *syntax.CmdSubst) (string, error) {
 	return strings.TrimRight(out, "\n"), nil
 }
 
+var errExtGlob = errors.New("extended globbing operator used without the \"extglob\" option set")
+
 func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 	fields := e.fieldsAlloc[:0]
 	curField := e.fieldAlloc[:0]
@@ -1011,6 +1013,11 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 		switch wp := wp.(type) {
 		case *syntax.Lit:
 			s := wp.Value
+			// The parser keeps an extended glob holding quotes or expansions
+			// as literal text around them, rather than as [syntax.ExtGlob].
+			if !e.ExtGlob && hasExtGlobOp(s) {
+				return nil, errExtGlob
+			}
 			if i == 0 {
 				prefix, rest := e.expandUser(s, len(wps) > 1, false)
 				curField = append(curField, fieldPart{
@@ -1158,7 +1165,7 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 			}
 		case *syntax.ExtGlob:
 			if !e.ExtGlob {
-				return nil, fmt.Errorf("extended globbing operator used without the \"extglob\" option set")
+				return nil, errExtGlob
 			}
 			// We don't translate or interpret the pattern here in any way;
 			// that's done later when globbing takes place via [pattern.Regexp].

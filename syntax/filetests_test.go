@@ -7322,9 +7322,9 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{`echo @(a\)b|c d)`},
-		// An escaped closing parenthesis ends the extended glob, unlike in Bash.
-		langErr2("1:16: a command can only contain words and redirects; encountered `)`", LangBash|LangMirBSDKorn),
-		flipConfirm2(LangBash|LangMirBSDKorn),
+		langFile(call(litWord("echo"), word(
+			&ExtGlob{Op: GlobOne, Pattern: lit(`a\)b|c d`)},
+		)), LangBash|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{`echo @(a$|b)`},
@@ -7332,33 +7332,44 @@ var fileTests = []fileTestCase{
 			&ExtGlob{Op: GlobOne, Pattern: lit(`a$|b`)},
 		)), LangBash|LangMirBSDKorn),
 	),
-	// Quotes and expansions in an extended glob are kept as literal text
-	// in its pattern, unlike in Bash.
+	// Quotes and expansions in an extended glob are word parts,
+	// with the rest of the extended glob as literal text around them.
 	fileTest(
 		[]string{`echo foo@($x|"b")bar`},
 		langFile(call(litWord("echo"), word(
-			lit("foo"),
-			&ExtGlob{Op: GlobOne, Pattern: lit(`$x|"b"`)},
-			lit("bar"),
+			lit("foo@("),
+			litParamExp("x"),
+			lit("|"),
+			dblQuoted(lit("b")),
+			lit(")bar"),
 		)), LangBash|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{`echo @(")"|'(')`},
-		langErr2("1:10: reached EOF without closing quote `\"`", LangBash|LangMirBSDKorn),
-		flipConfirm2(LangBash|LangMirBSDKorn),
+		langFile(call(litWord("echo"), word(
+			lit("@("),
+			dblQuoted(lit(")")),
+			lit("|"),
+			sglQuoted("("),
+			lit(")"),
+		)), LangBash|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{`echo x@(a|$(echo b)|$((1)))y`},
 		langFile(call(litWord("echo"), word(
-			lit("x"),
-			&ExtGlob{Op: GlobOne, Pattern: lit("a|$(echo b)|$((1))")},
-			lit("y"),
+			lit("x@(a|"),
+			cmdSubst(litStmt("echo", "b")),
+			lit("|"),
+			arithmExp(litWord("1")),
+			lit(")y"),
 		)), LangBash|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{`echo @(@($x))`},
 		langFile(call(litWord("echo"), word(
-			&ExtGlob{Op: GlobOne, Pattern: lit("@($x)")},
+			lit("@(@("),
+			litParamExp("x"),
+			lit("))"),
 		)), LangBash|LangMirBSDKorn),
 	),
 	fileTest(

@@ -1152,6 +1152,10 @@ func (a *ArrayElem) End() Pos {
 // parsed independently of whether or not `shopt -s extglob` has been used,
 // as the parser runs statically and independently of any interpreter.
 //
+// The parser only uses this node when the pattern list is literal.
+// Otherwise, like `@($x|"b")`, the operator and the closing parenthesis
+// are literal text in the word, around the quotes and expansions.
+//
 // This node will only appear with [LangBash] and [LangMirBSDKorn].
 type ExtGlob struct {
 	OpPos   Pos
