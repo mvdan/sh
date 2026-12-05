@@ -1399,10 +1399,13 @@ func (p *Printer) testExprSameLine(expr TestExpr, coms *[]Comment) {
 		p.testExprSameLine(expr.X, coms)
 		switch expr.Op {
 		case AndTest, OrTest:
-			if p.binNextLine && p.wantsNewline(expr.Y.Pos(), false) {
+			// Keep a comment before the operator in place.
+			switch {
+			case p.heldBreak(expr.OpPos, coms):
+			case p.binNextLine && p.wantsNewline(expr.Y.Pos(), false):
 				// No need to escape the newlines here.
 				p.heldNewlines(expr.Y.Pos(), coms)
-			} else {
+			default:
 				p.space()
 			}
 			p.w.WriteString(expr.Op.String())
@@ -1416,7 +1419,13 @@ func (p *Printer) testExprSameLine(expr TestExpr, coms *[]Comment) {
 		}
 	case *UnaryTest:
 		p.w.WriteString(expr.Op.String())
-		p.space()
+		// Keep a comment after "!" in place.
+		p.wantSpace = spaceRequired
+		if p.heldBreak(expr.X.Pos(), coms) {
+			p.spacePad(expr.X.Pos())
+		} else {
+			p.space()
+		}
 		p.testExprSameLine(expr.X, coms)
 	case *ParenTest:
 		p.w.WriteByte('(')
@@ -1426,7 +1435,10 @@ func (p *Printer) testExprSameLine(expr TestExpr, coms *[]Comment) {
 			p.wantSpace = spaceNotRequired
 		}
 		p.testExpr(expr.X, coms)
+		// Keep a comment before ")" in place.
+		p.heldBreak(expr.Rparen, coms)
 		p.w.WriteByte(')')
+		p.wantSpace = spaceRequired
 	}
 	p.advanceLine(expr.End().Line())
 }

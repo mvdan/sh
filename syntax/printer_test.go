@@ -768,22 +768,22 @@ var printTests = []printCase{
 		"[[ a ||\n# c\n$(b) ]]",
 		"[[ a ||\n\t# c\n\t$(b) ]]",
 	},
-	// The comments before "&&", "||", and ")", and after "!", move.
+	// The comments before "&&", "||", and ")", and after "!", stay in place.
 	{
 		"[[ -n a # c\n\t&& -n b ]]",
-		"[[ -n a && # c\n\t-n b ]]",
+		"[[ -n a # c\n\t&& -n b ]]",
 	},
 	{
 		"time [[ -n a # c\n\t&& -n b ]]",
-		"time [[ -n a && # c\n\t-n b ]]",
+		"time [[ -n a # c\n\t&& -n b ]]",
 	},
 	{
 		"[[ -n a # c\n\t|| (-n b # d\n\t) ]]",
-		"[[ -n a || # c\n\t(-n b) ]] # d",
+		"[[ -n a # c\n\t|| (-n b # d\n\t) ]]",
 	},
 	{
 		"[[ ! # c\n\t-n a ]]",
-		"[[ ! -n a ]] # c",
+		"[[ ! # c\n\t-n a ]]",
 	},
 	{
 		"((a\n)) && b",
