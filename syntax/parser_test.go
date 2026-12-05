@@ -3226,6 +3226,42 @@ func TestNodeEndPos(t *testing.T) {
 	}
 }
 
+func TestNodeEnd(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		lang LangVariant
+		in   string
+		node string // type name of the first node of that type
+		want string // as printed by [Pos.String]
+	}{
+		// A case item without commands nor an operator has an invalid end.
+		{LangBash, "case a in b) esac", "CaseItem", "?:?"},
+		{LangBash, "case a in b ) esac", "CaseItem", "?:?"},
+		{LangBash, "case a in (b\\\n) esac", "CaseItem", "?:?"},
+		{LangBash, "case a in b)\nesac", "CaseItem", "?:?"},
+		// Otherwise, it ends with its last command or its operator.
+		{LangBash, "case a in b) c\nesac", "CaseItem", "1:15"},
+		{LangBash, "case a in b) ;; esac", "CaseItem", "1:16"},
+	}
+	for _, tc := range tests {
+		t.Run(fmt.Sprintf("%q", tc.in), func(t *testing.T) {
+			for _, r := range readersFor(tc.in) {
+				f, err := NewParser(Variant(tc.lang)).Parse(r, "")
+				qt.Assert(t, qt.IsNil(err))
+				var found Node
+				Walk(f, func(node Node) bool {
+					if node != nil && found == nil && reflect.TypeOf(node).Elem().Name() == tc.node {
+						found = node
+					}
+					return found == nil
+				})
+				qt.Assert(t, qt.IsNotNil(found))
+				qt.Check(t, qt.Equals(found.End().String(), tc.want))
+			}
+		})
+	}
+}
+
 func TestParseRecoverErrors(t *testing.T) {
 	t.Parallel()
 
