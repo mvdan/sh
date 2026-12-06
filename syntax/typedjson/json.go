@@ -144,11 +144,8 @@ func encodeValue(val reflect.Value) (reflect.Value, string) {
 		if val.Uint() == 0 {
 			break
 		}
-		// Encode token-derived operator enums as their syntax string form
+		// Operators encode as their syntax form via MarshalText,
 		// so the wire format stays stable as new tokens are added.
-		if s, ok := reflect.TypeAssert[fmt.Stringer](val); ok {
-			return reflect.ValueOf(s.String()), ""
-		}
 		return val, ""
 	default:
 		panic(val.Kind().String())

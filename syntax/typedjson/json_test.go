@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -150,8 +151,7 @@ func TestEncodeInvalidOperator(t *testing.T) {
 	if err != nil {
 		got = err.Error()
 	}
-	// "+" is not a BinCmdOperator, so Decode rejects it.
-	qt.Assert(t, qt.StringContains(got, `"Op":"+"`))
+	qt.Assert(t, qt.StringContains(got, fmt.Sprintf("invalid BinCmdOperator: %d", syntax.Add)))
 }
 
 // TestDecodeErrors checks that malformed input results in errors
