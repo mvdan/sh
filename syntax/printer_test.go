@@ -149,6 +149,9 @@ var printTests = []printCase{
 	// guards, stay on a single line; see issues #564 and #679.
 	samePrint(`main "$@"; exit $?`),
 	samePrint("a=$1; shift"),
+	samePrint(`IFS=,; echo "$values"`),
+	samePrint(`SQL_EXTENSIONS_FLAG="--conf spark.sql.extensions=$(IFS=,; echo "${SPARK_SQL_EXTENSIONS[*]}")"`),
+	{"other=,; echo \"$values\"", "other=,\necho \"$values\""},
 	samePrint("foo; return $?"),
 	samePrint("foo; break"),
 	samePrint("foo; continue"),

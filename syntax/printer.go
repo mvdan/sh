@@ -1151,7 +1151,7 @@ func (p *Printer) cmdSubst(cs *CmdSubst) {
 			//     body`
 			p.wantNewline = true
 		}
-		p.nestedStmts(cs.Stmts, cs.Last, cs.Right)
+		p.nestedStmts(cs.Stmts, cs.Last, cs.Right, true)
 		p.closingParen(cs.Stmts, cs.Right)
 	}
 }
@@ -1906,7 +1906,8 @@ func (p *Printer) ifClause(ic *IfClause, elif bool) {
 	p.semiRsrv("fi", ic.FiPos)
 }
 
-func (p *Printer) stmtList(stmts []*Stmt, last []Comment) {
+func (p *Printer) stmtList(stmts []*Stmt, last []Comment, allowCompactPair ...bool) {
+	compactPair := len(allowCompactPair) > 0 && allowCompactPair[0]
 	sep := p.wantNewline || (len(stmts) > 0 && stmts[0].Pos().Line() > p.line)
 	for i, s := range stmts {
 		if i > 0 && p.singleLine && p.wantNewline && !p.wroteSemi {
@@ -1934,7 +1935,7 @@ func (p *Printer) stmtList(stmts []*Stmt, last []Comment) {
 			// statement.
 			p.comments(c)
 		}
-		if i > 0 && p.staysOnSameLine(s, pos) {
+		if i > 0 && p.staysOnSameLine(stmts[i-1], s, pos) {
 			// Write the semicolon ourselves, as no newline will
 			// separate the two statements below.
 			p.wantNewline = false
@@ -1957,7 +1958,7 @@ func (p *Printer) stmtList(stmts []*Stmt, last []Comment) {
 		p.comments(endComs...)
 		p.wantNewline = true
 	}
-	if len(stmts) == 1 && !sep {
+	if !sep && (len(stmts) == 1 || (compactPair && isCompactIFSPair(stmts))) {
 		p.wantNewline = false
 	}
 	p.comments(last...)
@@ -1968,9 +1969,13 @@ func (p *Printer) stmtList(stmts []*Stmt, last []Comment) {
 // as splitting pairs like `foo; exit $?` or `arg=$1; shift` into two lines
 // would break exit guards or lose intent; see issues #564 and #679.
 // Note that singleLine mode joins statements earlier in [Printer.stmtList].
-func (p *Printer) staysOnSameLine(s *Stmt, pos Pos) bool {
+func (p *Printer) staysOnSameLine(prev, s *Stmt, pos Pos) bool {
 	if p.minify || p.singleLine || p.mustNewline || pos.Line() != p.line {
 		return false
+	}
+	if isIFSAssignment(prev) {
+		_, ok := s.Cmd.(*CallExpr)
+		return ok
 	}
 	call, ok := s.Cmd.(*CallExpr)
 	if !ok || len(call.Args) == 0 || len(call.Args[0].Parts) != 1 {
@@ -1987,11 +1992,35 @@ func (p *Printer) staysOnSameLine(s *Stmt, pos Pos) bool {
 	return false
 }
 
+// isIFSAssignment reports whether s consists only of assignments including IFS.
+// Keeping an IFS assignment and its following command together preserves the
+// compact form of constructs such as `IFS=,; echo "$values"`; see issue #1243.
+func isCompactIFSPair(stmts []*Stmt) bool {
+	return len(stmts) == 2 && isIFSAssignment(stmts[0]) && stmts[1].Pos().Line() == stmts[0].Pos().Line()
+}
+
+func isIFSAssignment(s *Stmt) bool {
+	call, ok := s.Cmd.(*CallExpr)
+	if !ok || len(call.Args) != 0 {
+		return false
+	}
+	for _, assign := range call.Assigns {
+		if assign.Name != nil && assign.Name.Value == "IFS" {
+			return true
+		}
+	}
+	return false
+}
+
 // stmtsForceNewline reports whether a list of statements followed by a
 // closing token must begin on a new line.
-func (p *Printer) stmtsForceNewline(stmts []*Stmt, last []Comment, closing Pos) bool {
+func (p *Printer) stmtsForceNewline(stmts []*Stmt, last []Comment, closing Pos, allowCompactPair bool) bool {
 	switch {
 	case len(stmts) > 1:
+		if allowCompactPair && isCompactIFSPair(stmts) {
+			// Keep a compact IFS assignment and command pair in a command substitution.
+			return false
+		}
 		// Force a newline if we find:
 		//     { stmt; stmt; }
 		return true
@@ -2026,7 +2055,7 @@ func (p *Printer) blockNewline(stmts []*Stmt, last []Comment, closing Pos) bool 
 	if !p.blockNextLine || p.minify || p.singleLine || len(stmts) == 0 {
 		return false
 	}
-	return p.stmtsForceNewline(stmts, last, closing) ||
+	return p.stmtsForceNewline(stmts, last, closing, false) ||
 		p.wantNewline || stmts[0].Pos().Line() > p.line
 }
 
@@ -2057,12 +2086,13 @@ func (p *Printer) doBlock(startLine uint, short bool, doPos Pos, do []*Stmt, las
 	p.semiRsrv("done", donePos)
 }
 
-func (p *Printer) nestedStmts(stmts []*Stmt, last []Comment, closing Pos) {
+func (p *Printer) nestedStmts(stmts []*Stmt, last []Comment, closing Pos, allowCompactPair ...bool) {
+	compactPair := len(allowCompactPair) > 0 && allowCompactPair[0]
 	p.incLevel()
-	if p.stmtsForceNewline(stmts, last, closing) {
+	if p.stmtsForceNewline(stmts, last, closing, compactPair) {
 		p.wantNewline = true
 	}
-	p.stmtList(stmts, last)
+	p.stmtList(stmts, last, compactPair)
 	if closing.IsValid() {
 		p.flushComments()
 	}
