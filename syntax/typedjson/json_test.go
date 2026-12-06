@@ -138,6 +138,22 @@ coproc foo
 	qt.Assert(t, qt.ContentEquals(slices.Sorted(maps.Keys(seen)), allNodeNames))
 }
 
+func TestEncodeInvalidOperator(t *testing.T) {
+	t.Parallel()
+
+	file, err := syntax.NewParser().Parse(strings.NewReader("a && b"), "")
+	qt.Assert(t, qt.IsNil(err))
+	file.Stmts[0].Cmd.(*syntax.BinaryCmd).Op = syntax.BinCmdOperator(syntax.Add)
+	var buf bytes.Buffer
+	err = typedjson.Encode(&buf, file)
+	got := buf.String() // the encoded JSON, or the error
+	if err != nil {
+		got = err.Error()
+	}
+	// "+" is not a BinCmdOperator, so Decode rejects it.
+	qt.Assert(t, qt.StringContains(got, `"Op":"+"`))
+}
+
 // TestDecodeErrors checks that malformed input results in errors
 // rather than panics from unchecked reflection operations.
 func TestDecodeErrors(t *testing.T) {
