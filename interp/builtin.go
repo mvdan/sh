@@ -523,8 +523,7 @@ dispatch:
 				return failf(2, "type: invalid option %q\n", flag)
 			}
 		}
-		args := fp.args()
-		for _, arg := range args {
+		for _, arg := range fp.args() {
 			if mode == "-p" || mode == "-P" {
 				if path, err := LookPathDir(r.Dir, r.writeEnv, arg); err == nil {
 					r.outf("%s\n", path)
@@ -533,54 +532,31 @@ dispatch:
 				}
 				continue
 			}
+			found := func(kind, desc string) {
+				if mode == "-t" {
+					r.out(kind + "\n")
+				} else {
+					r.outf("%s %s\n", arg, desc)
+				}
+			}
 			if syntax.IsKeyword(arg) {
-				if mode == "-t" {
-					r.out("keyword\n")
-				} else {
-					r.outf("%s is a shell keyword\n", arg)
+				found("keyword", "is a shell keyword")
+			} else if als, ok := r.alias[arg]; ok && r.opts[optExpandAliases] {
+				found("alias", fmt.Sprintf("is aliased to `%s'", als))
+			} else if _, ok := r.Funcs[arg]; ok {
+				found("function", "is a function")
+			} else if r.isBuiltin(arg) {
+				found("builtin", "is a shell builtin")
+			} else if path, err := LookPathDir(r.Dir, r.writeEnv, arg); err == nil {
+				found("file", "is "+path)
+			} else {
+				if mode != "-t" {
+					r.errf("type: %s: not found\n", arg)
 				}
-				continue
+				anyNotFound = true
 			}
-			if als, ok := r.alias[arg]; ok && r.opts[optExpandAliases] {
-				if mode == "-t" {
-					r.out("alias\n")
-				} else {
-					r.outf("%s is aliased to `%s'\n", arg, als)
-				}
-				continue
-			}
-			if _, ok := r.Funcs[arg]; ok {
-				if mode == "-t" {
-					r.out("function\n")
-				} else {
-					r.outf("%s is a function\n", arg)
-				}
-				continue
-			}
-			if r.isBuiltin(arg) {
-				if mode == "-t" {
-					r.out("builtin\n")
-				} else {
-					r.outf("%s is a shell builtin\n", arg)
-				}
-				continue
-			}
-			if path, err := LookPathDir(r.Dir, r.writeEnv, arg); err == nil {
-				if mode == "-t" {
-					r.out("file\n")
-				} else {
-					r.outf("%s is %s\n", arg, path)
-				}
-				continue
-			}
-			if mode != "-t" {
-				r.errf("type: %s: not found\n", arg)
-			}
-			anyNotFound = true
 		}
-		if anyNotFound {
-			exit.code = 1
-		}
+		exit.oneIf(anyNotFound)
 	case "hash":
 		// TODO: implement. for now, having this as a no-op is better than nothing.
 	case "eval":
@@ -633,7 +609,6 @@ dispatch:
 		sourceArgs := len(args[1:]) > 0
 		if sourceArgs {
 			r.Params = args[1:]
-			r.sourceSetParams = false
 		}
 		// We want to track if the sourced file explicitly sets the
 		// parameters.
@@ -1579,34 +1554,27 @@ func umaskString(mask os.FileMode) string {
 // fall through to the exec handler for that name, like in bash.
 func (r *Runner) runEnable(args []string) exitStatus {
 	var disable, printAll, specialOnly bool
-	rest := args
-	for len(rest) > 0 && strings.HasPrefix(rest[0], "-") && len(rest[0]) > 1 {
-		flag := rest[0]
-		if flag == "--" {
-			rest = rest[1:]
-			break
+	fp := flagParser{remaining: args}
+	for fp.more() {
+		switch flag := fp.flag(); flag {
+		case "-n":
+			disable = true
+		case "-a":
+			printAll = true
+		case "-p":
+			// Only picks the output format, which is the only one we have.
+		case "-s":
+			specialOnly = true
+		case "-d", "-f":
+			r.errf("enable: loadable builtins are not supported\n")
+			return exitStatus{code: 2}
+		default:
+			r.errf("enable: %s: invalid option\n", flag)
+			r.errf("enable: usage: %s\n", helpTable["enable"].synopsis)
+			return exitStatus{code: 2}
 		}
-		for _, c := range flag[1:] {
-			switch c {
-			case 'n':
-				disable = true
-			case 'a':
-				printAll = true
-			case 'p':
-				// Only picks the output format, which is the only one we have.
-			case 's':
-				specialOnly = true
-			case 'd', 'f':
-				r.errf("enable: loadable builtins are not supported\n")
-				return exitStatus{code: 2}
-			default:
-				r.errf("enable: -%c: invalid option\n", c)
-				r.errf("enable: usage: %s\n", helpTable["enable"].synopsis)
-				return exitStatus{code: 2}
-			}
-		}
-		rest = rest[1:]
 	}
+	rest := fp.args()
 
 	if len(rest) == 0 {
 		names := posixSpecialBuiltins
