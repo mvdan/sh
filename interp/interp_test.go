@@ -5214,6 +5214,23 @@ echo "${m[k]}"; declare -p a || echo unset`,
 		"shopt -s extglob\ncase \"bar\" in .*!(foo)) echo match;; esac",
 		"extglob !(...) is only supported with a fixed prefix and suffix\n #IGNORE glob prefix not supported",
 	},
+	// Unsupported: parameter expansions, and braces in a literal pattern list.
+	{
+		"shopt -s extglob\nx='  foo  '; x=${x##+([[:space:]])}; x=${x%%+([[:space:]])}; echo \"<$x>\"",
+		"<  foo  >\n #IGNORE extended globs in parameter expansions not supported",
+	},
+	{
+		"shopt -s extglob\nx=foo.tar.gz; echo ${x%.@(gz|bz2)} ${x%%.*(tar|gz|.)}",
+		"foo.tar.gz foo.tar.gz\n #IGNORE extended globs in parameter expansions not supported",
+	},
+	{
+		"shopt -s extglob\nx=aXbYc; echo ${x/@(X|Y)/-} ${x//@(X|Y)/-}",
+		"aXbYc aXbYc\n #IGNORE extended globs in parameter expansions not supported",
+	},
+	{
+		"shopt -s extglob\ntouch a.x b.y c.z; echo !(*.{x,y})",
+		"a.x b.y c.z\n #IGNORE braces in a literal extended glob not expanded",
+	},
 	{
 		// Extended pattern matching is always available outside of pathname expansions (globbing).
 		"[[ a123z == a@([0-9])z ]]; echo $?; [[ a123z == a+([0-9])z ]]; echo $?",
