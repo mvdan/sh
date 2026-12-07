@@ -301,6 +301,22 @@ var regexpTests = []struct {
 	{pat: `+(`, mode: pattern.ExtendedOperators, want: `(?s)\+\(`},
 	{pat: `!(a`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^!\(a$`},
 	{
+		pat: `a!(b)`, mode: pattern.ExtendedOperators | pattern.EntireString,
+		wantErr: `^extglob !\(\.\.\.\) is not supported in this scenario$`,
+	},
+	{
+		pat: `@(!(a)`, mode: pattern.ExtendedOperators | pattern.EntireString,
+		wantErr: `^extglob !\(\.\.\.\) is not supported in this scenario$`,
+	},
+	{
+		pat: `@(!(a))`, mode: pattern.ExtendedOperators | pattern.EntireString,
+		wantErr: `^extglob !\(\.\.\.\) is not supported in this scenario$`,
+	},
+	{
+		pat: `!(b|@(c|!(a)))`, mode: pattern.ExtendedOperators | pattern.EntireString,
+		wantErr: `^extglob !\(\.\.\.\) is not supported in this scenario$`,
+	},
+	{
 		pat: `@(a|@(b)`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^@\(a\|(b)$`,
 		mustMatch:    []string{"@(a|b"},
 		mustNotMatch: []string{"a", "b"},

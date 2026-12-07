@@ -5272,6 +5272,14 @@ echo "${m[k]}"; declare -p a || echo unset`,
 		"shopt -s extglob\ncase \"bar\" in .*!(foo)) echo match;; esac",
 		"extglob !(...) is only supported with a fixed prefix and suffix\n #IGNORE glob prefix not supported",
 	},
+	{
+		"shopt -s extglob\n[[ b == @(!(a)) ]] && echo match",
+		"exit status 1 #IGNORE nested extglob negation is matched incorrectly",
+	},
+	{
+		"shopt -s extglob\n[[ ab == @(a)!(x) ]] && echo match",
+		"exit status 1 #IGNORE extglob prefix is matched literally",
+	},
 	// Unsupported: parameter expansions, and braces in a literal pattern list.
 	{
 		"shopt -s extglob\nx='  foo  '; x=${x##+([[:space:]])}; x=${x%%+([[:space:]])}; echo \"<$x>\"",
