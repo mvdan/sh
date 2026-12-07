@@ -2074,6 +2074,23 @@ read -r l <err; echo "$l"`,
 		"bar\n",
 	},
 	{
+		// A missing file is reported once, failing only the substitution.
+		`{ echo "a$(<nonexist)b"; echo $?; } 2>err; readarray -t l <err; echo ${#l[@]}`,
+		"0\n2\n #IGNORE the error is printed twice and echo does not run",
+	},
+	{
+		"{ x=$(<nonexist); echo $?; } 2>/dev/null",
+		"0\n #IGNORE the exit status is lost",
+	},
+	{
+		"echo a >f; x=$(false)$(<f); echo $? $x",
+		"1 a\n #IGNORE the exit status is not reset",
+	},
+	{
+		`( echo "a$(<${x?})b" ) 2>err; echo $?; readarray -t l <err; echo ${#l[@]}`,
+		"1\n3\n #IGNORE the path is opened despite its expansion error",
+	},
+	{
 		"$(false); echo $?; $(exit 3); echo $?; $(true); echo $?",
 		"1\n3\n0\n",
 	},
@@ -5835,6 +5852,11 @@ var runTestsUnix = []runTest{
 	{
 		"shopt -s extglob\ntouch a b 'a|b'; x=a; echo @($x|\"b\") @(\"a|b\"|c) x@(\"$x\")",
 		"a b a|b x@(a)\n",
+	},
+	{
+		// Read errors in $(<file), such as for a directory, are ignored.
+		`mkdir d; { echo "a$(<d)b"; x=$(<d); echo $?; } 2>err; readarray -t l <err; echo ${#l[@]}`,
+		"0\n2\n #IGNORE read errors are reported and echo does not run",
 	},
 	// Redirections create files with 0666 masked by the shell's umask.
 	{"umask 077; echo x >f; ls -l f | cut -c1-10", "-rw-------\n"},
