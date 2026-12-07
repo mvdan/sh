@@ -366,8 +366,6 @@ func regexpNext(sb *strings.Builder, sl *stringLexer, mode Mode) error {
 					// regexp.QuoteMeta does not escape '-', which would
 					// form a range inside a bracket expression.
 					bsb.WriteString(`\-`)
-				case c > utf8.RuneSelf:
-					bsb.WriteRune(c)
 				default:
 					if filenames && c == '/' {
 						hasSlash = true
@@ -428,11 +426,7 @@ func regexpNext(sb *strings.Builder, sl *stringLexer, mode Mode) error {
 			c = sl.next()
 		}
 	default:
-		if c > utf8.RuneSelf {
-			sb.WriteRune(c)
-		} else {
-			sb.WriteString(regexp.QuoteMeta(string(c)))
-		}
+		sb.WriteString(regexp.QuoteMeta(string(c)))
 	}
 	return nil
 }
