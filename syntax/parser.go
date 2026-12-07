@@ -2461,9 +2461,7 @@ func (p *Parser) gotNegation(s *Stmt) (lone bool) {
 	if p.stopToken() {
 		switch {
 		case p.lang.in(langBashLike):
-			// Only where a whole list may end.
-			switch p.tok {
-			case _EOF, _Newl, semicolon, and, bckQuote:
+			if p.bashListEnd() {
 				return true
 			}
 		case p.lang.in(LangZsh):
@@ -2478,6 +2476,16 @@ func (p *Parser) gotNegation(s *Stmt) (lone bool) {
 	}
 	if _, ok := p.gotRsrv("!"); ok {
 		p.posErr(s.Pos(), `cannot negate a command multiple times`)
+	}
+	return false
+}
+
+// bashListEnd reports whether the current token may end a whole list in Bash,
+// which is the only place where it accepts a `!` or `time` without a command.
+func (p *Parser) bashListEnd() bool {
+	switch p.tok {
+	case _EOF, _Newl, semicolon, and, bckQuote:
+		return true
 	}
 	return false
 }
@@ -3385,6 +3393,9 @@ func (p *Parser) timeClause(s *Stmt) {
 	if p.lang.in(langBashLike) {
 		if pos, ok := p.gotRsrv("--"); ok {
 			tc.DashDash = pos
+		}
+		if p.stopToken() && !p.bashListEnd() {
+			p.posErr(tc.Pos(), "%#q cannot form a statement alone", "time")
 		}
 	}
 	p.enterNode()

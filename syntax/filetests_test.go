@@ -6575,38 +6575,23 @@ var fileTests = []fileTestCase{
 			litStmt("foo"),
 		}, LangBash|LangMirBSDKorn|LangZsh),
 	),
-	// Bash only accepts `time` without a command where a whole list may end,
-	// yet these are accepted.
+	// Bash only accepts `time` without a command where a whole list may end.
 	fileTest(
 		[]string{"(time)"},
-		langFile(subshell(stmt(&TimeClause{})), LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangBash),
+		langFile(subshell(stmt(&TimeClause{})), LangMirBSDKorn|LangZsh),
+		langErr2("1:2: `time` cannot form a statement alone", LangBash),
 	),
 	fileTest(
 		[]string{"(time --)"},
-		langFile(subshell(stmt(&TimeClause{})), LangBash),
-		flipConfirm2(LangBash),
+		langErr2("1:2: `time` cannot form a statement alone", LangBash),
 	),
 	fileTest(
 		[]string{"time -p && foo"},
-		langFile(&BinaryCmd{
-			Op: AndStmt,
-			X:  stmt(&TimeClause{PosixFormat: true}),
-			Y:  litStmt("foo"),
-		}, LangBash),
-		flipConfirm2(LangBash),
+		langErr2("1:1: `time` cannot form a statement alone", LangBash),
 	),
 	fileTest(
 		[]string{"case x in x) time ;; esac"},
-		langFile(&CaseClause{
-			Word: litWord("x"),
-			Items: []*CaseItem{{
-				Op:       Break,
-				Patterns: litWords("x"),
-				Stmts:    stmts(&TimeClause{}),
-			}},
-		}, LangBash),
-		flipConfirm2(LangBash),
+		langErr2("1:14: `time` cannot form a statement alone", LangBash),
 	),
 	fileTest(
 		[]string{"coproc foo bar"},
