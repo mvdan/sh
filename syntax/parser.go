@@ -800,7 +800,6 @@ const (
 	hdocBodyTabs
 	arithmExpr
 	arithmExprLet
-	arithmExprCmd
 	testExpr
 	testExprRegexp
 	switchCase
@@ -827,7 +826,7 @@ const (
 		hdocBodyTabs | allParamExpExp | zshSubscript | extGlobPattern
 	allRegTokens = noState | subCmd | subCmdBckquo | subCmdBraces |
 		hdocWord | switchCase | arrayElems | testExpr
-	allArithmExpr = arithmExpr | arithmExprLet | arithmExprCmd |
+	allArithmExpr = arithmExpr | arithmExprLet |
 		paramExpArithm | paramExpSlice
 	allParamExp    = paramExpArithm | paramExpSlice | paramExpRepl | allParamExpExp
 	allParamExpExp = paramExpExp | paramExpExpDbl
@@ -2816,7 +2815,7 @@ func (p *Parser) subshell(s *Stmt) {
 
 func (p *Parser) arithmExpCmd(s *Stmt) {
 	ar := &ArithmCmd{Left: p.pos}
-	old := p.preNested(arithmExprCmd)
+	old := p.preNested(arithmExpr)
 	p.next()
 	if p.got(hash) {
 		p.checkLang(ar.Pos(), LangMirBSDKorn, "unsigned expressions")
@@ -3066,7 +3065,7 @@ func (p *Parser) loop(ftok string, fpos Pos) Loop {
 	if p.tok == dblLeftParen {
 		cl := &CStyleLoop{Lparen: p.pos}
 		p.rune()
-		old := p.preNested(arithmExprCmd)
+		old := p.preNested(arithmExpr)
 		p.next()
 		cl.Init = p.arithmExpr(false)
 		if !p.got(dblSemicolon) {

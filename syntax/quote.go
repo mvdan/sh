@@ -22,7 +22,6 @@ func (e QuoteError) Error() string {
 const (
 	quoteErrNull  = "shell strings cannot contain null bytes"
 	quoteErrPOSIX = "POSIX shell lacks escape sequences"
-	quoteErrRange = "rune out of range"
 	quoteErrMksh  = "mksh cannot escape codepoints above 16 bits"
 )
 
@@ -47,9 +46,7 @@ func Quote(s string, lang LangVariant) (string, error) {
 	}
 	shellChars := false
 	nonPrintable := false
-	offs := 0
-	for rem := s; len(rem) > 0; {
-		r, size := utf8.DecodeRuneInString(rem)
+	for offs, r := range s {
 		switch r {
 		// Like regOps; token characters.
 		case ';', '"', '\'', '(', ')', '$', '|', '&', '>', '<', '`',
@@ -77,8 +74,6 @@ func Quote(s string, lang LangVariant) (string, error) {
 			}
 			nonPrintable = true
 		}
-		rem = rem[size:]
-		offs += size
 	}
 	if !shellChars && !nonPrintable && !isKeyword(s, lang, false) {
 		// Nothing to quote; avoid allocating.
@@ -129,9 +124,6 @@ func Quote(s string, lang LangVariant) (string, error) {
 				if lang.in(LangMirBSDKorn) {
 					nextRequoteIfHex = true
 				}
-			case r > utf8.MaxRune:
-				// Not a valid Unicode code point?
-				return "", &QuoteError{ByteOffset: offs, Message: quoteErrRange}
 			case lang.in(LangMirBSDKorn) && r > 0xFFFD:
 				// From the CAVEATS section in R59's man page:
 				//

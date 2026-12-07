@@ -201,29 +201,16 @@ func (p *Parser) fill() (n int) {
 	p.offs += int64(p.bsp)
 	left := len(p.bs) - int(p.bsp)
 	copy(p.readBuf[:left], p.readBuf[p.bsp:])
-readAgain:
-	n, err := 0, p.readErr
-	if err == nil {
+	err := p.readErr
+	for n == 0 && err == nil {
 		n, err = p.src.Read(p.readBuf[left:])
 		p.readErr = err
 	}
-	if n == 0 {
-		if err == nil {
-			goto readAgain
-		}
+	if n == 0 && err != io.EOF {
 		// don't use p.errPass as we don't want to overwrite p.tok
-		if err != io.EOF {
-			p.err = err
-		}
-		if left > 0 {
-			p.bs = p.readBuf[:left]
-		} else {
-			p.bs = nil
-		}
-	} else {
-		p.bs = p.readBuf[:left+n]
+		p.err = err
 	}
-	p.bsp = 0
+	p.bs, p.bsp = p.readBuf[:left+n], 0
 	return n
 }
 
@@ -316,9 +303,6 @@ func (p *Parser) next() {
 		return
 	}
 	r := p.r
-	for r == escNewl {
-		r = p.rune()
-	}
 skipSpace:
 	for {
 		switch r {
@@ -648,24 +632,8 @@ func (p *Parser) regToken(r rune) token {
 			}
 			p.rune()
 			return dollDblQuote
-		case '{':
-			p.rune()
-			return dollBrace
-		case '[':
-			if !p.lang.in(langBashLike) {
-				// latter to not tokenise ${$[@]} as $[
-				break
-			}
-			p.rune()
-			return dollBrack
-		case '(':
-			if p.rune() == '(' && p.dblParenArithm() {
-				p.rune()
-				return dollDblParen
-			}
-			return dollParen
 		}
-		return dollar
+		return p.dollarToken()
 	case '(':
 		if p.rune() == '(' && p.lang.in(langBashLike|LangMirBSDKorn|LangZsh) && p.quote != testExpr {
 			// Leave the second parenthesis for [Parser.dblParenArithm],
@@ -794,24 +762,8 @@ func (p *Parser) dqToken(r rune) token {
 		// properly handle backslashes in the lexer.
 		return bckQuote
 	case '$':
-		switch p.rune() {
-		case '{':
-			p.rune()
-			return dollBrace
-		case '[':
-			if !p.lang.in(langBashLike) {
-				break
-			}
-			p.rune()
-			return dollBrack
-		case '(':
-			if p.rune() == '(' && p.dblParenArithm() {
-				p.rune()
-				return dollDblParen
-			}
-			return dollParen
-		}
-		return dollar
+		p.rune()
+		return p.dollarToken()
 	}
 	panic("unreachable")
 }
@@ -852,6 +804,29 @@ func (p *Parser) dblParenArithm() bool {
 			depth--
 		}
 	}
+}
+
+// dollarToken lexes a token starting with '$', with [Parser.r] right after it.
+func (p *Parser) dollarToken() token {
+	switch p.r {
+	case '{':
+		p.rune()
+		return dollBrace
+	case '[':
+		if !p.lang.in(langBashLike) {
+			// latter to not tokenise ${$[@]} as $[
+			break
+		}
+		p.rune()
+		return dollBrack
+	case '(':
+		if p.rune() == '(' && p.dblParenArithm() {
+			p.rune()
+			return dollDblParen
+		}
+		return dollParen
+	}
+	return dollar
 }
 
 // nextParamToken sets [Parser.tok] from [Parser.paramToken],
@@ -1514,22 +1489,13 @@ func (p *Parser) advanceLitHdoc(r rune) {
 			}
 			fallthrough
 		case '\n', runeEOF:
-			if lineStart {
-				// Compare the current line with the stop word.
-				line := p.litBs[lStart:]
-				if r != runeEOF && len(line) > 0 {
-					line = line[:len(line)-1] // minus trailing character
+			if lineStart && p.closesHdoc(lStart, r, lPos) {
+				p.tok = _LitWord
+				p.val = p.endLit()[:lBeg]
+				if p.val == "" {
+					p.tok = _Newl
 				}
-				if bytes.Equal(line, stop) {
-					p.tok = _LitWord
-					p.val = p.endLit()[:lBeg]
-					if p.val == "" {
-						p.tok = _Newl
-					}
-					p.hdocClosePos = lPos
-					p.hdocStops[len(p.hdocStops)-1] = nil
-					return
-				}
+				return
 			}
 			if r != '\n' {
 				// Like other shells, end an unclosed heredoc
@@ -1548,7 +1514,6 @@ func (p *Parser) quotedHdocWord() *Word {
 	r := p.r
 	p.newLit(r)
 	pos := p.nextPos()
-	stop := p.hdocStops[len(p.hdocStops)-1]
 	for ; r != runeEOF; r = p.rune() {
 		lBeg := p.litLen()
 		for p.quote == hdocBodyTabs && r == '\t' {
@@ -1575,14 +1540,7 @@ func (p *Parser) quotedHdocWord() *Word {
 			}
 			r = p.rune()
 		}
-		// Compare the current line with the stop word.
-		line := p.litBs[lStart:]
-		if r != runeEOF && len(line) > 0 {
-			line = line[:len(line)-1] // minus \n
-		}
-		if bytes.Equal(line, stop) {
-			p.hdocClosePos = lPos
-			p.hdocStops[len(p.hdocStops)-1] = nil
+		if p.closesHdoc(lStart, r, lPos) {
 			if r == escNewl {
 				// The closing line is a lone backslash, so its newline
 				// ends the heredoc like any other, as in [Parser.comment].
@@ -1604,6 +1562,22 @@ func (p *Parser) quotedHdocWord() *Word {
 		return p.wordOne(p.lit(pos, val))
 	}
 	return nil
+}
+
+// closesHdoc reports whether the line in [Parser.litBs] from lStart,
+// ending at r, is the stop word of the innermost heredoc.
+// If so, it closes the heredoc, whose closing word is at lPos.
+func (p *Parser) closesHdoc(lStart int, r rune, lPos Pos) bool {
+	line := p.litBs[lStart:]
+	if r != runeEOF && len(line) > 0 {
+		line = line[:len(line)-1] // minus the trailing newline or backquote
+	}
+	if !bytes.Equal(line, p.hdocStops[len(p.hdocStops)-1]) {
+		return false
+	}
+	p.hdocClosePos = lPos
+	p.hdocStops[len(p.hdocStops)-1] = nil
+	return true
 }
 
 func (p *Parser) advanceLitRe(r rune) {
