@@ -1161,6 +1161,9 @@ func (s *ProcSubst) End() Pos { return posAddCol(s.Rparen, 1) }
 // takes as part of the keyword, also selecting the POSIX format. It is only
 // valid with [LangBash].
 //
+// Without a command, End assumes that "-p" follows "time" after one space,
+// as "-p" has no position.
+//
 // In Bash, a time clause can only start a pipeline, so "foo | time bar" runs a
 // "time" command. mksh and Zsh also accept one after "|", timing the rest of
 // the pipeline.
@@ -1175,10 +1178,16 @@ type TimeClause struct {
 
 func (c *TimeClause) Pos() Pos { return c.Time }
 func (c *TimeClause) End() Pos {
-	if c.Stmt == nil {
-		return posAddCol(c.Time, 4)
+	if c.Stmt != nil {
+		return c.Stmt.End()
 	}
-	return c.Stmt.End()
+	if c.DashDash.IsValid() {
+		return posAddCol(c.DashDash, len("--"))
+	}
+	if c.PosixFormat {
+		return posAddCol(c.Time, len("time -p"))
+	}
+	return posAddCol(c.Time, len("time"))
 }
 
 // CoprocClause represents a Bash coproc clause.

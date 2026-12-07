@@ -3185,19 +3185,18 @@ func TestNodeEndPos(t *testing.T) {
 		qt.Check(t, qt.Equals(f.Stmts[0].Cmd.End().Offset(), tc.want), qt.Commentf("%q", tc.src))
 	}
 
-	// A time clause without a command ends after its last flag,
-	// yet -p and -- are not counted.
+	// A time clause without a command ends after its last flag.
 	p = NewParser()
 	for _, tc := range []struct {
 		src  string
 		want uint
 	}{
 		{"time", 4},
-		{"time -p", 4},
-		{"time --", 4},
-		{"time -p --", 4},
-		{"time  --", 4},
-		{"time \\\n--", 4},
+		{"time -p", 7},
+		{"time --", 7},
+		{"time -p --", 10},
+		{"time  --", 8},
+		{"time \\\n--", 9},
 	} {
 		f, err = p.Parse(strings.NewReader(tc.src), "")
 		qt.Assert(t, qt.IsNil(err))

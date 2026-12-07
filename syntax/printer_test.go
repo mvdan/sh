@@ -185,9 +185,9 @@ var printTests = []printCase{
 	{"#\\\r\n#", "#\\\n#"},
 	{"foo #\\\r\nbar", "foo #\\\nbar"},
 	samePrint("{\n\tfoo\n\t# bar \\\n}"),
-	// Without a command, `time` ends after its flags, yet -- is not counted.
-	{"time \\\n--\nfoo", "time --\n\nfoo"},
-	{"time \\\n--; foo", "time -- \\\n\t;\nfoo"},
+	// Without a command, `time` ends after its flags.
+	{"time \\\n--\nfoo", "time --\nfoo"},
+	{"time \\\n--; foo", "time --\nfoo"},
 	samePrint("time # c"),
 	samePrint("{\n\ttime # c\n}"),
 	samePrint("foo\\\\\nbar"),
