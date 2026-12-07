@@ -1783,6 +1783,14 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 					p.newlines(ci.OpPos)
 					p.wantNewline = true
 				}
+				if p.minify && p.wroteSemi && len(ci.Stmts) > 0 {
+					// Keep a semicolon apart from the case operator,
+					// as in `foo; ;;`, rather than joining them.
+					last := ci.Stmts[len(ci.Stmts)-1]
+					if !last.Background && !last.Coprocess && !last.Disown {
+						p.space()
+					}
+				}
 				p.spacedToken(ci.Op.String(), ci.OpPos)
 				p.advanceLine(ci.OpPos.Line())
 				// avoid ; directly after tokens like ;;

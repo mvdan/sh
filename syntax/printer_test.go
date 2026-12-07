@@ -1750,6 +1750,10 @@ func TestPrintMinify(t *testing.T) {
 			"(a)\n(b\nc)",
 		},
 		{
+			"case a in a) foo & ;; b) bar \\\n; ;; c) baz \\\n; ;& d) ;; esac",
+			"case a in a)foo&;;b)bar \\\n; ;;c)baz \\\n; ;&d)esac",
+		},
+		{
 			"$(\n\ta\n)\n$(\n\tb\n\tc\n)",
 			"$(a)\n$(b\nc)",
 		},
