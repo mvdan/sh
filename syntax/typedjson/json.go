@@ -49,12 +49,8 @@ type EncodeOptions struct {
 // Encode writes node to w in its typed JSON form,
 // as described in the package documentation.
 func (opts EncodeOptions) Encode(w io.Writer, node syntax.Node) error {
-	val := reflect.ValueOf(node)
-	encVal, tname := encodeValue(val)
-	if tname == "" {
-		panic("node did not contain a named type?")
-	}
-	encVal.Elem().Field(0).SetString(tname)
+	// Encode the root node as an interface, so that it gets a "Type" key.
+	encVal, _ := encodeValue(reflect.ValueOf(&node).Elem())
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
 	if opts.Indent != "" {
