@@ -26,11 +26,16 @@ func defaultAccess(ctx context.Context, path string, mode AccessMode) error {
 	return unix.Access(path, uint32(mode))
 }
 
-// unTestOwnOrGrp implements the -O and -G unary tests. If the file does not
-// exist, or the current user cannot be retrieved, returns false.
+// unTestOwnOrGrp implements the -O and -G unary tests. It returns false if
+// the file's owner or the current user cannot be retrieved.
 func (r *Runner) unTestOwnOrGrp(ctx context.Context, op syntax.UnTestOperator, x string) bool {
 	info, err := r.stat(ctx, x)
 	if err != nil {
+		return false
+	}
+	// A custom [StatHandlerFunc] may not provide a [syscall.Stat_t].
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
 		return false
 	}
 	u, err := user.Current()
@@ -39,10 +44,10 @@ func (r *Runner) unTestOwnOrGrp(ctx context.Context, op syntax.UnTestOperator, x
 	}
 	if op == syntax.TsUsrOwn {
 		uid, _ := strconv.Atoi(u.Uid)
-		return uint32(uid) == info.Sys().(*syscall.Stat_t).Uid
+		return uint32(uid) == stat.Uid
 	}
 	gid, _ := strconv.Atoi(u.Gid)
-	return uint32(gid) == info.Sys().(*syscall.Stat_t).Gid
+	return uint32(gid) == stat.Gid
 }
 
 type waitStatus = syscall.WaitStatus

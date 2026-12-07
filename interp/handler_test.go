@@ -706,6 +706,16 @@ var modCases = []struct {
 		want: "ok\n",
 	},
 	{
+		// vdir has no owner. Stderr is discarded as -O and -G
+		// are unsupported on some platforms.
+		name: "StatVirtualOwner",
+		opts: []interp.RunnerOption{
+			interp.StatHandler(virtualDirStat),
+		},
+		src:  "{ [[ -O vdir ]] || echo notown; [[ -G vdir ]] || echo notgrp; } 2>/dev/null",
+		want: "notown\nnotgrp\n",
+	},
+	{
 		name: "VirtualUnixPaths",
 		opts: []interp.RunnerOption{
 			interp.StatHandler(virtualUnixStat),
