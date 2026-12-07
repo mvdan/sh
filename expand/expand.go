@@ -275,22 +275,6 @@ func (e *expander) envGet(name string) string {
 	return vr.String()
 }
 
-func (e *expander) envSet(name, value string) error {
-	wenv, ok := e.Env.(WriteEnviron)
-	if !ok {
-		return fmt.Errorf("environment is read-only")
-	}
-	prev := wenv.Get(name)
-	if err := wenv.Set(name, Variable{Set: true, Exported: prev.Exported, Kind: String, Str: value}); err != nil {
-		return err
-	}
-	if name == "IFS" {
-		// Assignments like ${IFS=:} affect the rest of the expansion.
-		e.updateIFS()
-	}
-	return nil
-}
-
 // Literal expands a single shell word. It is similar to [Fields], but the result
 // is a single string. This is the behavior when a word is used as the operand
 // of a test expression, for example.
@@ -310,23 +294,21 @@ func Literal(cfg *Config, word *syntax.Word) (string, error) {
 // The config specifies shell expansion options; nil behaves the same as an
 // empty config.
 func AssignValue(cfg *Config, word *syntax.Word) (string, error) {
-	if word == nil {
-		return "", nil
-	}
 	e := newExpander(cfg)
 	defer e.release()
-	field, err := e.wordField(word.Parts, quoteNone, true)
-	if err != nil {
-		return "", err
-	}
-	return e.fieldJoin(field)
+	return e.wordString(word, quoteNone, true)
 }
 
 func (e *expander) literal(word *syntax.Word) (string, error) {
+	return e.wordString(word, quoteNone, false)
+}
+
+// wordString expands a word into a single string; see [expander.wordField].
+func (e *expander) wordString(word *syntax.Word, ql quoteLevel, assign bool) (string, error) {
 	if word == nil {
 		return "", nil
 	}
-	field, err := e.wordField(word.Parts, quoteNone, false)
+	field, err := e.wordField(word.Parts, ql, assign)
 	if err != nil {
 		return "", err
 	}
@@ -340,16 +322,9 @@ func (e *expander) literal(word *syntax.Word) (string, error) {
 // The config specifies shell expansion options; nil behaves the same as an
 // empty config.
 func Document(cfg *Config, word *syntax.Word) (string, error) {
-	if word == nil {
-		return "", nil
-	}
 	e := newExpander(cfg)
 	defer e.release()
-	field, err := e.wordField(word.Parts, quoteHeredoc, false)
-	if err != nil {
-		return "", err
-	}
-	return e.fieldJoin(field)
+	return e.wordString(word, quoteHeredoc, false)
 }
 
 // Pattern expands a single shell word as a pattern, quoting any quoted parts of
@@ -422,23 +397,14 @@ var globQuoter = strings.NewReplacer("*", `\*`, "?", `\?`, "[", `\[`, `\`, `\\`)
 // To decode an ANSI-C quoted string like `$'foo'`, which supports escapes
 // such as `\cX` that printf does not, use [Literal].
 //
-// The config specifies shell expansion options; nil behaves the same as an
-// empty config.
+// The config is currently unused; nil is allowed.
 func Format(cfg *Config, format string, args []string) (string, int, error) {
-	e := newExpander(cfg)
-	defer e.release()
-	return e.format(format, args)
-}
-
-func (e *expander) format(format string, args []string) (string, int, error) {
-	sb := e.strBuilder()
-
-	consumed, _, err := formatInto(sb, format, args, false)
+	var sb strings.Builder
+	consumed, _, err := formatInto(&sb, format, args, false)
 	if err != nil {
 		return "", 0, err
 	}
-
-	return sb.String(), consumed, err
+	return sb.String(), consumed, nil
 }
 
 // ansiCQuoted decodes the contents of an ANSI-C quoted string like $'...',
@@ -1258,10 +1224,7 @@ func (e *expander) appendDblQuoted(field []fieldPart, wps []syntax.WordPart, ope
 // expansion like $* or ${foo[@]}, given its resolved parameter;
 // ok is false for any other expansion.
 func (e *expander) unquotedElemFields(pe *syntax.ParamExp, p param) (elems []string, ok bool) {
-	if !mayExpandList(pe) || pe.Length || pe.Width || pe.IsSet || pe.Repl != nil || pe.Exp != nil {
-		return nil, false
-	}
-	if namesExp(pe) {
+	if !mayExpandList(pe) || namesExp(pe) || pe.Length || pe.Repl != nil || pe.Exp != nil {
 		return nil, false
 	}
 	elems, _, ok = e.listElems(pe, p)
@@ -1274,7 +1237,7 @@ func (e *expander) unquotedElemFields(pe *syntax.ParamExp, p param) (elems []str
 // expansion. The "*" forms like "${foo[*]}" join the elements into a single
 // one and report star.
 func (e *expander) quotedElemFields(pe *syntax.ParamExp, p param) (elems []string, star bool, err error) {
-	if !mayExpandList(pe) || pe.Length || pe.Width || pe.IsSet {
+	if !mayExpandList(pe) || pe.Length {
 		return nil, false, nil
 	}
 	if namesExp(pe) {

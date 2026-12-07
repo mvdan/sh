@@ -43,9 +43,6 @@ func listIndex(index syntax.ArithmExpr) bool {
 // mayExpandList reports whether an expansion may produce a list, such as
 // $@, ${a[*]}, or an indirect expansion like ${!n} which refers to one.
 func mayExpandList(pe *syntax.ParamExp) bool {
-	if pe.Param == nil {
-		return false
-	}
 	switch pe.Param.Value {
 	case "@", "*":
 		return true
@@ -692,14 +689,10 @@ func (e *expander) expArg(exp *syntax.Expansion, quoted bool) (string, error) {
 		syntax.LowerFirst, syntax.LowerAll:
 		return e.pattern(exp.Word)
 	}
-	if !quoted || exp.Word == nil {
-		return e.literal(exp.Word)
+	if quoted {
+		return e.wordString(exp.Word, quoteDoubleOperand, false)
 	}
-	field, err := e.wordField(exp.Word.Parts, quoteDoubleOperand, false)
-	if err != nil {
-		return "", err
-	}
-	return e.fieldJoin(field)
+	return e.literal(exp.Word)
 }
 
 // replaceElems applies a ${var/pattern/repl} replacement to each element.
@@ -903,7 +896,14 @@ func (e *expander) assignElem(name string, vr Variable, idx syntax.ArithmExpr, v
 	}
 	if idx == nil && !arrayWise && vr.Kind != Indexed && vr.Kind != Associative {
 		// A plain scalar assignment like ${x=val}.
-		return e.envSet(name, val)
+		if err := wenv.Set(name, Variable{Set: true, Exported: vr.Exported, Kind: String, Str: val}); err != nil {
+			return err
+		}
+		if name == "IFS" {
+			// Assignments like ${IFS=:} affect the rest of the expansion.
+			e.updateIFS()
+		}
+		return nil
 	}
 	switch vr.Kind {
 	case Associative:
