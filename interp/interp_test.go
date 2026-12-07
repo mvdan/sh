@@ -5147,6 +5147,18 @@ echo "${m[k]}"; declare -p a || echo unset`,
 		"shopt -s extglob\ntouch a b; x='@(a|b)'; echo $x; shopt -u extglob; echo $x",
 		"a b\n@(a|b)\n",
 	},
+	{
+		"shopt -s extglob\ntouch .ab ab; echo !([x]) .!([x])",
+		".ab ab .ab\n #IGNORE leading dot matched without dotglob",
+	},
+	{
+		"shopt -s extglob dotglob\ntouch .ab ab; echo !([x])",
+		".ab ab\n",
+	},
+	{
+		"shopt -s extglob nocaseglob\ntouch Ab Ac ad; echo a!([B])",
+		"ad\n #IGNORE nocaseglob ignored",
+	},
 	// !(pattern) extglob negation in case and [[ ]] matching
 	{
 		"shopt -s extglob\ncase \"bar\" in !(foo)) echo match;; esac",
