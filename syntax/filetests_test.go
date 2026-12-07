@@ -2787,6 +2787,7 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"(!)"},
+		printsAs("(!;)"),
 		langFile(subshell(&Stmt{Negated: true}), LangZsh),
 		langErr2("1:2: `!` cannot form a statement alone", LangPOSIX|LangBash|LangMirBSDKorn),
 	),
@@ -6578,6 +6579,7 @@ var fileTests = []fileTestCase{
 	// Bash only accepts `time` without a command where a whole list may end.
 	fileTest(
 		[]string{"(time)"},
+		printsAs("(time;)"),
 		langFile(subshell(stmt(&TimeClause{})), LangMirBSDKorn|LangZsh),
 		langErr2("1:2: `time` cannot form a statement alone", LangBash),
 	),

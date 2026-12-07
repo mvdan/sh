@@ -190,6 +190,19 @@ var printTests = []printCase{
 	{"time \\\n--; foo", "time --\nfoo"},
 	samePrint("time # c"),
 	samePrint("{\n\ttime # c\n}"),
+	// Bash only accepts a lone `!` or `time` before a newline, `;`, or `&`.
+	samePrint("(!;)"),
+	samePrint("x=$(time !;)"),
+	{"x=`time -p --`", "x=$(time -p --;)"},
+	samePrint("cat <(time;)"),
+	samePrint("(foo && !;)"),
+	samePrint("(\n\t!\n)"),
+	samePrint("(! &)"),
+	samePrint("(! >f)"),
+	samePrint("(foo | time)"),
+	samePrint("case a in a) !; ;; esac"),
+	{"case a in a) time -p; esac", "case a in a) time -p; ;; esac"},
+	samePrint("case a in a) foo && !; ;& b) ;; esac"),
 	samePrint("foo\\\\\nbar"),
 	samePrint("a=b # inline\nbar"),
 	samePrint("a=$(b) # inline"),
@@ -1753,6 +1766,14 @@ func TestPrintMinify(t *testing.T) {
 			"(a)\n(b\nc)",
 		},
 		{
+			"(\n\ta\n\t!\n)",
+			"(a\n!;)",
+		},
+		{
+			"case a in a) !; ;;& b) time; ;; esac",
+			"case a in a)!; ;;&b)time;esac",
+		},
+		{
 			"case a in a) foo & ;; b) bar \\\n; ;; c) baz \\\n; ;& d) ;; esac",
 			"case a in a)foo&;;b)bar \\\n; ;;c)baz \\\n; ;&d)esac",
 		},
@@ -1904,6 +1925,10 @@ func TestPrintSingleLine(t *testing.T) {
 		{
 			"(\n\ta\n)\n(\n\tb\n\tc\n)",
 			"(a); (b; c)",
+		},
+		{
+			"(\n\ta\n\t!\n)",
+			"(a; !;)",
 		},
 		{
 			"$(\n\ta\n)\n$(\n\tb\n\tc\n)",

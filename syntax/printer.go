@@ -786,12 +786,25 @@ func (p *Printer) rightParen(pos Pos) {
 // preceding closing parenthesis on the same line to mirror the `( (` spacing
 // that startsWithLparen adds to the matching opening parenthesis.
 func (p *Printer) closingParen(stmts []*Stmt, closePos Pos) {
+	if !p.rightParenNewline(closePos) {
+		p.semiAfterLoneKeyword(stmts)
+	}
 	p.wantSpace = spaceNotRequired
 	if len(stmts) == 1 && endsWithRparen(stmts[0]) && !p.rightParenNewline(closePos) {
 		p.wantSpace = spaceRequired
 	}
 	p.spacePad(closePos)
 	p.rightParen(closePos)
+}
+
+// semiAfterLoneKeyword writes a semicolon if stmts ends with a lone `!` or
+// `time` without one, as Bash only accepts those before a newline, `;`, or `&`.
+// The caller writes a closing token on the same line next.
+func (p *Printer) semiAfterLoneKeyword(stmts []*Stmt) {
+	if len(stmts) > 0 && !p.wroteSemi && endsWithLoneKeyword(stmts[len(stmts)-1]) {
+		p.w.WriteByte(';')
+		p.wroteSemi = true
+	}
 }
 
 func (p *Printer) semiRsrv(s string, pos Pos) {
@@ -959,6 +972,9 @@ func (p *Printer) wordPart(wp, next WordPart) {
 		p.wantSpace = spaceNotRequired
 		p.holdHeredocs(func() {
 			p.nestedStmts(wp.Stmts, wp.Last, wp.Rparen)
+			if !p.rightParenNewline(wp.Rparen) {
+				p.semiAfterLoneKeyword(wp.Stmts)
+			}
 			p.rightParen(wp.Rparen)
 		})
 	}
@@ -1782,6 +1798,8 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 				if p.wantsNewline(ci.OpPos, false) {
 					p.newlines(ci.OpPos)
 					p.wantNewline = true
+				} else {
+					p.semiAfterLoneKeyword(ci.Stmts)
 				}
 				if p.minify && p.wroteSemi && len(ci.Stmts) > 0 {
 					// Keep a semicolon apart from the case operator,
@@ -2225,19 +2243,51 @@ func startsWithLparen(node Node) bool {
 	return false
 }
 
-func endsWithRparen(node Node) bool {
-	switch node := node.(type) {
-	case *Stmt:
-		if node.Background || node.Coprocess || node.Disown || len(node.Redirs) > 0 {
+// endsWithLoneKeyword reports whether s ends with a `!` or `time` keyword
+// which has no command after it.
+func endsWithLoneKeyword(s *Stmt) bool {
+	for {
+		if s = trailingStmt(s); s == nil {
 			return false
 		}
-		return endsWithRparen(node.Cmd)
-	case *BinaryCmd:
-		return endsWithRparen(node.Y)
+		switch cmd := s.Cmd.(type) {
+		case nil:
+			return s.Negated
+		case *TimeClause:
+			if cmd.Stmt == nil {
+				return true
+			}
+			s = cmd.Stmt
+		default:
+			return false
+		}
+	}
+}
+
+func endsWithRparen(s *Stmt) bool {
+	if s = trailingStmt(s); s == nil {
+		return false
+	}
+	switch s.Cmd.(type) {
 	case *Subshell:
 		return true // keep ) )
 	case *ArithmCmd:
 		return true // keep )) )
 	}
 	return false
+}
+
+// trailingStmt returns the last statement of the binary commands in s, or nil
+// if anything such as `&` or a redirect follows its command.
+func trailingStmt(s *Stmt) *Stmt {
+	for {
+		if s.Background || s.Coprocess || s.Disown || len(s.Redirs) > 0 {
+			return nil
+		}
+		bc, ok := s.Cmd.(*BinaryCmd)
+		if !ok {
+			return s
+		}
+		s = bc.Y
+	}
 }
