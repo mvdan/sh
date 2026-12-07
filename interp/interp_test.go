@@ -5149,7 +5149,7 @@ echo "${m[k]}"; declare -p a || echo unset`,
 	},
 	{
 		"shopt -s extglob\ntouch .ab ab; echo !([x]) .!([x])",
-		".ab ab .ab\n #IGNORE leading dot matched without dotglob",
+		"ab .ab\n",
 	},
 	{
 		"shopt -s extglob dotglob\ntouch .ab ab; echo !([x])",
@@ -5157,7 +5157,7 @@ echo "${m[k]}"; declare -p a || echo unset`,
 	},
 	{
 		"shopt -s extglob nocaseglob\ntouch Ab Ac ad; echo a!([B])",
-		"ad\n #IGNORE nocaseglob ignored",
+		"Ac ad\n",
 	},
 	// !(pattern) extglob negation in case and [[ ]] matching
 	{

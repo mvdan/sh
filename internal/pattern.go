@@ -34,7 +34,7 @@ func ExtendedPatternMatcher(pat string, mode pattern.Mode) (func(string) bool, e
 		if !ok {
 			return nil, err
 		}
-		return extNegatedMatcher(pat, negErr.Groups)
+		return extNegatedMatcher(pat, mode, negErr.Groups)
 	}
 	// Compiling can still fail, such as when nesting too deeply.
 	rx, err := regexp.Compile(expr)
@@ -46,7 +46,7 @@ func ExtendedPatternMatcher(pat string, mode pattern.Mode) (func(string) bool, e
 
 // extNegatedMatcher handles !(pattern-list) extglob negation.
 // Only a single !(...) group with fixed-string prefix and suffix is supported.
-func extNegatedMatcher(pat string, groups []pattern.NegExtGlobGroup) (func(string) bool, error) {
+func extNegatedMatcher(pat string, mode pattern.Mode, groups []pattern.NegExtGlobGroup) (func(string) bool, error) {
 	if len(groups) != 1 {
 		return nil, fmt.Errorf("multiple extglob !(...) groups are not supported yet")
 	}
@@ -57,11 +57,24 @@ func extNegatedMatcher(pat string, groups []pattern.NegExtGlobGroup) (func(strin
 	if pattern.HasMeta(prefix, 0) || pattern.HasMeta(suffix, 0) {
 		return nil, fmt.Errorf("extglob !(...) is only supported with a fixed prefix and suffix")
 	}
-	prefix, suffix = UnescapeMeta(prefix), UnescapeMeta(suffix)
+	// Match the prefix and suffix with the same case sensitivity,
+	// capturing the middle part of the name.
+	rxPrefix, err := pattern.Regexp(prefix, mode&pattern.NoGlobCase)
+	if err != nil {
+		return nil, err
+	}
+	rxSuffix, err := pattern.Regexp(suffix, mode&pattern.NoGlobCase)
+	if err != nil {
+		return nil, err
+	}
+	outer, err := regexp.Compile(`(?s)^(?:` + rxPrefix + `)(.*)(?:` + rxSuffix + `)$`)
+	if err != nil {
+		return nil, err
+	}
 
 	// Use @(inner) to compile the pattern list, then negate the match.
 	inner := pat[g.Start+len("!(") : g.End-len(")")]
-	expr, err := pattern.Regexp("@("+inner+")", pattern.EntireString|pattern.ExtendedOperators)
+	expr, err := pattern.Regexp("@("+inner+")", mode)
 	if err != nil {
 		return nil, err
 	}
@@ -69,20 +82,14 @@ func extNegatedMatcher(pat string, groups []pattern.NegExtGlobGroup) (func(strin
 	if err != nil {
 		return nil, err
 	}
+	// Like in Bash, a leading negation does not match a leading dot.
+	skipDot := prefix == "" && mode&pattern.Filenames != 0 && mode&pattern.GlobLeadingDot == 0
 
 	return func(name string) bool {
-		if !strings.HasPrefix(name, prefix) {
+		if skipDot && strings.HasPrefix(name, ".") {
 			return false
 		}
-		if !strings.HasSuffix(name, suffix) {
-			return false
-		}
-		end := len(name) - len(suffix)
-		if end < len(prefix) {
-			return false // prefix and suffix overlap in name
-		}
-		middle := name[len(prefix):end]
-
-		return !rx.MatchString(middle)
+		m := outer.FindStringSubmatch(name)
+		return m != nil && !rx.MatchString(m[1])
 	}, nil
 }
