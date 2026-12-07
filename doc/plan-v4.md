@@ -57,6 +57,8 @@ most design work, down to mechanical renames and removals.
   the `uint32`, of which five are in use. A cursor to replace nodes while
   walking (#1165) and parsing without building a tree (#621) are a new
   function and method. A single process mode (#171) is an options field.
+  Incremental reparsing (#357) is a new function, if it is ever needed; see
+  [Parsing without blocking on input](#parsing-without-blocking-on-input).
   A limit on ambiguous parsing (#686) is not needed; see
   [Ambiguous prefixes](#ambiguous-prefixes).
 
@@ -972,6 +974,10 @@ func (p *Parser) Incomplete() bool
   statement each time, a few lines for interactive input. A resumable state
   machine would avoid that, but means rewriting the recursive descent
   parser; only consider it if measurements call for it.
+- The starting position is also a `ParserOptions` field, a `Pos` whose zero
+  value is the start of a file. A fragment then keeps the positions it has
+  in the file which holds it, such as a script embedded in a Makefile, with
+  `StopAt` marking its end.
 - `InteractiveSeq` becomes a loop over `Feed` which reads lines, and
   `Incomplete` is safe to call at any time.
 - `StmtsSeq` with an `io.Reader` stays for scripts, so that callers can run
@@ -981,6 +987,20 @@ func (p *Parser) Incomplete() bool
   too: the first layer only needs to find where an expansion ends, which
   keeps what counts as an incomplete statement simple and the same as in
   Bash.
+
+Incremental reparsing (#357), which reuses the unchanged parts of a tree
+after an edit, is not part of v4. A full parse takes about a millisecond
+for a 40KB script, larger than most, and tens of milliseconds for the
+largest ones, so parsing again on every edit is fast enough. rust-analyzer,
+gopls, and the Go port of TypeScript parse whole files too.
+
+It needs no breaking change to add later, as a new function. A top-level
+statement which starts a line is entered with no open quote and no pending
+here-document, so those outside an edit can be kept, shifting the positions
+of the later ones, while the rest is parsed again from a starting position
+like `Feed` does. Reusing anything smaller needs nodes which store lengths
+rather than positions, as in tree-sitter and Roslyn. That is a different
+tree, and is not planned.
 
 ## Smaller changes by package
 
