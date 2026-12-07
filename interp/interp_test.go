@@ -227,6 +227,10 @@ var runTests = []runTest{
 	// help
 	{"help -s pwd", "pwd: pwd [-LP]\n"},
 	{"help -d true", "true - Return a successful result.\n"},
+	// -d takes precedence over -m, which takes precedence over -s
+	{"help -ds true", "true - Return a successful result.\n"},
+	{"help -dm true", "true - Return a successful result.\n"},
+	{"help -sm true", "NAME\n    true - Return a successful result.\n\nSYNOPSIS\n    true\n\nDESCRIPTION\n    Return a successful result.\n\n #IGNORE bash prints a longer description"},
 	{"help -s ec*", "echo: echo [-neE] [arg ...]\n #IGNORE bash prints a `Shell commands matching keyword' header"},
 	{"help nosuchthing", "help: no help topics match `nosuchthing'.  Try `help help'.\nexit status 1 #IGNORE bash also suggests man and info"},
 	{"help -q", "help: -q: invalid option\nhelp: usage: help [-dms] [pattern ...]\nexit status 2 #IGNORE bash prefixes its errors with `bash: line N:'"},

@@ -116,11 +116,7 @@ func helpMatch(pattern string) []string {
 	}
 	var out []string
 	for _, name := range slices.Sorted(maps.Keys(helpTable)) {
-		if ok, err := path.Match(pattern, name); err == nil && ok {
-			out = append(out, name)
-			continue
-		}
-		if strings.HasPrefix(name, pattern) {
+		if ok, _ := path.Match(pattern, name); ok || strings.HasPrefix(name, pattern) {
 			out = append(out, name)
 		}
 	}
@@ -140,26 +136,22 @@ func helpLine(name string) string {
 // honours redirections like every other builtin.
 func (r *Runner) runHelp(args []string) exitStatus {
 	var short, synopsisOnly, manStyle bool
-	rest := args
-	for len(rest) > 0 && strings.HasPrefix(rest[0], "-") && rest[0] != "-" {
-		switch rest[0] {
+	fp := flagParser{remaining: args}
+	for fp.more() {
+		switch flag := fp.flag(); flag {
 		case "-d":
 			short = true
 		case "-s":
 			synopsisOnly = true
 		case "-m":
 			manStyle = true
-		case "--":
-			rest = rest[1:]
-			goto patterns
 		default:
-			r.errf("help: %s: invalid option\n", rest[0])
+			r.errf("help: %s: invalid option\n", flag)
 			r.errf("help: usage: %s\n", helpTable["help"].synopsis)
 			return exitStatus{code: 2}
 		}
-		rest = rest[1:]
 	}
-patterns:
+	rest := fp.args()
 
 	if len(rest) == 0 {
 		r.out("A shell built on mvdan.cc/sh/v3. These shell commands are defined internally.\n")
@@ -192,13 +184,13 @@ patterns:
 		for _, name := range matches {
 			h := helpTable[name]
 			switch {
-			case synopsisOnly:
-				r.outf("%s: %s\n", name, h.synopsis)
 			case short:
 				r.outf("%s - %s\n", name, h.desc)
 			case manStyle:
 				r.outf("NAME\n    %s - %s\n\nSYNOPSIS\n    %s\n\nDESCRIPTION\n    %s\n\n",
 					name, h.desc, h.synopsis, h.desc)
+			case synopsisOnly:
+				r.outf("%s: %s\n", name, h.synopsis)
 			default:
 				r.outf("%s: %s\n", name, h.synopsis)
 				r.outf("    %s\n", h.desc)
