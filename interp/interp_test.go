@@ -2430,6 +2430,8 @@ read -r l <err; echo "$l"`,
 	// background/wait
 	{"wait", ""},
 	{"wait foo", "wait: pid foo is not a child of this shell\nexit status 1 #JUSTERR"},
+	{"sleep 0.01 & wait --; echo $?", "wait: pid -- is not a child of this shell\n1\n #IGNORE wait treats -- as a pid"},
+	{"{ exit 3; } & wait -- $!; echo $?", "wait: pid -- is not a child of this shell\n1\n #IGNORE wait treats -- as a pid"},
 	{"{ true; } & wait", ""},
 	{"{ false; } & wait", ""},
 	{"{ sleep 0.01; true; } & wait", ""},
