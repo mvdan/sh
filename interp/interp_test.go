@@ -5101,6 +5101,11 @@ echo "${m[k]}"; declare -p a || echo unset`,
 		"existing-1\n",
 	},
 	{
+		// A bracket expression cannot span path elements.
+		"shopt -s nullglob; x='/b]'; echo [a$x end",
+		"end\n #IGNORE a bracket expression spans path elements",
+	},
+	{
 		"touch ŀfoo; echo ŀ*",
 		"ŀfoo\n",
 	},
@@ -5146,6 +5151,11 @@ echo "${m[k]}"; declare -p a || echo unset`,
 	{
 		"shopt -s extglob\ntouch a b; x='@(a|b)'; echo $x; shopt -u extglob; echo $x",
 		"a b\n@(a|b)\n",
+	},
+	{
+		// Quoted characters which do not form an extended operator.
+		"shopt -s extglob\ntouch '(x)a' '(x)b'; d='(x)'; echo \"$d\"@(a|b) \"$d\"+(a)\"|\"",
+		"(x)a (x)b (x)+(a)|\n",
 	},
 	{
 		"shopt -s extglob\ntouch .ab ab; echo !([x]) .!([x])",
@@ -6493,6 +6503,21 @@ var runTestsWindows = []runTest{
 	{
 		"MIXEDCASE_interp_global=replaced; $ENV_PROG | grep -i '^mixedcase_interp'",
 		"MIXEDCASE_interp_global=replaced\n",
+	},
+	{
+		// Quoted characters must stay literal, even though a backslash
+		// is also a path separator on Windows.
+		"shopt -s extglob\ntouch a b; p='(a)' l='@(a' r='b)'; echo $l\"|\"$r \"@\"$p \"+\"$p \"!\"$p",
+		"a b a a b\n",
+	},
+	{
+		"shopt -s extglob\ntouch a1 c; p='(a)' l='@(a' rc='b|c)'; echo \"@\"$p* $l\"|\"$rc",
+		"a1 c\n",
+	},
+	{
+		// Quoted wildcards and bracket expression characters.
+		"mkdir a; touch a/b a1 b1 c '[a]1'; echo \"a*\"b? \"*\"* \"[a]\"* [a\"-\"c] [\"!\"a]1 [a\"]\"b]",
+		"a*b? [a]1 a a1 b1 c a a1 a c b1 [a]b]\n",
 	},
 }
 
