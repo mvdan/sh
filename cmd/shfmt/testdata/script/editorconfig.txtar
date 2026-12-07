@@ -115,6 +115,25 @@ exec shfmt -d multiconfig
 ! stdout .
 ! stderr .
 
+# function_next_line and block_next_line together make printing fail silently,
+# so the output is empty and -w empties the file.
+cp nextline/f.sh nextline/f.sh.orig
+exec shfmt nextline/f.sh
+! stdout .
+! stderr .
+! exec shfmt -d nextline/f.sh
+stdout '^-foo\(\) \{$'
+! stderr .
+exec shfmt -w nextline/f.sh
+! stderr .
+! grep . nextline/f.sh
+
+# Printer options do not matter with --to-json.
+stdin nextline/f.sh.orig
+exec shfmt --filename=nextline/f.sh --to-json
+stdout '"Type": "File"'
+! stderr .
+
 -- .editorconfig --
 root = true
 
@@ -322,3 +341,11 @@ binary_next_line = true
 foo >bar
 foo \
    && bar
+-- nextline/.editorconfig --
+[*]
+function_next_line = true
+block_next_line = true
+-- nextline/f.sh --
+foo() {
+	echo foo
+}
