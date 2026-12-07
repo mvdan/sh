@@ -3257,7 +3257,7 @@ read -r l <err; echo "$l"`,
 	// The same applies to the slice of a list, except for an empty array.
 	{
 		"exec 2>/dev/null; set -- a b; a=(x y); declare -A m=([k]=v)\necho \"${@:1:1/0}\"; echo same\necho ${a[@]:1/0}; echo same\necho \"${m[@]:1/0}\"; echo same\ne=(); echo \"${e[@]:1/0}\" \"${e[*]:i++}\" ${i-unset}\necho after",
-		"a b\nsame\nx y\nsame\nv\nsame\n 1\nafter\n #IGNORE arithmetic errors in list slices are ignored",
+		" unset\nafter\n",
 	},
 	{
 		"let x=' 3'; echo $x",

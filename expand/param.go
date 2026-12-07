@@ -301,7 +301,9 @@ func (e *expander) operandWord(pe *syntax.ParamExp, p *param) (*syntax.Word, boo
 		return nil, false, nil
 	}
 	var set, null bool
-	if elems, star, ok := e.listElems(pe, *p); ok {
+	if elems, star, ok, err := e.listElems(pe, *p); err != nil {
+		return nil, false, err
+	} else if ok {
 		set = len(elems) > 0
 		// Only the operators with a colon test for null.
 		if op := pe.Exp.Op; op == syntax.AlternateUnsetOrNull || op == syntax.DefaultUnsetOrNull {
@@ -368,7 +370,10 @@ func (e *expander) paramExpResolved(pe *syntax.ParamExp, p param, quoted bool) (
 
 	var str string
 	var set bool
-	elems, _, isList := e.listElems(pe, p)
+	elems, _, isList, err := e.listElems(pe, p)
+	if err != nil {
+		return "", err
+	}
 	if isList {
 		// Like Bash, a list is set when it has any elements,
 		// so that ${a[@]-x} works on an empty array.

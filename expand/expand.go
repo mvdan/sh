@@ -1089,7 +1089,9 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 			if err != nil {
 				return nil, err
 			}
-			if elems, ok := e.unquotedElemFields(wp, p); ok {
+			if elems, ok, err := e.unquotedElemFields(wp, p); err != nil {
+				return nil, err
+			} else if ok {
 				// Unquoted "*" or "@" expansions produce one field per
 				// element; joining and re-splitting them would lose
 				// fields when IFS is empty.
@@ -1171,21 +1173,27 @@ func appendUnescaped(parts []fieldPart, s string) ([]fieldPart, string) {
 // listElems returns the elements of a "*" or "@" expansion of a list, like
 // $@ or ${arr[*]}, with star set for the "*" forms which join into a single
 // field when quoted. ok is false for any other parameter expansion.
-func (e *expander) listElems(pe *syntax.ParamExp, p param) (elems []string, star, ok bool) {
+func (e *expander) listElems(pe *syntax.ParamExp, p param) (elems []string, star, ok bool, err error) {
 	switch p.name {
 	case "*", "@":
-		return e.sliceElems(pe, p.vr.List, nil, true), p.name == "*", true
+		elems, err = e.sliceElems(pe, p.vr.List, nil, true)
+		return elems, p.name == "*", true, err
 	}
 	switch lit := nodeLit(p.index); lit {
 	case "@", "*":
 		switch vr := p.vr; vr.Kind {
 		case Indexed:
-			return e.sliceElems(pe, vr.List, vr.Indexes, false), lit == "*", true
+			elems, err = e.sliceElems(pe, vr.List, vr.Indexes, false)
+			return elems, lit == "*", true, err
 		case Associative:
-			return vr.assocVals(), lit == "*", true
+			// We do not slice associative arrays, but still evaluate
+			// the offset and length like Bash.
+			elems = vr.assocVals()
+			_, err = e.sliceElems(pe, elems, nil, false)
+			return elems, lit == "*", true, err
 		}
 	}
-	return nil, false, false
+	return nil, false, false, nil
 }
 
 // colonTilde returns the index of the first tilde in an unquoted literal
@@ -1223,12 +1231,12 @@ func (e *expander) appendDblQuoted(field []fieldPart, wps []syntax.WordPart, ope
 // unquotedElemFields returns the elements of an unquoted "*" or "@" list
 // expansion like $* or ${foo[@]}, given its resolved parameter;
 // ok is false for any other expansion.
-func (e *expander) unquotedElemFields(pe *syntax.ParamExp, p param) (elems []string, ok bool) {
+func (e *expander) unquotedElemFields(pe *syntax.ParamExp, p param) (elems []string, ok bool, err error) {
 	if !mayExpandList(pe) || namesExp(pe) || pe.Length || pe.Repl != nil || pe.Exp != nil {
-		return nil, false
+		return nil, false, nil
 	}
-	elems, _, ok = e.listElems(pe, p)
-	return elems, ok
+	elems, _, ok, err = e.listElems(pe, p)
+	return elems, ok, err
 }
 
 // quotedElemFields returns the list of elements resulting from a quoted
@@ -1258,7 +1266,10 @@ func (e *expander) quotedElemFields(pe *syntax.ParamExp, p param) (elems []strin
 		}
 		return nil, false, nil
 	}
-	elems, star, ok := e.listElems(pe, p)
+	elems, star, ok, err := e.listElems(pe, p)
+	if err != nil {
+		return nil, false, err
+	}
 	if !ok {
 		if nodeLit(p.index) == "@" && !overridingUnset(pe) && !p.vr.IsSet() {
 			// An unset "${name[@]}" produces zero fields, like an empty array.
@@ -1320,17 +1331,20 @@ func slicePos(n, size int) int {
 // count from $# + 1, so $0 is reachable via large enough negative values.
 // A non-nil indexes records the index of each element in a sparse array;
 // see [Variable.Indexes].
-func (e *expander) sliceElems(pe *syntax.ParamExp, elems []string, indexes []int, positional bool) []string {
+func (e *expander) sliceElems(pe *syntax.ParamExp, elems []string, indexes []int, positional bool) ([]string, error) {
 	if pe.Slice == nil {
-		return elems
+		return elems, nil
 	}
 	if positional {
 		elems = append([]string{e.Env.Get("0").Str}, elems...)
+	} else if len(elems) == 0 {
+		// Bash does not evaluate the slice of an empty array.
+		return elems, nil
 	}
 	if pe.Slice.Offset != nil {
-		offset, err := e.arithm(pe.Slice.Offset)
+		offset, err := e.arithmExp(pe.Slice.Offset)
 		if err != nil {
-			return elems
+			return nil, err
 		}
 		if len(indexes) > 0 {
 			// Sparse arrays slice by index: a negative offset counts
@@ -1349,13 +1363,13 @@ func (e *expander) sliceElems(pe *syntax.ParamExp, elems []string, indexes []int
 		}
 	}
 	if pe.Slice.Length != nil {
-		length, err := e.arithm(pe.Slice.Length)
+		length, err := e.arithmExp(pe.Slice.Length)
 		if err != nil {
-			return elems
+			return nil, err
 		}
 		elems = elems[:slicePos(length, len(elems))]
 	}
-	return elems
+	return elems, nil
 }
 
 // expandUser expands a tilde prefix at the start of an unquoted literal,
