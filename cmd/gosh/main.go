@@ -51,7 +51,7 @@ func runAll() error {
 	}
 	if flag.NArg() == 0 {
 		if term.IsTerminal(int(os.Stdin.Fd())) {
-			return runInteractive(r, os.Stdin, os.Stdout, os.Stderr)
+			return runInteractive(r, os.Stdin, os.Stdout)
 		}
 		return run(r, os.Stdin, "")
 	}
@@ -82,7 +82,7 @@ func runPath(r *interp.Runner, path string) error {
 	return run(r, f, path)
 }
 
-func runInteractive(r *interp.Runner, stdin io.Reader, stdout, stderr io.Writer) error {
+func runInteractive(r *interp.Runner, stdin io.Reader, stdout io.Writer) error {
 	parser := syntax.NewParser()
 	fmt.Fprintf(stdout, "$ ")
 	for stmts, err := range parser.InteractiveSeq(stdin) {

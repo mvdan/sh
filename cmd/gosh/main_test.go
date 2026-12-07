@@ -231,7 +231,7 @@ func TestInteractive(t *testing.T) {
 			runner, _ := interp.New(interp.Interactive(true), interp.StdIO(inReader, outWriter, outWriter))
 			errc := make(chan error, 1)
 			go func() {
-				errc <- runInteractive(runner, inReader, outWriter, outWriter)
+				errc <- runInteractive(runner, inReader, outWriter)
 				// Discard the rest of the input.
 				io.Copy(io.Discard, inReader)
 				inReader.Close()
@@ -278,7 +278,7 @@ func TestInteractiveExit(t *testing.T) {
 	}()
 	w := io.Discard
 	runner, _ := interp.New(interp.Interactive(true), interp.StdIO(inReader, w, w))
-	qt.Assert(t, qt.IsNil(runInteractive(runner, inReader, w, w)))
+	qt.Assert(t, qt.IsNil(runInteractive(runner, inReader, w)))
 }
 
 // readString will keep reading from a reader until all bytes from the supplied
