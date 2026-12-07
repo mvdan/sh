@@ -54,16 +54,12 @@ func extNegatedMatcher(pat string, mode pattern.Mode, groups []pattern.NegExtGlo
 	prefix := pat[:g.Start]
 	suffix := pat[g.End:]
 
-	if pattern.HasMeta(prefix, 0) || pattern.HasMeta(suffix, 0) {
-		return nil, fmt.Errorf("extglob !(...) is only supported with a fixed prefix and suffix")
-	}
-	// Match the prefix and suffix with the same case sensitivity,
-	// capturing the middle part of the name.
-	rxPrefix, err := pattern.Regexp(prefix, mode&pattern.NoGlobCase)
+	// Capture the part of the name between the prefix and suffix.
+	rxPrefix, err := fixedRegexp(prefix, mode)
 	if err != nil {
 		return nil, err
 	}
-	rxSuffix, err := pattern.Regexp(suffix, mode&pattern.NoGlobCase)
+	rxSuffix, err := fixedRegexp(suffix, mode)
 	if err != nil {
 		return nil, err
 	}
@@ -92,4 +88,24 @@ func extNegatedMatcher(pat string, mode pattern.Mode, groups []pattern.NegExtGlo
 		m := outer.FindStringSubmatch(name)
 		return m != nil && !rx.MatchString(m[1])
 	}, nil
+}
+
+var errNotFixed = errors.New("extglob !(...) is only supported with a fixed prefix and suffix")
+
+// fixedRegexp is like [pattern.Regexp] with only the case sensitivity of mode,
+// failing if pat has any wildcards or extended operator groups.
+func fixedRegexp(pat string, mode pattern.Mode) (string, error) {
+	mode &= pattern.NoGlobCase
+	if pattern.HasMeta(pat, 0) {
+		return "", errNotFixed
+	}
+	expr, err := pattern.Regexp(pat, mode)
+	if err != nil {
+		return "", err
+	}
+	// Only a closed group changes the expression; an unclosed one is literal.
+	if extExpr, err := pattern.Regexp(pat, mode|pattern.ExtendedOperators); err != nil || extExpr != expr {
+		return "", errNotFixed
+	}
+	return expr, nil
 }

@@ -48,7 +48,7 @@ type NegExtGlobGroup struct {
 // NegExtGlobError is returned by [Regexp] when an extglob negation operator
 // !(pattern-list) is encountered, as Go's [regexp] package does not support
 // negative lookahead. Callers can handle this by negating the result of
-// matching the inner pattern.
+// matching the inner pattern. A nested negation is a different error.
 type NegExtGlobError struct {
 	Groups []NegExtGlobGroup
 }
@@ -151,6 +151,10 @@ type stringLexer struct {
 // as reparsing it as literal text would scan the same tokens to the end.
 var errUnclosed = errors.New("unclosed group")
 
+// errNestedNegation is returned for a !(...) group within another group,
+// which callers cannot negate.
+var errNestedNegation = errors.New("extglob !(...) within another group is not supported")
+
 func (sl *stringLexer) markUnclosed(i int) {
 	if sl.unclosed == nil {
 		sl.unclosed = make(map[int]bool)
@@ -211,6 +215,7 @@ func regexpNext(sb *strings.Builder, sl *stringLexer, mode Mode) error {
 			// is not an extended operator, so it is reparsed as literal text.
 			var gsb strings.Builder
 			gsb.WriteRune(sl.next()) // (
+			nestedNeg := false
 		nestedLoop:
 			for {
 				var err error
@@ -226,6 +231,11 @@ func regexpNext(sb *strings.Builder, sl *stringLexer, mode Mode) error {
 				default:
 					err = regexpNext(&gsb, sl, mode)
 				}
+				if _, ok := err.(*NegExtGlobError); ok {
+					// Only reported once we know that this group is closed.
+					nestedNeg = true
+					continue
+				}
 				if err != nil {
 					sl.depth--
 					if err == errUnclosed {
@@ -235,6 +245,9 @@ func regexpNext(sb *strings.Builder, sl *stringLexer, mode Mode) error {
 				}
 			}
 			sl.depth--
+			if nestedNeg {
+				return errNestedNegation
+			}
 			gsb.WriteRune(sl.next()) // )
 			sb.WriteString(gsb.String())
 			if op == '!' {

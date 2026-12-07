@@ -310,11 +310,11 @@ var regexpTests = []struct {
 	},
 	{
 		pat: `@(!(a))`, mode: pattern.ExtendedOperators | pattern.EntireString,
-		wantErr: `^extglob !\(\.\.\.\) is not supported in this scenario$`,
+		wantErr: `^extglob !\(\.\.\.\) within another group is not supported$`,
 	},
 	{
 		pat: `!(b|@(c|!(a)))`, mode: pattern.ExtendedOperators | pattern.EntireString,
-		wantErr: `^extglob !\(\.\.\.\) is not supported in this scenario$`,
+		wantErr: `^extglob !\(\.\.\.\) within another group is not supported$`,
 	},
 	{
 		pat: `@(a|@(b)`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^@\(a\|(b)$`,

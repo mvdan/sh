@@ -5251,7 +5251,7 @@ echo "${m[k]}"; declare -p a || echo unset`,
 		"x=a; echo @($x)",
 		"extended globbing operator used without the \"extglob\" option set\n #JUSTERR",
 	},
-	// Unsupported: multiple groups, glob prefix, or glob suffix.
+	// Unsupported: multiple groups, glob prefix or suffix, or nesting.
 	{
 		"shopt -s extglob\ncase \"xabab\" in *a!(b)) echo match;; esac",
 		"extglob !(...) is only supported with a fixed prefix and suffix\n #IGNORE glob prefix not supported",
@@ -5274,11 +5274,16 @@ echo "${m[k]}"; declare -p a || echo unset`,
 	},
 	{
 		"shopt -s extglob\n[[ b == @(!(a)) ]] && echo match",
-		"exit status 1 #IGNORE nested extglob negation is matched incorrectly",
+		"extglob !(...) within another group is not supported\nexit status 1 #IGNORE nested extglob negation not supported",
 	},
 	{
 		"shopt -s extglob\n[[ ab == @(a)!(x) ]] && echo match",
-		"exit status 1 #IGNORE extglob prefix is matched literally",
+		"extglob !(...) is only supported with a fixed prefix and suffix\nexit status 1 #IGNORE glob prefix not supported",
+	},
+	{
+		// An unclosed group in the suffix is literal text.
+		"shopt -s extglob\np='x!(a)@('; [[ 'xb@(' == $p ]] && echo match",
+		"match\n",
 	},
 	// Unsupported: parameter expansions, and braces in a literal pattern list.
 	{
