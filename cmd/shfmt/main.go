@@ -51,18 +51,16 @@ func langVariantVar(p *syntax.LangVariant, name string, value syntax.LangVariant
 }
 
 type multiFlag[T any] struct {
-	short, long string
-	val         T
+	short string
+	val   T
 }
 
 func flagVal[T any](short, long string, val T, register func(*T, string, T, string)) *multiFlag[T] {
-	f := &multiFlag[T]{short, long, val}
+	f := &multiFlag[T]{short, val}
 	if short != "" {
 		register(&f.val, short, val, "")
 	}
-	if long != "" {
-		register(&f.val, long, val, "")
-	}
+	register(&f.val, long, val, "")
 	return f
 }
 
