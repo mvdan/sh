@@ -588,9 +588,9 @@ var runTests = []runTest{
 	{`f() { echo "${@: -10}"; }; f a b c`, "\n"},
 
 	// The offset and length are evaluated once, after any subscript.
-	{`set -- a b c d; i=1; x=${@:i++:1}; echo "$x $i"`, "b 3\n #IGNORE the offset is evaluated twice"},
-	{`a=(abc def ghi); i=1; x=${a[*]:i++:1}; echo "$x $i"; j=1; echo ${a[j]:j++} $j`, "ghi 3\nhi 2\n #IGNORE the offset is evaluated twice or before the subscript"},
-	{`a=(); declare -A m=([k]=v); i=0; x=${a[@]:i++}; x=${m[@]:i++}; x="${m[*]:i++}"; echo $i`, "5\n #IGNORE the offset is evaluated twice"},
+	{`set -- a b c d; i=1; x=${@:i++:1}; echo "$x $i"`, "a 2\n"},
+	{`a=(abc def ghi); i=1; x=${a[*]:i++:1}; echo "$x $i"; j=1; echo ${a[j]:j++} $j`, "def 2\nef 2\n"},
+	{`a=(); declare -A m=([k]=v); i=0; x=${a[@]:i++}; x=${m[@]:i++}; x="${m[*]:i++}"; echo $i`, "2\n"},
 
 	{`echo ${foo[@]}; echo ${foo[*]}`, "\n\n"},
 	// TODO: reenable once we figure out the broken pipe error

@@ -337,7 +337,6 @@ func (e *expander) paramExp(pe *syntax.ParamExp, quoted bool) (string, error) {
 // been resolved, so that a caller which already resolved it, such as
 // [expander.wordFields], does not evaluate any subscript again.
 func (e *expander) paramExpResolved(pe *syntax.ParamExp, p param, quoted bool) (string, error) {
-	var err error
 	name, index, vr := p.name, p.index, p.vr
 	// "*" expansions like ${*}, ${arr[*]}, or ${!prefix*} join their
 	// elements with the first IFS character; others use a space.
@@ -347,24 +346,6 @@ func (e *expander) paramExpResolved(pe *syntax.ParamExp, p param, quoted bool) (
 		return "", UnsetParameterError{
 			Node:    pe,
 			Message: "unbound variable",
-		}
-	}
-
-	var sliceOffset, sliceLen int
-	if pe.Slice != nil && vr.IsSet() {
-		// Like Bash, the offset and length of an unset variable are
-		// not evaluated.
-		if pe.Slice.Offset != nil {
-			sliceOffset, err = e.arithmExp(pe.Slice.Offset)
-			if err != nil {
-				return "", err
-			}
-		}
-		if pe.Slice.Length != nil {
-			sliceLen, err = e.arithmExp(pe.Slice.Length)
-			if err != nil {
-				return "", err
-			}
 		}
 	}
 
@@ -417,14 +398,23 @@ func (e *expander) paramExpResolved(pe *syntax.ParamExp, p param, quoted bool) (
 		}
 		return join(strs)
 	case pe.Slice != nil:
-		if !isList {
-			// The offset and length are in characters, not bytes.
+		if !isList && vr.IsSet() {
+			// The offset and length are in characters, and like in Bash,
+			// are not evaluated for an unset variable.
 			rs := []rune(str)
 			if pe.Slice.Offset != nil {
-				rs = rs[slicePos(sliceOffset, len(rs)):]
+				n, err := e.arithmExp(pe.Slice.Offset)
+				if err != nil {
+					return "", err
+				}
+				rs = rs[slicePos(n, len(rs)):]
 			}
 			if pe.Slice.Length != nil {
-				rs = rs[:slicePos(sliceLen, len(rs))]
+				n, err := e.arithmExp(pe.Slice.Length)
+				if err != nil {
+					return "", err
+				}
+				rs = rs[:slicePos(n, len(rs))]
 			}
 			return string(rs), nil
 		} // else, elems are already sliced
