@@ -189,12 +189,7 @@ func (p *Printer) Print(w io.Writer, node Node) error {
 	if err := p.w.Flush(); err != nil {
 		return err
 	}
-	if tw, _ := w.(*tabwriter.Writer); tw != nil {
-		if err := tw.Flush(); err != nil {
-			return err
-		}
-	}
-	return nil
+	return p.tabWriter.Flush()
 }
 
 type bufWriter interface {
@@ -323,9 +318,6 @@ type Printer struct {
 
 	// pendingHdocs is the list of pending heredocs to write.
 	pendingHdocs []*Redirect
-
-	// used when printing <<- heredocs with tab indentation
-	tabsPrinter *Printer
 }
 
 func (p *Printer) reset() {
@@ -533,11 +525,20 @@ func (p *Printer) indent() {
 // newline prints one newline and advances p.line to pos.Line(),
 // then indents the new line.
 func (p *Printer) newline(pos Pos) {
+	p.breakLine(pos, false)
+}
+
+// breakLine prints one newline, or two to preserve an empty line if keepEmpty,
+// and advances p.line to pos.Line(), then indents the new line.
+func (p *Printer) breakLine(pos Pos, keepEmpty bool) {
 	p.flushHeredocs()
 	p.flushComments()
 	p.lineBreak()
 	p.wantSpace = spaceWritten
 	p.wantNewline, p.mustNewline = false, false
+	if keepEmpty && pos.Line() > p.line+1 && !p.minify {
+		p.w.WriteByte('\n') // preserve single empty lines
+	}
 	p.advanceLine(pos.Line())
 	p.indent()
 }
@@ -598,12 +599,12 @@ func (p *Printer) flushHeredocs() {
 					baseIndent:  int(p.level + 1),
 					firstIndent: -1,
 				}
-				p.tabsPrinter = &Printer{
+				tabsPrinter := &Printer{
 					w:              &extra,
 					printerOptions: p.printerOptions,
 					line:           r.Hdoc.Pos().Line(),
 				}
-				p.tabsPrinter.hdocBody(r)
+				tabsPrinter.hdocBody(r)
 			}
 			p.indent()
 			p.unquotedWord(r.Word)
@@ -756,21 +757,9 @@ func (p *Printer) newlines(pos Pos) {
 		p.firstLine = false
 		return // no empty lines at the top
 	}
-	if !p.wantsNewline(pos, false) {
-		return
+	if p.wantsNewline(pos, false) {
+		p.breakLine(pos, true)
 	}
-	p.flushHeredocs()
-	p.flushComments()
-	p.lineBreak()
-	p.wantSpace = spaceWritten
-	p.wantNewline, p.mustNewline = false, false
-
-	l := pos.Line()
-	if l > p.line+1 && !p.minify {
-		p.w.WriteByte('\n') // preserve single empty lines
-	}
-	p.advanceLine(l)
-	p.indent()
 }
 
 // rightParenNewline reports whether [Printer.rightParen] starts a new line.
@@ -792,12 +781,12 @@ func (p *Printer) rightParen(pos Pos) {
 // preceding closing parenthesis on the same line to mirror the `( (` spacing
 // that startsWithLparen adds to the matching opening parenthesis.
 func (p *Printer) closingParen(stmts []*Stmt, closePos Pos) {
+	p.wantSpace = spaceNotRequired
 	if !p.rightParenNewline(closePos) {
 		p.semiAfterLoneKeyword(stmts)
-	}
-	p.wantSpace = spaceNotRequired
-	if len(stmts) == 1 && endsWithRparen(stmts[0]) && !p.rightParenNewline(closePos) {
-		p.wantSpace = spaceRequired
+		if len(stmts) == 1 && endsWithRparen(stmts[0]) {
+			p.wantSpace = spaceRequired
+		}
 	}
 	p.spacePad(closePos)
 	p.rightParen(closePos)
@@ -991,9 +980,7 @@ func (p *Printer) dblQuoted(dq *DblQuoted) {
 		p.w.WriteByte('$')
 	}
 	p.w.WriteByte('"')
-	if len(dq.Parts) > 0 {
-		p.wordParts(dq.Parts, true)
-	}
+	p.wordParts(dq.Parts, true)
 	// Add any trailing escaped newlines.
 	for p.line < dq.Right.Line() {
 		p.w.WriteString("\\\n")
@@ -1142,14 +1129,13 @@ func (p *Printer) paramExp(pe *ParamExp) {
 
 func (p *Printer) cmdSubst(cs *CmdSubst) {
 	switch {
-	case cs.TempFile:
-		p.w.WriteString("${")
-		p.wantSpace = spaceRequired
-		p.nestedStmts(cs.Stmts, cs.Last, cs.Right)
-		p.wantSpace = spaceNotRequired
-		p.semiRsrv("}", cs.Right)
-	case cs.ReplyVar:
-		p.w.WriteString("${|")
+	case cs.TempFile, cs.ReplyVar:
+		if cs.TempFile {
+			p.w.WriteString("${")
+			p.wantSpace = spaceRequired
+		} else {
+			p.w.WriteString("${|")
+		}
 		p.nestedStmts(cs.Stmts, cs.Last, cs.Right)
 		p.wantSpace = spaceNotRequired
 		p.semiRsrv("}", cs.Right)
@@ -1275,12 +1261,11 @@ func (p *Printer) arithmExprRecurse(expr ArithmExpr, compact, spacePlusMinus boo
 	case *Word:
 		p.word(expr)
 	case *BinaryArithm:
+		p.arithmExprRecurse(expr.X, compact, spacePlusMinus)
 		if compact {
-			p.arithmExprRecurse(expr.X, compact, spacePlusMinus)
 			p.w.WriteString(expr.Op.String())
 			p.arithmExprRecurse(expr.Y, compact, false)
 		} else {
-			p.arithmExprRecurse(expr.X, compact, spacePlusMinus)
 			nextLine := p.binNextLine && expr.Op != Comma &&
 				p.arithmWantsNewline(expr.Y.Pos())
 			switch {
