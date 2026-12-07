@@ -1833,6 +1833,7 @@ var runTests = []runTest{
 	{"return", "return: can only be done from a func or sourced script\nexit status 1 #JUSTERR"},
 	{"f() { return; }; f", ""},
 	{"f() { return 2; }; f", "exit status 2"},
+	{"f() { false; return; }; f; echo r$?", "r0\n #IGNORE a bare return does not use the last status"},
 	{
 		"f() { f; }; f; echo unreachable",
 		"f: maximum nesting level exceeded (1000) #IGNORE bash has no limit by default",
