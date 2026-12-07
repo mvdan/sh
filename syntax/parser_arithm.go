@@ -7,14 +7,10 @@ import "slices"
 func (p *Parser) arithmExpr(compact bool) ArithmExpr {
 	p.enterNode()
 	defer p.leaveNode()
-	return p.arithmExprComma(compact)
+	return p.arithmExprBinary(compact, p.arithmExprAssign, Comma)
 }
 
 // These function names are inspired by Bash's expr.c
-
-func (p *Parser) arithmExprComma(compact bool) ArithmExpr {
-	return p.arithmExprBinary(compact, p.arithmExprAssign, Comma)
-}
 
 func (p *Parser) arithmExprAssign(compact bool) ArithmExpr {
 	// Assign is different from the other binary operators because it's

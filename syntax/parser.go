@@ -242,18 +242,17 @@ func NewParser(options ...ParserOption) *Parser {
 // Parse can be called more than once, but not concurrently. That is, a
 // Parser can be reused once it is done working.
 func (p *Parser) Parse(r io.Reader, name string) (*File, error) {
-	p.reset()
-	p.f = &File{Name: name}
-	p.src = r
+	p.reset(r, name)
 	p.rune()
 	p.next()
-	p.f.Stmts, p.f.Last = p.stmtList()
+	f := &File{Name: name}
+	f.Stmts, f.Last = p.stmtList()
 	if p.err == nil {
 		// EOF immediately after heredoc word so no newline to
 		// trigger the parsing error.
 		p.doHeredocs()
 	}
-	return p.f, p.err
+	return f, p.err
 }
 
 // Stmts is a pre-iterators API which now wraps [Parser.StmtsSeq].
@@ -273,9 +272,7 @@ func (p *Parser) Stmts(r io.Reader, fn func(*Stmt) bool) error {
 
 // StmtsSeq reads and parses statements one at a time via an iterator.
 func (p *Parser) StmtsSeq(r io.Reader) iter.Seq2[*Stmt, error] {
-	p.reset()
-	p.f = &File{}
-	p.src = r
+	p.reset(r, "")
 	return func(yield func(*Stmt, error) bool) {
 		p.rune()
 		p.next()
@@ -445,9 +442,7 @@ func (p *Parser) Words(r io.Reader, fn func(*Word) bool) error {
 // a non-space byte such as a newline or a letter before finishing the parsing
 // of a word. This will be fixed in the future.
 func (p *Parser) WordsSeq(r io.Reader) iter.Seq2[*Word, error] {
-	p.reset()
-	p.f = &File{}
-	p.src = r
+	p.reset(r, "")
 	return func(yield func(*Word, error) bool) {
 		p.rune()
 		p.next()
@@ -478,9 +473,7 @@ func (p *Parser) WordsSeq(r io.Reader) iter.Seq2[*Word, error] {
 // Similarly, the here-document word parsed here cannot be ended by any
 // delimiter other than reaching the end of the input.
 func (p *Parser) Document(r io.Reader) (*Word, error) {
-	p.reset()
-	p.f = &File{}
-	p.src = r
+	p.reset(r, "")
 	p.rune()
 	p.quote = hdocBody
 	// No line can match this stop word, as lines never contain newlines.
@@ -493,9 +486,7 @@ func (p *Parser) Document(r io.Reader) (*Word, error) {
 // Arithmetic parses a single arithmetic expression. That is, as if the input
 // were within the $(( and )) tokens.
 func (p *Parser) Arithmetic(r io.Reader) (ArithmExpr, error) {
-	p.reset()
-	p.f = &File{}
-	p.src = r
+	p.reset(r, "")
 	p.rune()
 	p.quote = arithmExpr
 	p.next()
@@ -528,7 +519,7 @@ type Parser struct {
 	// form once backslashes are removed for backquotes.
 	litEscNewl bool
 
-	f *File
+	name string // [File.Name] for errors
 
 	spaced bool // whether [Parser.tok] has whitespace on its left, or otherwise starts a new word
 
@@ -667,7 +658,8 @@ func (p *Parser) enterNode() {
 
 func (p *Parser) leaveNode() { p.openNodes-- }
 
-func (p *Parser) reset() {
+func (p *Parser) reset(r io.Reader, name string) {
+	p.src, p.name = r, name
 	p.tok, p.val = illegalTok, ""
 	p.bs, p.bsp = nil, 0
 	p.offs, p.line, p.col = 0, 1, 1
@@ -1246,7 +1238,7 @@ func (e LangError) Error() string {
 
 func (p *Parser) posErr(pos Pos, format string, args ...any) {
 	p.errPass(ParseError{
-		Filename:   p.f.Name,
+		Filename:   p.name,
 		Pos:        pos,
 		Text:       fmt.Sprintf(format, args...),
 		Incomplete: p.tok == _EOF && p.Incomplete(),
@@ -1267,7 +1259,7 @@ func (p *Parser) checkLang(pos Pos, langSet LangVariant, format string, a ...any
 		langSet &^= LangBats
 	}
 	p.errPass(LangError{
-		Filename: p.f.Name,
+		Filename: p.name,
 		Pos:      pos,
 		Feature:  fmt.Sprintf(format, a...),
 		Langs:    slices.Collect(langSet.bits()),
@@ -1291,10 +1283,8 @@ loop:
 		}
 		switch p.tok {
 		case _LitWord:
-			for _, stop := range stops {
-				if p.val == stop {
-					break loop
-				}
+			if slices.Contains(stops, p.val) {
+				break loop
 			}
 			if p.val == "}" {
 				p.curErr(`%#q can only be used to close a block`, rightBrace)
@@ -1319,7 +1309,7 @@ loop:
 		if p.tok == _EOF {
 			break
 		}
-		s := p.getStmt(true, false, false)
+		s := p.getStmt(true, false)
 		if s == nil {
 			p.invalidStmtStart()
 			break
@@ -2454,7 +2444,7 @@ func (p *Parser) doRedirect(s *Stmt) {
 	}
 }
 
-func (p *Parser) getStmt(readEnd, binCmd, fnBody bool) *Stmt {
+func (p *Parser) getStmt(readEnd, binCmd bool) *Stmt {
 	defer func(n int) { p.openNodes = n }(p.openNodes)
 	p.enterNode()
 	s := &Stmt{Position: p.pos}
@@ -2484,7 +2474,7 @@ func (p *Parser) getStmt(readEnd, binCmd, fnBody bool) *Stmt {
 		}
 		p.next()
 		p.got(_Newl)
-		b.Y = p.getStmt(false, true, false)
+		b.Y = p.getStmt(false, true)
 		if b.Y == nil || p.err != nil {
 			if p.recoverError() {
 				b.Y = &Stmt{Position: recoveredPos}
@@ -2506,8 +2496,6 @@ func (p *Parser) getStmt(readEnd, binCmd, fnBody bool) *Stmt {
 			s.Semicolon = p.pos
 			p.next()
 		}
-	}
-	if !binCmd && !fnBody {
 		p.gotLineCom(s)
 	}
 	return s
@@ -2687,7 +2675,7 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 			break
 		}
 		if p.hasValidIdent() {
-			p.callExpr(s, nil, true)
+			p.callExpr(s, nil)
 			break
 		}
 		name := p.lit(p.pos, p.val)
@@ -2709,7 +2697,7 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 			if p.lang.in(LangZsh) && !p.spaced {
 				w.Parts = append(w.Parts, p.wordParts(nil)...)
 			}
-			p.callExpr(s, w, false)
+			p.callExpr(s, w)
 		}
 	case bckQuote:
 		if p.backquoteEnd() {
@@ -2723,14 +2711,14 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 			break
 		}
 		if p.hasValidIdent() {
-			p.callExpr(s, nil, true)
+			p.callExpr(s, nil)
 			break
 		}
 		w := p.wordAnyNumber()
 		if p.got(leftParen) {
 			p.posErr(w.Pos(), "invalid func name")
 		}
-		p.callExpr(s, w, false)
+		p.callExpr(s, w)
 	case leftParen:
 		if p.r == ')' {
 			p.rune()
@@ -3040,7 +3028,7 @@ func (p *Parser) loopBody(s *Stmt, n Node, rsrv string) (doPos Pos, end string, 
 		// Like zsh, allow an empty body, such as before the enclosing list's closing word.
 		// Any comments are left for the enclosing list.
 	default:
-		stmt := p.getStmt(false, false, true)
+		stmt := p.getStmt(false, false)
 		switch {
 		case stmt != nil:
 			// Comments before the body go before the implied `do`, as with the long form.
@@ -3549,7 +3537,7 @@ func (p *Parser) letClause(s *Stmt) {
 func (p *Parser) bashFuncDecl(s *Stmt) {
 	fpos := p.pos
 	p.next()
-	names := make([]*Lit, 0, 1)
+	var names []*Lit
 	for p.tok == _LitWord && p.val != "{" {
 		if !p.validFuncName(p.val) {
 			p.curErr("invalid func name")
@@ -3566,7 +3554,6 @@ func (p *Parser) bashFuncDecl(s *Stmt) {
 		} else if !p.lang.in(LangZsh) {
 			p.followErr(fpos, "function", noQuote("a name"))
 		}
-		names = nil // avoid non-nil zero-length slices
 	case 1:
 		// allowed in all variants
 	default:
@@ -3584,7 +3571,7 @@ func (p *Parser) testDecl(s *Stmt) {
 	if td.Description = p.getWord(); td.Description == nil {
 		p.followErr(td.Position, "@test", noQuote("a description word"))
 	}
-	if td.Body = p.getStmt(false, false, true); td.Body == nil {
+	if td.Body = p.getStmt(false, false); td.Body == nil {
 		p.followErr(td.Position, `@test "desc"`, noQuote("a statement"))
 	}
 	s.Cmd = td
@@ -3600,13 +3587,10 @@ func (p *Parser) unexpectedInCallExpr(ce *CallExpr) {
 	p.curErr("a command can only contain words and redirects; encountered %#q", p.tok)
 }
 
-func (p *Parser) callExpr(s *Stmt, w *Word, assign bool) {
+func (p *Parser) callExpr(s *Stmt, w *Word) {
 	ce := p.call(w)
 	if w == nil {
 		ce.Args = ce.Args[:0]
-	}
-	if assign {
-		ce.Assigns = append(ce.Assigns, p.getAssign(true))
 	}
 loop:
 	for {
@@ -3706,7 +3690,7 @@ func (p *Parser) funcDecl(s *Stmt, pos Pos, long, withParens bool, names ...*Lit
 		p.checkLang(p.pos, langs, "negated function bodies")
 	}
 	// TODO: reject any body which isn't a compound command, like a quoted word
-	if fd.Body = p.getStmt(false, false, true); fd.Body == nil {
+	if fd.Body = p.getStmt(false, false); fd.Body == nil {
 		p.followErr(fd.Pos(), "foo()", noQuote("a statement"))
 	} else if tc, ok := fd.Body.Cmd.(*TryClause); ok {
 		// Zsh only allows `always` after a block which is a statement by itself.
