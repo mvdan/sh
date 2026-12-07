@@ -136,11 +136,13 @@ predictable. Some aspects of the format can be configured via printer flags.
 	Recursively find all shell files and print the paths;
 	paths are separated by a newline or a null character if -f=0.
 
-*--to-json*
+*--to-json[=compact|pretty|indent]*
 	Print syntax tree to stdout as a typed JSON. Its format is described by
 	syntax/typedjson/schema.json in the source of the same shfmt version at
 	<https://github.com/mvdan/sh>, generated from a CUE schema which is also
-	published to the CUE Central Registry.
+	published to the CUE Central Registry. By default the output is indented
+	with one tab per level; use `--to-json=compact` to omit the indentation
+	whitespace, which keeps the output small for deeply nested input.
 
 *--from-json*
 	Read syntax tree from stdin as a typed JSON.

@@ -106,7 +106,7 @@ var (
 
 	// Utility flags.
 	find     = flagVal("f", "find", "false", boolStringVar)
-	toJSON   = flagVal("tojson", "to-json", false, flag.BoolVar)
+	toJSON   = flagVal("tojson", "to-json", "false", boolStringVar)
 	fromJSON = flagVal("", "from-json", false, flag.BoolVar)
 
 	// useEditorConfig will be false if any parser or printer flags were used.
@@ -160,7 +160,8 @@ Utilities:
 
   -f[=0], --find[=0]  recursively find all shell files and print the paths;
                       paths are separated by a newline or a null character if -f=0
-  --to-json           print syntax tree to stdout as a typed JSON
+  --to-json[=compact] print syntax tree to stdout as a typed JSON;
+                      use =compact for compact output without indentation
   --from-json         read syntax tree from stdin as a typed JSON
 
 Formatting options can also be read from EditorConfig files; see 'man shfmt'
@@ -196,6 +197,12 @@ For more information and to report bugs, see https://github.com/mvdan/sh.
 	}
 	if find.val != "true" && find.val != "false" && find.val != "0" {
 		fmt.Fprintf(os.Stderr, "only -f and -f=0 allowed\n")
+		os.Exit(1)
+	}
+	switch toJSON.val {
+	case "false", "true", "compact", "pretty", "indent":
+	default:
+		fmt.Fprintf(os.Stderr, "--to-json only allows compact, pretty, or indent\n")
 		os.Exit(1)
 	}
 	switch detect.val {
@@ -246,7 +253,7 @@ For more information and to report bugs, see https://github.com/mvdan/sh.
 	}
 	if flag.NArg() == 0 || (flag.NArg() == 1 && flag.Arg(0) == "-") {
 		name := "<standard input>"
-		if toJSON.val {
+		if toJSON.val != "false" {
 			name = "" // the default is not useful there
 		}
 		if filename.val != "" {
@@ -264,7 +271,7 @@ For more information and to report bugs, see https://github.com/mvdan/sh.
 		fmt.Fprintln(os.Stderr, "-filename can only be used with stdin")
 		os.Exit(1)
 	}
-	if toJSON.val {
+	if toJSON.val != "false" {
 		fmt.Fprintln(os.Stderr, "--to-json can only be used with stdin")
 		os.Exit(1)
 	}
@@ -618,11 +625,12 @@ func formatBytes(src []byte, path string, l syntax.LangVariant) error {
 	if simplify.val {
 		syntax.Simplify(node)
 	}
-	if toJSON.val {
-		// must be standard input; fine to return
-		// TODO: change the default behavior to be compact,
-		// and allow using --to-json=pretty or --to-json=indent.
-		return typedjson.EncodeOptions{Indent: "\t"}.Encode(os.Stdout, node)
+	if toJSON.val != "false" {
+		indent := "\t"
+		if toJSON.val == "compact" {
+			indent = ""
+		}
+		return typedjson.EncodeOptions{Indent: indent}.Encode(os.Stdout, node)
 	}
 	writeBuf.Reset()
 	printer.Print(&writeBuf, node)
