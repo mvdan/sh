@@ -1747,8 +1747,7 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 			p.space()
 		}
 		p.advanceLine(cmd.Body.Pos().Line())
-		p.comments(cmd.Body.Comments...)
-		p.stmt(cmd.Body)
+		p.nestedStmt(cmd.Body)
 		p.wordJoin(cmd.Args)
 	case *CaseClause:
 		p.w.WriteString("case ")
@@ -1868,7 +1867,7 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 			p.spacedString("--", cmd.DashDash)
 		}
 		if cmd.Stmt != nil {
-			p.stmt(cmd.Stmt)
+			p.nestedStmt(cmd.Stmt)
 		}
 	case *CoprocClause:
 		p.spacedString("coproc", cmd.Pos())
@@ -1877,7 +1876,7 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 			p.word(cmd.Name)
 		}
 		p.space()
-		p.stmt(cmd.Stmt)
+		p.nestedStmt(cmd.Stmt)
 	case *LetClause:
 		p.spacedString("let", cmd.Pos())
 		saved := p.letArithm
@@ -1892,11 +1891,19 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		p.space()
 		p.word(cmd.Description)
 		p.space()
-		p.stmt(cmd.Body)
+		p.nestedStmt(cmd.Body)
 	default:
 		panic(fmt.Sprintf("syntax.Printer: unexpected node type %T", cmd))
 	}
 	return startRedirs
+}
+
+// nestedStmt prints a statement which a command holds on its own,
+// such as a function body, along with its comments,
+// as [Printer.stmtList] does for each statement in a list.
+func (p *Printer) nestedStmt(s *Stmt) {
+	p.comments(s.Comments...)
+	p.stmt(s)
 }
 
 func (p *Printer) ifClause(ic *IfClause, elif bool) {

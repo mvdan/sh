@@ -115,10 +115,9 @@ func TestPrintBats(t *testing.T) {
 	parser := NewParser(Variant(LangBats), KeepComments(true))
 	printer := NewPrinter()
 	for _, tc := range []printCase{
-		// The comments in a statement under @test are lost.
 		{
 			"@test x for i in a # c\ndo :; done",
-			"@test x for i in a; do :; done",
+			"@test x for i in a; do # c\n\t:\ndone",
 		},
 	} {
 		t.Run("", func(t *testing.T) {
@@ -1111,18 +1110,18 @@ var printTests = []printCase{
 		"x && for i in a # c\ndo :; done",
 		"x && for i in a; do # c\n\t:\ndone",
 	},
-	// The comments in a statement under time or coproc are lost.
 	{
 		"time for i in a # c\ndo :; done",
-		"time for i in a; do :; done",
+		"time for i in a; do # c\n\t:\ndone",
 	},
 	{
 		"coproc for i in a # c\ndo :; done",
-		"coproc for i in a; do :; done",
+		"coproc for i in a; do # c\n\t:\ndone",
 	},
+	// Like with "&&", a comment after a heredoc moves after its body.
 	{
 		"time foo <<EOF # c\nbody\nEOF",
-		"time foo <<EOF\nbody\nEOF",
+		"time foo <<EOF\nbody\nEOF\n# c",
 	},
 	{
 		"for foo in a b # inline\ndo\n\tbar\ndone",
