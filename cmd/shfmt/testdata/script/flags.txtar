@@ -34,6 +34,9 @@ stderr 'unknown shell language'
 ! exec shfmt --to-json file
 stderr '--to-json can only be used with stdin'
 
+! exec shfmt --to-json=bogus
+stderr '--to-json only allows compact, pretty, or indent'
+
 ! exec shfmt --from-json .
 stderr '--from-json can only be used with stdin'
 
