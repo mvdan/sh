@@ -4,7 +4,6 @@
 package interp
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -666,7 +665,6 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 		return
 	}
 
-	tracingEnabled := r.opts[optXTrace]
 	trace := r.tracer()
 
 	switch cm := cm.(type) {
@@ -712,7 +710,7 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 					break
 				}
 
-				if !tracingEnabled {
+				if trace == nil {
 					continue
 				}
 
@@ -977,7 +975,7 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 		n, _ := r.arithm(cm.X)
 		r.exit.oneIf(n == 0)
 	case *syntax.LetClause:
-		if tracingEnabled {
+		if trace != nil {
 			trace.string("let")
 			for _, expr := range cm.Exprs {
 				trace.stringf(" %s", r.letArgString(trace.printer, expr))
@@ -1105,10 +1103,8 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 				// Bash silently returns exit 1 for missing functions.
 				if body := r.Funcs[name]; body != nil {
 					r.outf("%s()\n", name)
-					printer := syntax.NewPrinter()
-					var buf bytes.Buffer
-					printer.Print(&buf, body)
-					r.outf("%s\n", buf.String())
+					syntax.NewPrinter().Print(r.stdout, body)
+					r.out("\n")
 				} else {
 					r.exit.code = 1
 				}
@@ -1350,13 +1346,8 @@ func (r *Runner) trapCallback(ctx context.Context, callback, name string) {
 func (r *Runner) pipeElem(ctx context.Context, st *syntax.Stmt, end io.Closer, handed []*stmtHold) {
 	n := len(r.holds)
 	h := r.hold(end, end)
-	switch cm := st.Cmd.(type) {
-	case *syntax.CallExpr:
+	if pipeElemInLoop(st) {
 		r.execHolds = append(handed, h)
-	case *syntax.BinaryCmd:
-		if cm.Op == syntax.Pipe || cm.Op == syntax.PipeAll {
-			r.execHolds = append(handed, h)
-		}
 	}
 	r.stmt(ctx, st)
 	r.releaseHolds(n)
@@ -1512,25 +1503,20 @@ func (r *Runner) endDiscard() bool {
 	return true
 }
 
-func (r *Runner) hdocReader(rd *syntax.Redirect) (stdinFile, error) {
+// stdinString sets stdin to a pipe which reads s.
+func (r *Runner) stdinString(s string) (*stmtHold, error) {
 	pr, pw, err := newPipe()
 	if err != nil {
 		return nil, err
 	}
-	hdoc := r.hdocString(rd)
-	if hdocNeedsNewline(rd) {
-		// Like Bash, end a body cut short by EOF or a backquote with a newline.
-		hdoc += "\n"
-	}
 	// We write to the pipe in a new goroutine,
 	// as pipe writes may block once the buffer gets full.
-	// We still construct and buffer the entire heredoc first,
-	// as doing it concurrently would lead to different semantics and be racy.
 	go func() {
-		io.WriteString(pw, hdoc)
+		io.WriteString(pw, s)
 		pw.Close()
 	}()
-	return pr, nil
+	r.stdin = pr
+	return r.hold(pr, pr), nil
 }
 
 // hdocQuotedDelim reports whether a here-document delimiter word is quoted,
@@ -1616,12 +1602,12 @@ func hdocNeedsNewline(rd *syntax.Redirect) bool {
 func (r *Runner) redir(ctx context.Context, rd *syntax.Redirect) (*stmtHold, error) {
 	// Note that Hdoc is nil for an empty here-document.
 	if rd.Op == syntax.Hdoc || rd.Op == syntax.DashHdoc {
-		pr, err := r.hdocReader(rd)
-		if err != nil {
-			return nil, err
+		hdoc := r.hdocString(rd)
+		if hdocNeedsNewline(rd) {
+			// Like Bash, end a body cut short by EOF or a backquote with a newline.
+			hdoc += "\n"
 		}
-		r.stdin = pr
-		return r.hold(pr, pr), nil
+		return r.stdinString(hdoc)
 	}
 
 	orig := &r.stdout
@@ -1641,19 +1627,7 @@ func (r *Runner) redir(ctx context.Context, rd *syntax.Redirect) (*stmtHold, err
 	arg := r.literal(rd.Word)
 	switch rd.Op {
 	case syntax.WordHdoc:
-		pr, pw, err := newPipe()
-		if err != nil {
-			return nil, err
-		}
-		r.stdin = pr
-		// We write to the pipe in a new goroutine,
-		// as pipe writes may block once the buffer gets full.
-		go func() {
-			io.WriteString(pw, arg)
-			io.WriteString(pw, "\n")
-			pw.Close()
-		}()
-		return r.hold(pr, pr), nil
+		return r.stdinString(arg + "\n")
 	case syntax.DplOut:
 		switch arg {
 		case "1":
@@ -1704,8 +1678,6 @@ func (r *Runner) redir(ctx context.Context, rd *syntax.Redirect) (*stmtHold, err
 	case syntax.RdrAll, syntax.AppAll:
 		r.stdout = f
 		r.stderr = f
-	default:
-		return nil, fmt.Errorf("unhandled redirect op: %v", rd.Op)
 	}
 	return r.hold(f, f), nil
 }
@@ -1742,10 +1714,8 @@ func (r *Runner) call(ctx context.Context, pos syntax.Pos, args []string) {
 		}
 	}
 	name := args[0]
-	if r.Funcs[name] != nil || r.isBuiltin(name) {
-		r.execHolds = nil // the files may be used after any program they start
-	}
 	if body := r.Funcs[name]; body != nil {
+		r.execHolds = nil  // the files may be used after any program they start
 		r.reportBgStart(0) // not one external program
 		if !r.enterCall(name, &r.callDepth) {
 			return
@@ -1771,6 +1741,7 @@ func (r *Runner) call(ctx context.Context, pos syntax.Pos, args []string) {
 		return
 	}
 	if r.isBuiltin(name) {
+		r.execHolds = nil
 		r.reportBgStart(0) // not one external program
 		exiting := r.exit.exiting
 		exit := r.builtin(ctx, pos, name, args[1:])

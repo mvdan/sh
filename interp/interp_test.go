@@ -210,12 +210,6 @@ func (c *concBuffer) String() string {
 	return s
 }
 
-func (c *concBuffer) Reset() {
-	c.Lock()
-	c.buf.Reset()
-	c.Unlock()
-}
-
 type runTest struct {
 	in, want string
 }

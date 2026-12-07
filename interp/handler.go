@@ -348,10 +348,6 @@ func LookPathDir(cwd string, env expand.Environ, file string) (string, error) {
 type findAny = func(dir string, file string, exts []string) (string, error)
 
 func lookPathDir(cwd string, env expand.Environ, file string, find findAny) (string, error) {
-	if find == nil {
-		panic("no find function found")
-	}
-
 	pathList := filepath.SplitList(env.Get("PATH").String())
 	if len(pathList) == 0 {
 		pathList = []string{""}

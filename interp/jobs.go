@@ -87,7 +87,7 @@ func (r *Runner) findJob(spec string) (*bgProc, error) {
 	rest, ok := strings.CutPrefix(spec, "%")
 	if !ok {
 		// TODO: allow signalling other processes behind an option; see #171.
-		if bg, _ := r.lookupBgProc(spec); bg != nil && !bg.procSubst {
+		if bg := r.lookupBgProc(spec); bg != nil && !bg.procSubst {
 			return bg, nil
 		}
 		return nil, fmt.Errorf("%s: no such job", spec)

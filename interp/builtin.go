@@ -490,7 +490,7 @@ dispatch:
 				if bg, err = r.findJob(arg); err != nil {
 					return failf(127, "wait: %v\n", err)
 				}
-			} else if bg, _ = r.lookupBgProc(arg); bg == nil {
+			} else if bg = r.lookupBgProc(arg); bg == nil {
 				return failf(1, "wait: pid %s is not a child of this shell\n", arg)
 			}
 			if !waitDone(ctx, bg.done, &exit) {

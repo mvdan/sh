@@ -421,15 +421,15 @@ func (r *Runner) bgProcID(bg *bgProc) string {
 }
 
 // lookupBgProc finds a background job by a string that $! expanded to.
-func (r *Runner) lookupBgProc(arg string) (*bgProc, bool) {
+func (r *Runner) lookupBgProc(arg string) *bgProc {
 	// Iterate backwards so that, if the OS reused a PID,
 	// we find the most recent background job.
 	for i := range slices.Backward(r.bgProcs) {
 		if bg := &r.bgProcs[i]; r.bgProcID(bg) == arg {
-			return bg, true
+			return bg
 		}
 	}
-	return nil, false
+	return nil
 }
 
 type alias struct {
