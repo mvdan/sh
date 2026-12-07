@@ -45,8 +45,8 @@ most design work, down to mechanical renames and removals.
   `int64` in public APIs, as their range must not depend on the platform.
   Lengths and counts of what is held in memory, such as an indent width or a
   number of fields, stay `int`. Unsigned types are only used with a fixed
-  size and where no arithmetic happens: `uint32` for the bitsets `Dialect`,
-  `pattern.Mode`, and `AccessMode`, and `uint8` for the enumerations
+  size and where no arithmetic happens: `uint32` for the bitsets `Dialect`
+  and `pattern.Mode`, and `uint8` for the enumerations
   `OptState` and `ValueKind`. The platform-dependent `uint` is gone from
   `Pos`, `Indent`, and `pattern.Mode`, its three uses in v3.
 - **Enumerations as text.** Enumerations exposed as text, such as operators
@@ -56,7 +56,8 @@ most design work, down to mechanical renames and removals.
   API without another break. More dialects such as ksh (#614) are bits in
   the `uint32`, of which five are in use. A cursor to replace nodes while
   walking (#1165) and parsing without building a tree (#621) are a new
-  function and method. A single process mode (#171) is an options field.
+  function and method. A mode where the shell owns its process (#171), so
+  that `exec` replaces it and traps catch its signals, is an options field.
   Incremental reparsing (#357) is a new function, if it is ever needed; see
   [Parsing without blocking on input](#parsing-without-blocking-on-input).
   A limit on ambiguous parsing (#686) is not needed; see
@@ -76,30 +77,58 @@ Keep the operation parameters separate from the interpreter state, so
 signatures look like
 `func(ctx context.Context, hc HandlerContext, args []string) error`.
 
-`HandlerContext.Stdin` becomes an `*os.File` outside js/wasm; the wasm case
-is an [open question](#open-questions).
-
 ### One exec middleware chain
 
 - Join `CallHandler` and `ExecHandlers`: now that middlewares can call `next`
   with changed arguments, the only thing `CallHandler` adds is seeing builtins
   and functions. Make the exec middleware chain see those too, and remove
   `CallHandler` and the deprecated non-middleware `ExecHandler`.
-- `HandlerContext` reports what the command resolved to, one of a function,
-  a builtin, or an external program, as a middleware which handles every
-  command without calling `next` would otherwise start blocking the first
-  two. Downstream sandboxes do exactly that to deny external programs.
+- `HandlerContext.Command` reports what the command resolved to, one of a
+  function, a builtin, or an external program, as a middleware which handles
+  every command without calling `next` would otherwise start blocking the
+  first two. Downstream sandboxes do exactly that to deny external programs.
 - The last handler in the chain runs functions and builtins as well as
   external programs, so calling `next` works for all three, and
-  `HandlerContext.Builtin` is removed. It resolves the arguments it is
-  given, so a middleware which rewrites the command name may turn a program
-  into a builtin like `CallHandler` could; the reported kind is that of the
-  arguments before any middleware ran.
+  `HandlerContext.Builtin` is removed. It runs its arguments as the kind in
+  the `HandlerContext` it is given, and never resolves the name again. A
+  kind which the name does not match fails, like `builtin ls` does, and so
+  does the zero kind. Resolving again would be unsafe: `xargs` in the turtle
+  coreutils calls `next` with the arguments it was given, so `xargs exit`
+  would exit the shell, and a command which a sandbox let through as a
+  builtin would run as a program once a later middleware renamed it.
+- A middleware changes what `next` sees by editing its copy of the
+  `HandlerContext`, which replaces `WithHandlerContext`. One which changes
+  the command name sets the kind too, either from `LookupCommand`, which
+  resolves a name like the shell does, or to `CommandProgram` to skip
+  functions and builtins.
+- `HandlerContext` stays read-only. A middleware changes the shell's state
+  by calling `next` with a builtin, as a `z` command does with `cd` and the
+  directory it chose, which is what `HandlerContext.Builtin` is used for
+  downstream in v3. Wrapping or policing `cd` and `export` works this way;
+  replacing them from scratch is not a goal, and #93 only asks for
+  coreutils, which hold no shell state. Methods to set a variable or the
+  directory can be added later without a break.
+- `next` may be called more than once, as `xargs` does, one call after
+  another on the handler's goroutine.
+- `command`, `builtin`, and `exec` go through the chain as the builtins they
+  are, and the command they run goes through it again with the kind each
+  allows: a builtin or program for `command`, a builtin for `builtin`, and a
+  program for `exec`. Otherwise `command curl` would get past a middleware
+  which denies programs, and v3 never shows a handler the `echo` of
+  `builtin echo`. A log of commands then has two entries where `set -x`
+  prints one.
+- Declarations are not commands in the chain. `declare`, `export`, `local`,
+  `readonly`, `typeset`, and `let` parsed as such are run by the interpreter
+  like an assignment or `[[ ]]`, since `declare a=(1 2)` cannot be passed
+  as strings. Only the forms which Bash resolves at run time reach it, as
+  builtins, such as `\export foo=bar` and `$x foo=bar`. v3 fails those as
+  an unsupported builtin (#743).
 - The set of builtins stays fixed. A middleware can override a builtin or
   provide a command like `cp` (#93), but `type`, `command -v`, and `builtin`
-  do not know about either. Resolving the command kind from the expanded
-  arguments is also where `\export foo=bar` should find the builtin rather
-  than fall through to an external program (#743).
+  do not know about either. Builtins which need the caller's help, like
+  `history` (#1401), `fc`, `bind`, and `complete`, already resolve as
+  builtins which fail as unsupported, so a middleware matching the name
+  provides them, with no handler of their own.
 - `DefaultExecHandler` is removed, as `next` reaches the default handler and
   a standalone function cannot run functions nor builtins. Its kill timeout
   becomes a `Runner` option, whose zero value is the default of two seconds.
@@ -109,9 +138,70 @@ is an [open question](#open-questions).
   escapes any sandbox which lets it run.
 - Treat handler errors as non-fatal by default: the error is printed to
   standard error, the command fails with status 1, and the shell carries on.
-  A handler chooses another status or stops the shell via `ExitError`; see
+  A handler chooses another status or stops the shell via `ExitError`, which
+  is not printed, as such a handler writes its own messages; see
   [Exit status and errors](#exit-status-and-errors). Context cancellation
-  remains fatal.
+  remains fatal. Downstream deny lists return a plain error to halt the
+  script in v3, and must return `Fatal` to keep doing so.
+
+### Standard input, and platforms without processes
+
+v3 turns standard input into an `*os.File` wherever it can, but exposes it
+to handlers as an `io.Reader`, and has a separate reader type on js/wasm.
+A file is wanted for three reasons: a program inherits it rather than
+having a goroutine copy input which it may never read, `SetReadDeadline`
+cancels a blocked `read`, and `Fd` serves `read -s` and `test -t`.
+
+`HandlerContext.Stdin` becomes one interface on every platform, as a draft:
+
+```go
+// Input is the standard input of the shell or of a command.
+// On platforms with processes it is always an [*os.File],
+// so that a program can inherit it.
+type Input interface {
+	io.Reader
+	// SetReadDeadline works like [os.File.SetReadDeadline],
+	// including for a Read which is already blocked.
+	SetReadDeadline(t time.Time) error
+}
+```
+
+- A custom exec handler loses nothing, as `os/exec` finds the `*os.File`
+  by type assertion, and so does a terminal check via `Fd`. A field of
+  type `*os.File` under a build tag would be two APIs, and an `io.Reader`
+  makes every handler which reads it assert a type to be cancellable.
+- The `Stdin` option stays an `io.Reader`: an `*os.File` or `Input` is used
+  as-is, and any other reader is copied through a pipe.
+- Where `os.Pipe` does not exist, the pipe is one of our own, in memory,
+  with a bounded buffer and deadlines. That is js/wasm and also wasip1,
+  where v3 builds but fails on any pipeline or here-document. A blocked
+  `read` can then be cancelled there too, which v3 cannot do on js/wasm.
+- The interpreter keeps supporting js/wasm, and wasip1 gets a CI job. A
+  browser terminal built on [the push API](#parsing-without-blocking-on-input)
+  needs something to run what it parses, and an `fs.FS` and one exec chain
+  suit a host without an OS better than v3's handlers do.
+- A host there calls `Run` in a goroutine. Handlers and filesystems may
+  block on a JavaScript promise, even inside a pipeline or `$(cmd)`; the
+  only rule is to never block inside the callback which JavaScript calls.
+  In a WASI reactor, goroutines only run during a call from the host, so
+  it needs an exported function which runs the shell until it blocks.
+- With goroutines on one thread, `while true; do :; done` ignores a
+  cancelled context, as nothing lets the timer fire. The interpreter
+  yields every so often on those platforms. That does not deliver
+  JavaScript events, such as a cancel button, for which the host has to
+  return to its event loop: an exec middleware can, as it runs for each
+  command.
+- Without processes, the last exec handler fails a program with status 126
+  or 127 like any other which cannot be run, where v3 halts `Run` with an
+  error from `os/exec`.
+
+Once the last exec handler has started a program, the shell closes its
+own copies of the pipe ends and redirected files which the program
+inherited, so that a reader sees EOF and a writer `SIGPIPE` when the other
+side of a pipeline stops early (#1142). v3 only does so when no exec
+middleware is set, which in v4 is the unusual case, as a middleware may
+write to a stream after calling `next`. One which does must pass `next` a
+stream wrapping it.
 
 ### Filesystems as io/fs, extended by fsx
 
@@ -129,27 +219,48 @@ exec handlers as well. Document this on the option.
 
 The read side is plain `io/fs`, via `fs.Stat`, `fs.ReadDir`, and
 `fs.ReadLinkFS` for `Lstat`, with `fs.DirEntry`, `fs.FileInfo`, and
-`fs.FileMode`. The write side uses the optional interfaces of
+`fs.FileMode`. The write side follows the optional interfaces of
 [`charm.land/turtle/fsx`](https://pkg.go.dev/charm.land/turtle/fsx), found
 by type assertion: a redirection which creates or writes a file, such as
 `>`, `>>`, or `<>`, needs `fsx.WriteFS`. Any `fs.FS`, such as `os.DirFS` or
 `fstest.MapFS`, then works for scripts which only read, and a write to a
 filesystem without `fsx.WriteFS` fails like on a read-only mount. The shell
 itself needs nothing else from `fsx`; utilities like `mkdir` and `rm` are
-programs. Interfaces of our own are only added where `fsx` has none, like
-`AccessFS`.
+programs. Interfaces which `fsx` lacks, like `AccessFS`, are our own, and
+`WriteFS` may be declared here too, identical to the one in `fsx`; see
+[known problem](#known-problems) 11.
+
+`HandlerContext` gets an `FS` field holding the same value, so that a
+middleware reads and writes files where the shell does. `shcoreutils`
+always builds a filesystem of its own on the OS today.
 
 Names given to the filesystem follow `fs.ValidPath`, mapped from the
 shell's absolute paths described in
-[Paths and variable names on Windows](#paths-and-variable-names-on-windows):
-`/usr/bin` becomes `usr/bin` and `/` becomes `.`, so the filesystem is rooted
-at `/`. On Windows the volume is the first element, as in `C:/foo`. The
-interpreter joins relative paths with the current directory and resolves
-`..` before calling the filesystem, as `fs.ValidPath` rejects it. To keep
-Bash's physical resolution, where `dir/..` goes to the parent of a
-symlink's target, it checks whether `dir` is a symlink via `fs.ReadLinkFS`
-where available, and resolves lexically otherwise. The default filesystem
-is the OS rooted this way.
+[Paths and variable names on Windows](#paths-and-variable-names-on-windows),
+so the filesystem is rooted at `/`. The interpreter joins relative paths
+with the current directory and resolves `..` before calling the
+filesystem, as `fs.ValidPath` rejects it. The mapping is an exported
+function, so that middlewares name files the same way:
+
+| Shell path | Name | Notes |
+| --- | --- | --- |
+| `/` | `.` | |
+| `/usr/bin/x`, `//usr///bin/./x` | `usr/bin/x` | |
+| `/usr/bin/`, `/usr/bin/.` | `usr/bin` | must be a directory |
+| `C:/`, `c:\` | `C:` | the volume is the first element |
+| `C:\foo\bar` | `C:/foo/bar` | |
+| `//srv/share/x` | `\\srv/share/x` | no file name holds a backslash |
+| `/foo` on Windows | `foo` | the current volume |
+| `C:foo`, `//srv`, `C:/f/a:b` | invalid | |
+
+A trailing slash is dropped from the name, but the interpreter remembers
+it, as only a directory satisfies it in Bash: `test -e file/` is false,
+`test -L link/` follows the link, and `>new/` fails with "Is a directory".
+
+The default filesystem is the OS rooted this way, and is our own, about a
+hundred lines over `os`. `fsx.SystemFS` cannot be it: without a `Stat`
+method, `fs.Stat` opens the file, so `test -e` fails on a file which
+cannot be read and blocks on a FIFO, and it cannot span Windows volumes.
 
 Why `fsx` rather than an interface of our own, as v3 handlers had:
 
@@ -162,90 +273,130 @@ Why `fsx` rather than an interface of our own, as v3 handlers had:
   middleware (#93). With one filesystem type, a sandbox gives the shell and
   its Go coreutils the same confined filesystem value, so `echo x >f` and
   `cp f g` are confined alike.
-- `fsx` ships the implementations we would otherwise have to: `SystemFS`
-  for the OS, `RootFS` confined via an `*os.Root`, and `MemoryFS` for tests
-  and virtual filesystems. We ship none of our own. `RootFS` inherits the
-  limits of `os.Root`: it rejects every symlink with an absolute target,
-  such as `/dev/stdin` on Linux, even when the root is `/`, so it cannot
-  back an unconfined shell.
+- `fsx` ships the implementations we would otherwise have to: `RootFS`
+  confined via an `*os.Root`, and `MemoryFS` for tests and virtual
+  filesystems. We ship only the default. `RootFS` inherits the limits of
+  `os.Root`: it rejects every symlink with an absolute target, such as
+  `/dev/stdin` on Linux, even when the root is `/`, so it cannot back an
+  unconfined shell.
 - A filesystem can be written, wrapped, and tested without an interpreter,
   and the same value can be given to `expand.Config`.
 
 #### Known problems
 
-None of these block the design, but each needs an answer before v4.0.0.
+None of these block the design. Each has a proposed answer, checked
+against `fsx` v0.1.0 with a prototype of the name mapping and of the
+shell's calls over `os.DirFS`, `fstest.MapFS`, `RootFS`, and `MemoryFS`.
+Those which need `fsx` to change are listed below.
 
 1. **`fsx` implementations disagree on names.** `MemoryFS` and `RootFS`
    require `fs.ValidPath` names, while `SystemFS` takes OS paths, joins
    relative ones with its directory, and uses absolute ones as given. The
    turtle coreutils pass absolute slash paths, which only `SystemFS`
-   accepts. For one filesystem value to serve the shell and the coreutils
-   with every implementation, all of them must take `fs.ValidPath` names
-   under a root, which is the rule of `io/fs` itself, and `shcoreutils`
-   must map paths the way the interpreter does. This also decides whether
-   `SystemFS` can be our default as-is.
+   accepts. Every filesystem takes `fs.ValidPath` names under a root,
+   which is the rule of `io/fs` itself, and the coreutils map paths with
+   the function above.
 2. **Windows volumes have no clean names.** The root of a volume, `C:/`,
    maps to the name `C:`, which Windows reads as the current directory on
-   drive `C`; `SystemFS` passes it through as such. UNC paths like
-   `//srv/share/x` start with empty elements, which `fs.ValidPath` rejects.
-   `fs.ValidPath` also accepts backslashes and colons within elements,
-   which Windows treats as separators and volume markers, so the mapping
-   must reject them there. `RootFS` needs one root per volume, so a
-   confined filesystem spanning volumes means composing several.
+   drive `C`, so the default filesystem turns it into `C:\`. UNC paths
+   like `//srv/share/x` start with empty elements, which `fs.ValidPath`
+   rejects, hence `\\srv` as the first element. `fs.ValidPath` accepts
+   backslashes and colons within elements, which Windows treats as
+   separators and volume markers: backslashes become separators before
+   mapping, and a colon past the volume is invalid. `RootFS` needs one
+   root per volume, so a confined filesystem spanning volumes means
+   composing several.
 3. **Filesystems are used concurrently.** Pipelines and background
    subshells share their `Runner`'s filesystem from several goroutines.
    `MemoryFS` is a plain map without locking, so `echo a >x & echo b >y`
    races on it. Document that implementations must be safe for concurrent
-   use, and make `MemoryFS` safe or wrap it.
+   use. A wrapper cannot make `MemoryFS` safe, as its open files write to
+   the shared data without a lock, so it needs the fix itself.
 4. **No context.** A blocking operation cannot be cancelled, such as
    opening a FIFO which has no writer or a file on a hung network
-   filesystem. That is no worse than `os` in v3, but a v3 handler could
-   watch its context in a custom implementation; a filesystem cannot. The
-   interpreter checks for cancellation between operations.
-5. **No `HandlerContext`.** Nearly every file handler which uses one, in v3
-   and downstream, only does so to join a relative path with the current
-   directory, which the interpreter now does first. The rest is lost: a
-   filesystem cannot tell which position in the script caused an
-   operation, as audit logging in a sandbox would want, nor write to the
-   shell's standard error, nor tell which `Runner` or subshell is calling.
-   A filesystem which must differ per `Runner` needs a value per `Runner`,
-   and subshells share their parent's.
+   filesystem. The interpreter checks for cancellation between operations.
+   Accept it: of twenty downstream open handlers read, one passes its
+   context on and none watches it, and neither does v3's default. An
+   optional method returning a filesystem bound to a context can be added
+   later. It matters more on js/wasm, where every real filesystem waits on
+   the event loop, so a host there must build its own cancellation into
+   the filesystem value.
+5. **No `HandlerContext`.** Downstream file handlers use theirs to join a
+   relative path with the current directory, and to serve `/dev/stdout`
+   and `/dev/null`, all of which the interpreter now does first. The rest
+   is lost: a filesystem cannot tell which position in the script caused
+   an operation, as audit logging in a sandbox would want, nor tell which
+   `Runner` or subshell is calling. A filesystem which must differ per
+   `Runner` needs a value per `Runner`, and subshells share their
+   parent's. Accept it, with one addition: a filesystem error which wraps
+   a fatal `ExitError` halts the shell, as a downstream sandbox does from
+   its open handler on a policy violation.
 6. **No `access(2)`.** Neither `io/fs` nor `fsx` has it. Deriving the answer
-   to `test -r` and friends from the mode bits and `fsx.Owner` is wrong for
-   root, with ACLs, on read-only mounts, and on Windows, which has no
-   executable bit. Define an optional `AccessFS` interface, implemented by
-   the default filesystem, in `interp` or proposed to `fsx`, and only fall
-   back to the mode bits for filesystems without it.
-7. **Resolving `..` ourselves.** The kernel does it in v3. Physical
-   resolution costs an `Lstat` for each element before a `..`, again for
-   any `..` within a symlink's target, with loop detection to report
-   `ELOOP` like the kernel. It is also racy if a symlink changes between
-   the check and the operation. Lexical resolution, like `cd -L`, is cheap
-   but differs from Bash in exactly those symlink cases.
-8. **Error messages.** Bash prints the C library's text for each error,
-   such as `No such file or directory`, which v3 gets from OS errors. A
-   virtual filesystem returns Go's sentinel errors, whose text differs,
-   such as `file does not exist`. The interpreter must map `fs.ErrNotExist`,
-   `fs.ErrExist`, `fs.ErrPermission`, `fs.ErrInvalid`, and
-   `fsx.ErrNotEmpty` to Bash's messages, so that output is the same with
-   any filesystem.
+   to `test -r` and friends from the mode bits is wrong for root, with
+   ACLs, on read-only mounts, and on Windows, which has no executable bit.
+   Define an optional `AccessFS` interface whose mode is the `fs.FileMode`
+   bits `0o4`, `0o2`, and `0o1`, so that a filesystem outside this module
+   implements it with standard types alone. The default filesystem asks
+   the OS, as v3 does. Others fall back to the owner's mode bits, and
+   cannot be written to without `fsx.WriteFS`.
+7. **Resolving `..` ourselves.** Bash leaves it to the kernel, where
+   `link/..` is the parent of the link's target. v3 does not: it cleans
+   every relative path, and every path given to `test` and `cd`, as text,
+   so `cat <link/../file` reads another file and `cat <missing/../file`
+   succeeds. Resolve it physically instead: one `Lstat` for the element
+   which each `..` removes, then a `ReadLink` and one more `Lstat` for each
+   symlink found, stopping at forty links with `ELOOP`. Paths without `..`
+   cost nothing, as the filesystem follows other links itself. Without
+   `fs.ReadLinkFS`, check that the removed element is a directory. A
+   symlink changed between the check and the operation cannot escape a
+   confined filesystem, which still enforces the final name.
+8. **Error messages.** Bash prints the word from the script and the C
+   library's text, as in `/p: No such file or directory`. v3 prints Go's
+   `open /p: no such file or directory`, and a virtual filesystem returns
+   sentinel errors with yet another text, such as `file does not exist`.
+   Print the script's word, never the path in an `*fs.PathError`, which is
+   the filesystem's name, followed by the text for the first match of: a
+   `syscall.Errno`, capitalized, which matches glibc for all but three
+   values; `fs.ErrNotExist`, `fs.ErrExist`, `fs.ErrPermission`,
+   `fs.ErrInvalid`, and `fsx.ErrNotEmpty`; and otherwise the innermost
+   error. The `Errno` goes first, as `ENOTEMPTY` is also `fs.ErrExist`.
 9. **External programs see pipes.** A file opened through a virtual
    filesystem is not an `*os.File`, so `os/exec` copies it through a pipe
    when it is redirected to an external program, which then cannot seek
    it nor stat its size. This is the same as v3 with a custom open
-   handler, and `SystemFS` returns `*os.File`, so the default still passes
-   real files. External programs also run in an OS directory, which a
-   virtual filesystem's current directory may not be.
-10. **Umask applied twice.** The interpreter applies its own umask before
-    calling `OpenFile` or `Mkdir`, and the kernel applies the process umask
-    on top for `SystemFS`, as in v3. `MemoryFS` only gets ours.
+   handler, and the default filesystem returns `*os.File`. External
+   programs also run in an OS directory, which a virtual filesystem's
+   current directory may not be, and are found via `PATH` in the
+   `Runner`'s filesystem but started by the OS; see
+   [Open questions](#open-questions).
+10. **Umask applied twice.** The interpreter applies its own umask, which
+    starts at `022`, before calling `OpenFile`, and the kernel applies the
+    process umask on top for the default filesystem, as in v3. `MemoryFS`
+    only gets ours. It only shows when the two differ; document it, as
+    setting the mode again after creating each file costs a system call.
 11. **A dependency in our API.** An implementation's `OpenFile` must return
-    exactly `fsx.File` for our type assertion to match, as Go method
-    signatures must be identical; we cannot define an equivalent interface
-    of our own which `fsx` implementations satisfy. So v4 is tied to the
-    major version of `fsx`, which is at v0.1.0 today. It should reach a
-    stable v1 before v4.0.0. Its `go.mod` requires Go 1.26.8, which would
-    raise our minimum from Go 1.26.0.
+    exactly `fsx.File` for a type assertion to match, as Go method
+    signatures must be identical, which ties v4 to the major version of
+    `fsx`, at v0.1.0 today, and to the Go 1.26.8 its `go.mod` requires. If
+    `fsx` declares `File` as an alias of the interface literal with
+    `fs.File` and `io.Writer`, a `WriteFS` interface of our own using the
+    same literal is satisfied by its implementations, and we do not import
+    `fsx` at all. Failing that, import it once it reaches v1, or have our
+    `OpenFile` return an `io.ReadWriteCloser` like v3's handler, with an
+    adapter in `shcoreutils`.
+
+To ask of the `fsx` and turtle maintainers:
+
+- declare `File` as an alias of its interface literal;
+- have every implementation, and the coreutils, use `fs.ValidPath` names,
+  and take the filesystem from `HandlerContext` in `shcoreutils`;
+- make `MemoryFS` safe for concurrent use, writes to open files included;
+- return `syscall.ENOTDIR`, `EISDIR`, and `ELOOP` rather than unexported
+  errors, so that messages match; `fstest.MapFS` has the same gap, as
+  `file/x` is a plain `fs.ErrNotExist` there;
+- implement `Access` in their filesystems, and use it in `test`;
+- export a way to tell whether two `fs.FileInfo` values are the same file,
+  which `cp` and `ln` have privately.
 
 Other filesystem changes:
 
@@ -270,14 +421,23 @@ type CommandKind uint8
 const (
 	CommandFunction CommandKind = iota + 1
 	CommandBuiltin
-	CommandProgram
+	CommandProgram // neither of the above; found via PATH
 )
 
 type HandlerContext struct {
-	// Command is only set for exec handlers.
+	// Command is what args[0] resolved to, and what the last exec
+	// handler runs args as. It is only set for exec handlers.
 	Command CommandKind
+	// FS is the filesystem of the Runner.
+	FS fs.FS
+	// Stdin is nil when there is none.
+	Stdin Input
 	// The other fields remain as in v3.
 }
+
+// LookupCommand reports what name resolves to:
+// a function, else an enabled builtin, else a program.
+func (hc HandlerContext) LookupCommand(name string) CommandKind
 
 type ExecHandlerFunc func(
 	ctx context.Context, hc HandlerContext, args []string,
@@ -289,14 +449,31 @@ type ExecMiddleware func(next ExecHandlerFunc) ExecHandlerFunc
 //
 //	// FS is the filesystem which the shell reads and writes files with,
 //	// such as in redirections, globbing, test, cd, and source.
-//	// Writing requires [fsx.WriteFS]. If nil, the OS is used.
+//	// Writing requires [WriteFS]. If nil, the OS is used.
 //	FS fs.FS
 
+// WriteFS is a filesystem which can open files for writing and create
+// them. It is the same interface as fsx.WriteFS.
+type WriteFS interface {
+	fs.FS
+	OpenFile(name string, flag int, perm fs.FileMode) (interface {
+		fs.File
+		io.Writer
+	}, error)
+}
+
 // AccessFS is a filesystem which checks permissions like access(2).
+// The mode is any of the bits 0o4 to read, 0o2 to write, and 0o1 to
+// execute or search, or zero to check that the file exists.
 type AccessFS interface {
 	fs.FS
-	Access(name string, mode AccessMode) error
+	Access(name string, mode fs.FileMode) error
 }
+
+// FSName maps an absolute shell path without ".." elements
+// to a name for a filesystem, as per [fs.ValidPath].
+// dir reports a trailing slash, which only a directory satisfies.
+func FSName(path string) (name string, dir bool, err error)
 ```
 
 ## Syntax tree
@@ -333,11 +510,19 @@ So each level gets its own node:
   represents at the list level. It holds its pipelines or commands as a
   flat `Cmds` list of `Command` values, and the `&&` or `||` operators
   between them as a separate `Ops` list of operators with their positions,
-  one shorter. Then comes its terminator, with its position, a single field
-  replacing `Background`, `Coprocess`, and `Disown`. `AndOr` is not a
-  `Command`, so it cannot nest inside `Cmds`. The fields holding a list,
-  such as `Block.Stmts` and `Script.Stmts`, are renamed to `List`, after
-  POSIX's `compound_list`.
+  one shorter. Then comes its terminator, with its position, an
+  enumeration replacing `Background`, `Coprocess`, and `Disown`, which also
+  tells Zsh's `&!` from `&|`. `AndOr` is not a `Command`, so it cannot nest
+  inside `Cmds`. The fields holding a list, such as `Block.Stmts` and
+  `Script.Stmts`, are renamed to `List`, after POSIX's `compound_list`.
+- Parallel lists rather than one list of elements, each an operator with
+  its command, keep the common case at `andOr.Cmds[0]` and
+  `range andOr.Cmds`. An element would also put its operator on the wrong
+  side for one of the two levels: `&&` decides whether the command after
+  it runs, while `|&` redirects the command before it. Elements do not
+  make the length rule structural either, as the first has no operator.
+  Oils uses the same shape, with `children` and `ops` lists. The cost is
+  that a `typedjson` reader pairs operators with commands by index.
 - Comments stay in one position-sorted `Comments` list on each `AndOr`, as
   on `Stmt` today: those before it, after an operator as in `a &&  # c`,
   inside the header of a compound command below the list level, as in
@@ -355,14 +540,26 @@ So each level gets its own node:
   and a lone `time` in Bash, mksh, and Zsh. So `len(Ops)` is
   `max(len(Cmds)-1, 0)`. `! !` stays rejected, as Bash and mksh cancel the
   two out while Zsh does not.
+- `!` and `time` can repeat, as in Bash's `time time true` and
+  `! time ! true`, which one position each cannot hold. A `Pipeline` which
+  starts with either may then be the only command of another `Pipeline`,
+  in any dialect.
 - In mksh and Zsh, `time` can also start a later element of a pipeline, as
   in `a | time b | c`, which times `b | c`; mksh does the same with `!`.
-  These are a `Pipeline` as the last element of another `Pipeline`, only
+  These are a `Pipeline` as the last of several commands in another, only
   valid in those dialects. In Bash, `time` after `|` is a plain command
   word.
 - Redirections move onto commands. Simple commands get a `Redirs` field, as
   in POSIX's `simple_command`, and so do compound commands, as in
-  `compound_command redirect_list`.
+  `compound_command redirect_list`. Zsh also takes them before a compound
+  command, as in `>f { echo hi; }`, so the position of a compound command
+  covers its redirections on either side.
+- The `Command` interface gets a `Redirects` method, as a field and a
+  method cannot share the name `Redirs`. It returns nil for the commands
+  which take none, such as `Pipeline` and `FuncDef`. The interpreter and
+  the printer treat the redirections of every command alike, and would
+  otherwise each need a type switch over some fifteen commands. `Walk`
+  visits a command's redirections last, as v3 does for a `Stmt`.
 - A lone assignment like `foo=bar` is a simple command with only
   assignments, and a lone `>f` one with only a redirection, as in POSIX,
   where "if no command name results", the assignments affect the current
@@ -379,7 +576,9 @@ So each level gets its own node:
   `Body`; and `TestDecl.Body`. Bash requires a compound command as a
   function body, but dash, mksh, and Zsh accept `f() echo hi`, and mksh
   also accepts `f() ! a | b`. Zsh's `coproc` takes a whole pipeline, as in
-  `coproc a | b`, while Bash's takes a single command.
+  `coproc a | b`, while Bash's takes a single command. Zsh's is a prefix
+  rather than a command, as `! coproc a` and `a | coproc b` are errors
+  there, so such a clause only appears directly in an `AndOr`.
 
 The tree gets no deeper for common code, and flatter for some, counting
 the nodes between a list and the command node in it:
@@ -404,14 +603,18 @@ their word via a `Subscript`, which holds the brackets' positions, as v3's
 `FlagsArithm` already does for Zsh.
 
 The cost is that every walker which reads `Stmt` or follows `BinaryCmd`
-changes, that about a dozen compound command types get a `Redirs` field,
-and that `interp` and the printer find redirections per command type rather
-than in one place; see [Open questions](#open-questions) for both.
+changes, and that about a dozen compound command types get a `Redirs`
+field.
 
 The types cannot express every rule, so the docs state them and the
 printer rejects trees which break them: the length of `Ops`, a `Pipeline`
-directly inside `Pipeline.Cmds` outside the mksh and Zsh form above, and a
-`Pipeline` with one command and neither `!` nor `time`.
+directly inside `Pipeline.Cmds` outside the two forms above, a `Pipeline`
+with one command and neither `!` nor `time`, and a Zsh `coproc` of a
+pipeline anywhere but directly in an `AndOr`.
+
+The declarations of these nodes were drafted as a package which compiles,
+with a walker, an interpreter's dispatch, and a printer's loop written
+against them, to check that the prose here can be expressed.
 
 ### Nodes at the wrong level
 
@@ -433,18 +636,21 @@ POSIX grammar, and what Bash, mksh, and Zsh accept:
   and redirections like simple commands do, as in `a=1 let b=(1+2)` and
   `>f declare x`, but v3 has `DeclClause.Assigns` only, and makes
   `a=1 let x` a `CallExpr`, so `a=1 let b=(1+2)` fails to parse. Give both
-  the same `Assigns` and `Redirs` fields as `SimpleCmd`. Bash's own tree has
-  no separate nodes, only a simple command with flags on its words, so
-  consider merging both into `SimpleCmd`, whose arguments would then be
-  words or assignments.
+  the same `Assigns` and `Redirs` fields as `SimpleCmd`, where redirections
+  may sit between the arguments, as in `declare >f x=1`. Bash's own tree
+  has no separate nodes, only a simple command with flags on its words,
+  but merging both into `SimpleCmd` would make the arguments of every
+  simple command a list of words or assignments, so they stay separate.
 - `IfClause` represents `elif` as a nested `IfClause`, like Bash does, but
   also `else`, as an `IfClause` with no condition. Bash's `else` is a plain
   command list. A nested `IfClause` is also a command, so with redirections
   on commands it would get a `Redirs` field which no shell allows. Give
-  `IfClause` a flat list of `elif` branches, each with its position,
-  condition, and body, and the `else` body with its position. Each branch
-  keeps the comments before the next keyword, which v3 splits between
-  `Last` and `ThenLast` by column.
+  `IfClause` a flat list of branches, the `if` and then each `elif`, each
+  with its position, condition, and body, and the `else` body with its
+  position. With the `if` in the list, code which ranges over the branches
+  cannot miss the `elif` conditions, as code reading only the clause's own
+  condition would. Each branch keeps the comments before the next keyword,
+  which v3 splits between `Last` and `ThenLast` by column.
 - `TryClause` holds two `Block` nodes, each a command, which would also get
   redirections; Zsh rejects one between the first block and `always`. Give
   it two lists with the braces' positions instead.
@@ -467,24 +673,32 @@ need yet another field.
 - The loops have the most: their keyword (`for`, `select`, or `foreach` in
   `ForClause`, and `while` or `until` in `WhileClause`) and the form of their
   body (`do` and `done`, braces, `end`, or zsh's short form, shared by
-  `ForClause`, `ArithmFor`, `WhileClause`, and `RepeatClause`, perhaps in a
-  struct holding the body too). This also tells a `foreach` loop with a `do`
-  body apart from a `for` loop, which v3 cannot. A short body holds an
-  AND-OR list, not a command, as Zsh runs `for x (a b) echo $x && echo y`
-  as one body. Zsh also has brace and short forms of `if`, as in
+  `ForClause`, `ArithmFor`, `WhileClause`, and `RepeatClause`). This also
+  tells a `foreach` loop with a `do` body apart from a `for` loop, which v3
+  cannot. Zsh also has brace and short forms of `if`, as in
   `if [[ -n x ]] echo short`, and a brace form of `case`, as in
   `case a { a) echo ca ;; }`, which v3 rejects; the same enumeration
   covers those, absorbing `CaseClause.Braces`, so that adding them later is
   not another breaking change.
+- The form belongs to each body rather than to the clause, as Zsh accepts
+  `if [[ -n x ]] { a } elif [[ -n y ]]; then b; fi`. So a `Body` struct
+  holds the form, the positions of its opening and closing tokens, the
+  list, and its last comments, once per loop and per branch of an `if`. A
+  closing `fi` is absent when the last body uses braces.
+- A short body holds one AND-OR list, not a command, as Zsh runs
+  `for x (a b) echo $x && echo y` as one body. That list has no
+  terminator: in `for x (a b) sleep 1 &`, the `&` puts the whole loop in
+  the background, so it belongs to the `AndOr` holding the loop.
 - `ParamExp`: replace `Excl`, `Length`, `Width`, and `IsSet` with a single
   operator token, which also does away with the unclear name `Excl`.
   Consider joining `Modifiers`, `Slice`, `Repl`, `Exp`, and `Names` into a
   single expansion field or type, as only one of them can be set and the
   flat structure takes up more space.
 - `FuncDecl.RsrvWord` and `Parens`, where both being false is invalid.
-- `Pipeline`: its `time` form: none, `time`, `time -p`, and the forms with
-  `--`, which Bash treats as part of the keyword, replacing
-  `TimeClause.PosixFormat` and `DashDash`.
+- `Pipeline`: its `time` form: `time`, `time -p`, and the forms with `--`,
+  which Bash treats as part of the keyword, replacing
+  `TimeClause.PosixFormat` and `DashDash`. Whether there is a `time` at all
+  is its position, which also orders it against `!`.
 - `CmdSubst.Backquotes`, `TempFile`, and `ReplyVar`, naming the latter two
   after what they mean rather than how mksh implements them.
 - `ArithmExp.Bracket`, for the deprecated `$[ ]`.
@@ -493,9 +707,10 @@ need yet another field.
 
 - `FuncDecl`, and `ForClause` with `WordIter` folded into it: join `Name`
   and `Names` into one field, even if it is mildly annoying to non-Zsh
-  users. Consider a separate node for Zsh anonymous functions, which run
-  immediately with `Args` rather than declaring anything, so that a
-  function definition always has a name.
+  users. Zsh anonymous functions get a node of their own, as they run
+  immediately rather than declaring anything, and take arguments and
+  redirections after the body in any order, as in `() { cmd; } >f arg`. A
+  function definition then always has a name, and no redirections.
 - Here-documents are the one place where a child lies outside its
   parent's range, as the body follows the line. v3 extends the body's
   `Lit` to the closing word, so a `Stmt` holding `cat <<EOF && echo hi`
@@ -504,7 +719,8 @@ need yet another field.
   command ending after the body would also overlap the next element of a
   pipeline. Instead, `Redirect.End` is the end of the delimiter word, the
   body word ends at its last newline, and `ClosePos` gives the closing
-  word; only lists and `Script` take the maximum over their children.
+  word. Only `Script.End` covers a here-document at the end of the input;
+  every other node ends where its own tokens do.
 - A here-document's delimiter is literal text even where it looks like an
   expansion, as in `cat <<$x` or `cat <<${x:-a b}`, which Bash accepts and
   v3 rejects. Keep `Redirect.Word` able to hold such a delimiter as literal
@@ -513,10 +729,11 @@ need yet another field.
   position from the lexer rather than adding a length to a child's end,
   which is wrong across escaped newlines and spaces, as in `a[ 1 ]=` or
   `@(a\` followed by `)` on the next line. The parentheses of `FuncDef`,
-  the `|` of a `CaseItem`, `-p` after `time`, and the operators of
-  `ParamExp`, `Substr`, and `PatSubst` have no positions. v3 records the
-  ends of closing words like `fi` and `done` in separate fields such as
-  `IfClause.FiEnd`, which can become the positions of those words.
+  the `|` of a `CaseItem`, the `;` separators of an `ArithmFor`, `-p`
+  after `time`, and the operators of `ParamExp`, `Substr`, and `PatSubst`
+  have no positions. v3 records the ends of closing words like `fi` and
+  `done` in separate fields such as `IfClause.FiEnd`, which can become the
+  positions of those words.
 - Make clear which node fields are required, meaning never nil in a parsed
   tree, like `Redirect.Word`, unlike `ArrayElem.Index` for `(x y)` (#374),
   the words of [two-layer parsing](#parsing-expansions-in-two-layers)
@@ -585,14 +802,14 @@ Split the parser into two layers:
   lengths, and the operands of `-eq` and the other arithmetic operators of
   `[[ ]]` are kept as words: literal text with any quotes and nested
   expansions inside parsed as word parts.
-- The second layer is exported from `syntax` and takes a dialect: it parses
-  a word into an arithmetic expression. It takes either a `*Word`, for
-  static analysis, where `$x` stays an operand, or a string, for use after
-  expansion as Bash does. `expand` and `interp` call it at run time, and
-  cache the results per node outside the tree, so that runners sharing a
-  tree stay safe for concurrent use. Linters and the printer call it on
-  demand, and fall back to the word when the contents depend on run-time
-  values.
+- The second layer is exported from `syntax`: it parses a word into an
+  arithmetic expression in the parser's dialect. It takes either a `*Word`,
+  for static analysis, where `$x` stays an operand, or a string, for use
+  after expansion as Bash does. `expand` and `interp` call it at run time,
+  and cache the results outside the tree, so that runners sharing a tree
+  stay safe for concurrent use. Linters and the printer call it on demand,
+  and fall back to the word when it does not parse as written. See
+  [The second layer](#the-second-layer).
 - What Bash parses in its grammar stays in the first layer: `[[ ]]` test
   expressions, assignments, and declaration arguments. Brace expansion
   already works the second way, via `SplitBraces`.
@@ -641,8 +858,82 @@ What follows from it:
   one literal, so `x=a; case a in @($x|b))` does not match and
   `@(")"|a)` fails to parse, unlike in Bash.
 - The printer formats arithmetic, such as `$((a+b))` as `$((a + b))`, by
-  running the second layer when the contents parse statically, and prints
-  anything else as written.
+  running the second layer, and prints the word as written when that
+  fails. It formats `$(($x+1))` too, as v3 does. The first layer then keeps
+  arithmetic literals exactly as written, blanks and newlines included, and
+  the printer needs a dialect, which it does not have in v3.
+- `shfmt` does not report `$((1+))`, which v3 rejects: it prints it as
+  written and succeeds. `bash -n`, and the same flag in dash, mksh, and Zsh,
+  accept it, `true || echo $((1+))` is a valid script, and a gap in our
+  arithmetic grammar for some dialect would otherwise reject valid scripts
+  again. A linter finds such typos via the second layer, and a strict flag
+  can be added later.
+
+### The second layer
+
+Bash expands the whole arithmetic word and then parses the resulting text,
+so one node can parse differently each time it runs, and v3 gets these
+wrong by evaluating the tree as written:
+
+- `x='1+2'; echo $(( $x * 2 ))` prints `5`, as the text is `1+2 * 2`; v3
+  prints `6`. Likewise `e=; echo $(( 1 + $e ))` is an error rather than `1`,
+  and `x=y; echo $(( $x++ ))` increments `y`.
+- Every expansion runs before anything is evaluated, so
+  `$(( 0 && $(cmd) ))` runs `cmd`, which v3 skips.
+- Quotes in the script are removed and their text parsed, so
+  `$(( "1 + 2" * 3 ))` is `7`; v3 prints `9`. Quotes which come from an
+  expansion are syntax errors.
+- The value of a variable used as an operand is parsed as an expression
+  too, but not expanded, except within a subscript: `x='a[$i]'; echo $((x))`
+  expands `$i`.
+
+So a result can only be cached per node when the word holds nothing but
+literals. As a draft:
+
+```go
+// Arithm parses w as an arithmetic expression without expanding it.
+// Any part other than a literal, such as $x, $(cmd), or "quoted",
+// is kept as an operand or a piece of one.
+//
+// static reports whether w only holds literals without backslashes.
+// The result is then what the shell gets when it evaluates w.
+// Otherwise the shell expands w and parses the text,
+// like [Parser.ArithmString], so x is the structure as written,
+// and err may not happen when it runs.
+func (p *Parser) Arithm(w *Word) (x ArithmExpr, static bool, err error)
+
+// ArithmString parses text which was already expanded.
+// Expansions and quotes are syntax errors, as text is not expanded twice,
+// except within a subscript such as a[$i], which is kept as a word.
+func (p *Parser) ArithmString(src string) (ArithmExpr, error)
+```
+
+- They are methods on `Parser`, which holds the dialect and the starting
+  position, and whose first layer `ArithmString` needs for subscripts. They
+  cannot live in another package, as the printer calls them.
+- `ArithmString` replaces v3's `Parser.Arithmetic`, which `expand` and
+  `interp` already use at run time on the values of variables. That one
+  accepts `$y` and quotes, which Bash rejects in expanded text, and
+  allocates a parser's worth of state on each call.
+- An expression is a `BinaryArithm`, `UnaryArithm`, `ParenArithm`, Zsh's
+  `CallArithm`, a new `VarArithm` holding a name and its subscripts, or a
+  `Word` for a number or for an operand holding expansions. Nodes parsed
+  from a word have positions in the script, which needs each literal of an
+  arithmetic word to be contiguous source text. Those parsed from a string
+  have offsets into it, and `interp` reports the enclosing node instead.
+- Errors are a `*ParseError` which never unwraps to `io.ErrUnexpectedEOF`,
+  as [the push API](#parsing-without-blocking-on-input) would otherwise
+  wait for more input after `$((1+))`.
+- `Expander` evaluates a static word from its cached tree without
+  expanding anything. Any other word is expanded once and in full, and the
+  text is parsed via `ArithmString`, with a second, bounded cache keyed by
+  that text, which also serves the values of variables. Both are shared by
+  an `Expander` and its clones for subshells.
+- What a syntax error does depends on where it is, as in Bash:
+  `$((1+))`, `${x:1+}`, and `a[1+]=3` abandon the current top-level command,
+  including the rest of a running function, while `((1+))`, `let '1+'`, and
+  `[[ 1+ -eq 2 ]]` fail with status 1 and carry on.
+- `typedjson` only encodes the words.
 
 ### Subscripts as words
 
@@ -709,10 +1000,61 @@ a single convention.
 - Printer fields are named after the long `shfmt` flags, so
   `SwitchCaseIndent` becomes `CaseIndent`.
 - The interpreter's handlers and filesystem are fields too.
+- A constructor takes a pointer to its options, where nil means the
+  defaults, and copies them: `syntax.NewParser(nil)`, like
+  `slog.NewTextHandler(w, nil)` and the `*expand.Config` of v3. Options do
+  not change afterwards, so `shfmt` builds a parser and printer per file
+  rather than adjusting one, as most downstream users already do.
+- `NewParser` and `NewPrinter` do not fail; invalid options are reported by
+  `Parse` and `Print`. `interp.New` returns an error as in v3, and sets up
+  the runner's state right away, so that the accessors work before the
+  first `Run`. In v3 that waits for the first run, and downstream code
+  calls `Reset` after `New` to work around it.
 - Options are no longer applied to an existing `Runner`, which removes the
-  trap of `Env` and `Dir` being silently held back until the next reset. What
-  callers do change between runs, such as the standard streams, needs
-  methods; see [Open questions](#open-questions).
+  trap of `Env` and `Dir` being silently held back until the next reset.
+  The options are the shell's initial state. What callers change between
+  runs gets a method which acts like the matching builtin and also works
+  on a clone: `SetStdio` like the redirections of `exec`, `SetParams` like
+  `set --`, and `SetDir` like `cd`. Those are the settings which shell code
+  cannot change safely from outside, as they are streams or values which
+  would need quoting. The environment gets none, as `Globals` covers it,
+  and neither do shell options, as running `set -e` works.
+- `Reset` goes back to the state which `New` returned, undoing those
+  methods, and reuses the runner's memory.
+- Passing options to `Run` instead would add an argument to every call,
+  and a nil stream could not mean both to keep the current one and to
+  discard output. The streams outlive a run anyway, via background jobs
+  and traps.
+- Zero values which need care: a nil `Env` is the environment of the
+  process in `interp` but empty in `expand.Config`, which a sandbox must
+  not miss; an empty `Dir` is the directory of the process, which a
+  virtual filesystem replaces with `/`; and the parser's starting position
+  treats the zero `Pos` as the start of a file.
+
+As a draft:
+
+```go
+func NewParser(opts *ParserOptions) *Parser
+func NewPrinter(opts *PrinterOptions) *Printer
+
+// Options is the initial state of a [Runner].
+type Options struct {
+	Stdin          io.Reader      // nil: no input
+	Stdout, Stderr io.Writer      // nil: discard
+	Env            expand.Environ // nil: the environment of the process
+	Dir            string         // "": the directory of the process
+	Params         []string       // positional parameters, never options
+	PosixOpts      []string       // arguments for set, like "-e"
+	BashOpts       []string       // arguments for shopt, like "-s", "globstar"
+	// The handlers, filesystem, and remaining settings follow.
+}
+
+func New(opts *Options) (*Runner, error)
+
+func (r *Runner) SetStdio(in io.Reader, out, err io.Writer) error
+func (r *Runner) SetParams(params ...string)
+func (r *Runner) SetDir(dir string) error
+```
 
 ## Variables, environments, and runner state
 
@@ -721,43 +1063,108 @@ a single convention.
 
 ### Environments
 
-- `WriteEnviron.Set` is overloaded: `export foo` and `readonly foo` change
-  attributes but not the value, and `foo=bar` or `foo[3]=baz` the reverse.
-  Split it into explicit operations, such as setting a value, setting
-  attributes, and unsetting, and drop the `KeepValue` kind which exists only
-  to work around this.
+- A `WriteEnviron` only stores variables, and holds no shell semantics. v3
+  leaves read-only variables to the environment, so `export foo` needs the
+  `KeepValue` kind to say that the value stays, and an unset is a `Set` of
+  a variable which is not set. Of six downstream implementations, two merge
+  `KeepValue`, two enforce read-only, and they tell an unset apart in four
+  different ways, one of which drops the declaration made by `export foo`.
+- In v4 the interpreter and `Expander` do all of that before writing: they
+  follow namerefs, refuse to modify a read-only variable, and work out the
+  new value and attributes in full. Bash's rules do not fit in a small
+  outside implementation anyway: `r=2` on a read-only variable abandons
+  the script while `r=2 true` runs the command, `export ref` exports a
+  nameref's target, and `a[-1]=x` counts from the highest index.
+- That leaves two operations: `Set`, which replaces a variable's value and
+  attributes, where `export foo` stores a variable declared without a
+  value, and `Unset`, which v3 can only tell its own overlay about.
+  `KeepValue` is removed. Either may fail, such as on a quota, which is
+  reported like a failed assignment. Separate operations for values and
+  attributes would make every implementation merge the two, which is what
+  most get wrong today, and operations on array elements would make each
+  one implement sparse arrays.
 - Let the caller supply the environment which global variables are written
   to, much like `source`, so that a script's effects can be recorded or
-  persisted without copying them out after `Run`. Today the global scope
-  always lives in an internal overlay, and only that overlay knows how to
-  apply `KeepValue`, read-only attributes, and unsetting. This requires a
-  redesign of how variables are stored and modified, together with the
-  `WriteEnviron.Set` split above, so that outside implementations are
-  feasible. It should be an explicit option rather than inferred from the
-  `Env` value's methods, and `Reset` cannot undo writes made to it.
+  persisted without copying them out after `Run`, and so that a host can
+  set variables between runs. It is an explicit `Globals` option, a
+  `WriteEnviron` which holds the global variables in place of `Env` rather
+  than over it, as `unset HOME` would otherwise need to hide the one in
+  `Env`. Function scopes, prefix assignments as in `x=1 cmd`, and writes in
+  subshells stay in internal overlays and never reach it, so it is only
+  used from the goroutine which calls `Run`. `Reset` sets the startup
+  variables in it, such as `PWD` and `IFS`, and cannot undo writes made to
+  it.
+- This is a small change to how variables are stored: the scope chain in
+  v3 already ends in the caller's `Environ`, with unsets recorded over it.
 - `expand.Config.Env` is only written to if it is set via a separate
-  `WriteEnviron` field, rather than by asserting the type of a read-only
-  field, matching the explicit option in `interp`.
+  `WriteEnv` field, rather than by asserting the type of a read-only field,
+  matching the explicit option in `interp`. `HandlerContext.Env` is
+  read-only as well; in v3 it implements `WriteEnviron`, but its writes
+  are thrown away.
 
 ### Variables
 
-- `Variable`: consider hiding the value representation behind methods so
-  that sparse indexed arrays (#672, currently `Indexes`) and future
-  optimizations do not break users, and offer an iterator over array
-  elements. Fields are convenient; methods let storage changes stay
-  invisible. Either way, array indices are `int64` rather than `int`, as
-  Bash subscripts are `intmax_t`.
+- `Variable` stays a struct with exported fields, as its attributes, `Str`,
+  and `Map` have no invariants to protect, and downstream code builds
+  variables as struct literals. Hiding all of it behind methods would lose
+  that for nothing.
+- Its indexed array becomes an opaque `IndexedArray` type with `int64`
+  indices, as Bash subscripts are `intmax_t`, in place of `List`. That is
+  the one field whose representation v3 could not fix: sparse arrays (#672)
+  had to be added as a parallel `Indexes` slice with invariants which the
+  type cannot enforce, and outside environments now hand such values back
+  to the interpreter.
+- `Local` stays, as an environment's `All` may yield a name twice and its
+  readers need it to tell which one wins. A `Globals` environment never
+  sees it set.
+- Bash's `-i`, `-l`, and `-u` attributes, which v3 does not implement, fit
+  later as new fields, since the interpreter computes the whole variable.
+
+As a draft:
+
+```go
+type WriteEnviron interface {
+	Environ
+	// Set stores vr under name, replacing its value and attributes.
+	Set(name string, vr Variable) error
+	// Unset removes the variable, if any.
+	Unset(name string) error
+}
+
+// IndexedArray holds elements at ascending, possibly sparse indices.
+// The zero value is an empty array.
+type IndexedArray struct{ /* unexported */ }
+
+func NewIndexedArray(elems ...string) IndexedArray
+func (a IndexedArray) Len() int
+func (a IndexedArray) Max() int64 // -1 when empty
+func (a IndexedArray) Get(i int64) (string, bool)
+func (a IndexedArray) All() iter.Seq2[int64, string]
+func (a IndexedArray) Clone() IndexedArray
+func (a *IndexedArray) Set(i int64, val string)
+func (a *IndexedArray) Delete(i int64)
+```
 
 ### Runner state
 
-- Remove the `Vars` and `Funcs` maps. Provide read-only access after `Run`
-  via something like `Runner.Env() expand.Environ` and an iterator over
-  declared functions (#822).
+- Remove the `Vars` and `Funcs` maps. Provide read-only access while the
+  runner is not running via `Runner.Env() expand.Environ`, a view of its
+  current variables, and an iterator over declared functions (#822).
+- The functions also get a lookup by name, as downstream code indexes
+  `Funcs` to run one function's body on a copy of the runner.
 - Unexport `Env`, `Dir`, and `Params` too. They are documented as read-only
   and only set via options, which a field cannot enforce; the current
-  directory and positional parameters get accessor methods.
+  directory and positional parameters get accessor methods, next to the
+  `SetDir` and `SetParams` of
+  [Options structs](#options-structs-instead-of-functional-options).
+  Downstream code writes to all of them in v3: to `Dir` to skip the check
+  that the directory exists, to `Params` so that arguments are not read as
+  options, and to `Vars`, which the interpreter never reads back.
 - Split `Params` into `PosixOpts`, mirroring `BashOpts`, and positional
   parameters, so that user-supplied arguments cannot set options by accident.
+  Both option lists are arguments for `set` and `shopt`, as embedders hold
+  them as strings from flags or configuration files, and that spelling can
+  turn an option off.
 - Rename `Subshell` to `Clone`, making its deep copy and concurrency safety
   explicit. That leaves room for exposing the cheaper internal variant which
   shares the parent's state, under a name of its own, if a use case appears.
@@ -896,8 +1303,9 @@ flag changes above.
   `NewExitStatus` and `IsExitStatus` along with it.
 - In v3 an `ExitError` always exits the shell, and a handler fails a command
   by returning an `ExitStatus`. With one type, there are three constructors:
-  a new one to fail the command with a status, `Exit` to exit the shell like
-  the builtin, and `Fatal` to halt it with a cause.
+  `Status` to fail the command with a status, returning nil for zero so
+  that a handler can return `interp.Status(code)` as-is, `Exit` to exit the
+  shell like the builtin, and `Fatal` to halt it with a cause.
 - Keep `Runner.Exited`. It cannot move to the error, as `Run` returns nil
   after `exit 0`, which is when an interactive caller needs it.
 - Error types are returned as pointers and have pointer receivers, like
@@ -943,50 +1351,108 @@ call stack, so it can only wait for more input by blocking in `Read`.
 inside `Read`, and `Parser.Incomplete` is only safe to call while the parser
 is blocked on a read.
 
-A host which cannot block has no way to use it. JavaScript is the main
-case: a Go function called from the event loop via `syscall/js` deadlocks
-if it blocks, so a browser terminal or an editor extension built on js/wasm
-cannot wait for the next line inside `Read`. The same goes for WASI
-reactors, C callers via cgo, and editors which parse on every keystroke.
-They need to hand the parser the input they have, and get control back
-with the statements completed so far and whether the rest is incomplete.
+That suits a caller which has a reader to give, but not a host which owns
+the input loop: a line editor, a browser terminal, or an editor extension,
+which is handed each line as it is entered and must answer right away
+whether to run it or to prompt for more. #294, #1100.
+
+Such a host can run `InteractiveSeq` in a goroutine and feed it through a
+pipe. That works even where it looks like it should not: tested on js/wasm
+from an event loop callback, in a WASI reactor, and from C via cgo, the
+goroutine stays parked between calls. But it is fragile. The iterator ends
+at the first syntax error, after which the next line deadlocks, killing a
+wasm instance. Dropping a half-typed statement means faking an end of
+input, and positions start over. So hosts work around it: u-root's shell
+parses each line on its own and loses statements which span lines, while
+sh-syntax and the `mvdan-sh` package of old each buffer and parse again by
+hand, with their own handling of here-documents and offsets.
 
 Add a push API which never blocks, as a draft:
 
 ```go
-// Feed parses src after any input left incomplete by earlier calls,
-// returning the statements which are now complete.
-func (p *Parser) Feed(src []byte) ([]*AndOr, error)
+// A LineParser parses shell input as it arrives, such as the lines
+// typed at a prompt, without ever waiting for more.
+type LineParser struct{ /* unexported */ }
 
-// Incomplete reports whether the input fed so far
-// ends in the middle of a statement, such as in an open quote,
-// after `&&`, or before a heredoc's closing word.
-func (p *Parser) Incomplete() bool
+func NewLineParser(opts *ParserOptions) *LineParser
+
+// Feed adds src to the input and returns the statements it completes.
+// They are returned once the line which completes them is fed,
+// as an interactive shell runs them. Any input after that is kept
+// for the next call, including a last line without its newline.
+//
+// A syntax error is returned along with the statements before it,
+// and drops the rest of the input fed so far.
+func (lp *LineParser) Feed(src string) ([]*AndOr, error)
+
+// Incomplete reports whether input is pending: an unfinished statement,
+// such as after `&&`, in an open quote, or before a here-document's
+// closing word, or a last line without its newline.
+func (lp *LineParser) Incomplete() bool
+
+// Finish parses the pending input as the end of the input.
+// An unfinished statement is an error wrapping [io.ErrUnexpectedEOF].
+func (lp *LineParser) Finish() ([]*AndOr, error)
+
+// Discard drops the pending input, such as when the user interrupts
+// an unfinished statement. Positions carry on.
+func (lp *LineParser) Discard()
+
+// Seq feeds each line read from r, yielding once per line.
+func (lp *LineParser) Seq(r io.Reader) iter.Seq2[[]*AndOr, error]
 ```
 
-- It is built on the existing parser rather than a rewrite: the parser keeps
-  the input fed since the last complete statement, parses it again from the
-  start with the end of the input treated as EOF, and treats an incomplete
-  result, the `io.ErrUnexpectedEOF` of
-  [Exit status and errors](#exit-status-and-errors), as a wait for more
-  input. Positions continue across calls via a starting offset and line.
-  Parsing again only costs time proportional to a single incomplete
-  statement each time, a few lines for interactive input. A resumable state
-  machine would avoid that, but means rewriting the recursive descent
-  parser; only consider it if measurements call for it.
+- It is a type of its own, as the pending input and its position outlive a
+  call, while a `Parser` starts over on each one. `Feed` returns a slice
+  rather than an iterator, which would leave unclear what a caller which
+  stops early has consumed.
+- The unit is a whole line. `Feed` parses up to the last newline it was
+  given and keeps the rest, so `Feed("ech")` does not see a complete `ech`.
+  A line editor strips the newline, so it calls `Feed(line + "\n")`;
+  forgetting to shows at once, as `Incomplete` stays true.
+- Statements are returned by line, like Bash runs them:
+  `echo a; if true; then` returns nothing until the line with its `fi`,
+  which is also what `InteractiveSeq` does in v3.
+- It is built on the existing parser rather than a rewrite: the input fed
+  since the last line which ended a statement, with no here-document open,
+  is parsed again from its start with the end treated as EOF, and an
+  incomplete result, the `io.ErrUnexpectedEOF` of
+  [Exit status and errors](#exit-status-and-errors), is a wait for more
+  input. Positions continue via a starting offset and line. A prototype
+  fed 312 real scripts by line, in random chunks, and whole, and matched
+  `StmtsSeq` on the printed output, the comments, and every position.
+- What counts as incomplete needs fixing first. Against `bash -n` on 85
+  partial inputs, v3 is right for operators, quotes, `$(`, and compound
+  commands, but takes a here-document without its closing word and a line
+  ending in a backslash as complete. A line holding only a comment stays
+  pending, to attach to the next statement, without being incomplete.
+- After a syntax error the pending input is dropped and the parser stays
+  usable, as interactive Bash reads the next line afresh and runs nothing
+  from `echo a; fi; echo b`. `Seq` replaces `InteractiveSeq` and carries on
+  as well, where v3's iterator ends, and `gosh` exits.
+- Parsing again costs time proportional to one unfinished statement, a few
+  lines of typed input. It is the wrong tool for a script: feeding the
+  same 312 one line at a time parses 31 times their bytes on average, and
+  228 times for the worst. If that ever matters, `iter.Pull` can park the
+  blocking parser as a coroutine behind the same API in some 70 lines,
+  tested on js/wasm and in a WASI reactor, at the cost of a goroutine per
+  parser which must be released.
+- The recovery of errors and `StopAt` do not apply, as the first would
+  complete `if true; then` on its own. `Feed` takes a string, as that is
+  what line editors, `syscall/js`, and `go:wasmexport` parameters provide.
+  Words have no push form, as nobody has asked for one.
 - The starting position is also a `ParserOptions` field, a `Pos` whose zero
   value is the start of a file. A fragment then keeps the positions it has
   in the file which holds it, such as a script embedded in a Makefile, with
   `StopAt` marking its end.
-- `InteractiveSeq` becomes a loop over `Feed` which reads lines, and
-  `Incomplete` is safe to call at any time.
-- `StmtsSeq` with an `io.Reader` stays for scripts, so that callers can run
-  statements as they are read, as Bash does; this is what keeps
-  self-extracting scripts with data after `exit` working.
+- `StmtsSeq` with an `io.Reader` stays for scripts, under the name `List`,
+  so that callers can run statements as they are read, as Bash does; this
+  is what keeps self-extracting scripts with data after `exit` working.
 - The [two-layer parsing](#parsing-expansions-in-two-layers) helps here
   too: the first layer only needs to find where an expansion ends, which
   keeps what counts as an incomplete statement simple and the same as in
-  Bash.
+  Bash. `echo ${foo` followed by a newline is a syntax error in v3, and
+  becomes a wait for the closing brace.
 
 Incremental reparsing (#357), which reuses the unchanged parts of a tree
 after an edit, is not part of v4. A full parse takes about a millisecond
@@ -1011,6 +1477,11 @@ the [table below](#renames-and-removals).
 
 - Keep `Walk` for callers who need pruning; `Preorder` already covers the
   iterator case.
+- Iterators are named like in the standard library: a plain name when
+  there is no slice form, like `strings.Lines`, and a `Seq` suffix only
+  next to one, like `strings.FieldsSeq`. So the parser has `List`, which
+  yields the `AndOr` nodes of a script like the `List` fields hold them,
+  and `Words`; `Parse` and `Document` keep their names.
 - Operators gained `TextUnmarshaler` in v3.14; add the marshaler side.
 
 ### expand
@@ -1034,8 +1505,9 @@ the [table below](#renames-and-removals).
   implementing `internal.NestingWriter`.
 - `Arithm` and related APIs return `int64` regardless of platform, matching
   Bash, which uses `intmax_t` even on 32-bit systems.
-- `Fields` and `FieldsSeq`: keep both, since the slice form is the common case,
-  but name them consistently with the parser iterators.
+- `Fields` and `FieldsSeq` keep both forms and their names, since the slice
+  form is the common case; `BracesSeq` becomes `Braces`, per the naming of
+  iterators under [syntax](#syntax).
 - `Literal` needs a clearer name. It expands a word into a single string
   without field splitting or globbing, so nothing about it is literal, and the
   name suggests the unexpanded `syntax.Lit`. It serves many contexts, such as
@@ -1072,15 +1544,26 @@ runs, but behaves differently. The guide lists them first.
   of parameter expansions no longer fail the parse; `interp` reports them
   when the expansion runs, like Bash. Scripts which v3 rejects, such as
   `$(( $x 2 ))`, are parsed and run.
+- `interp`, `expand`: arithmetic holding expansions is expanded in full and
+  then parsed, like Bash, so `x='1+2'; echo $(( $x * 2 ))` prints `5`
+  rather than `6`, an empty `$x` operand is an error, and `$(cmd)` on the
+  right of `&&` or `||` always runs.
 - `syntax`: `Redirect.End` stops at a here-document's delimiter word;
   `ClosePos` gives the closing word.
+- `syntax`: the interactive iterator carries on after a syntax error rather
+  than ending.
 - `fileutil`: `Shebang` returns the whole command, and for any program, if
   that change is made.
 - `interp`, `expand`: on Windows, variable names are case-sensitive, and
   only a few names like `Path` are upper-cased.
-- `interp`: exec middlewares run for functions and builtins too.
+- `interp`: exec middlewares run for functions and builtins too, and again
+  for the command which `command`, `builtin`, or `exec` runs.
 - `interp`: an error returned by a handler fails the command rather than
-  halting the shell.
+  halting the shell, so a handler which denies a command must return
+  `Fatal` to stop the script.
+- `interp`: once a program starts, the streams it inherited are closed in
+  the shell, even with exec middlewares, so one which writes to them after
+  calling `next` fails.
 - `interp`: a script without a shebang line runs with the handlers and
   filesystem of its `Runner` rather than the default ones.
 - `interp`: positional parameters starting with `-` or `+` no longer set
@@ -1108,12 +1591,16 @@ a design change above, the section is linked instead.
 | `syntax` | `AndArit`, `OrArit` | `AndBool`, `OrBool`, like the other logical operators |
 | `syntax` | `RdrAll` | `RdrClob` |
 | `syntax` | `IsIncomplete` | `errors.Is(err, io.ErrUnexpectedEOF)` |
-| `syntax` | `Parser.Stmts`, `Interactive`, `Words` | the `Seq` methods; see [Open questions](#open-questions) for their names |
+| `syntax` | `Parser.Stmts`, `StmtsSeq` | `Parser.List`, an iterator |
+| `syntax` | `Parser.Words`, `WordsSeq` | `Parser.Words`, an iterator |
+| `syntax` | `Parser.Interactive`, `InteractiveSeq`, `Incomplete` | `LineParser` |
+| `syntax` | `AndStmt`, `OrStmt` | `AndIf`, `OrIf`, after POSIX's tokens |
 | `syntax` | `KeepPadding` | removed (#658) |
 | `syntax` | `FunctionNextLine` | `BlockNextLine`, or a function style (#1064) |
 | `syntax` | `SpaceRedirects` | the spacing option (#544) |
 | `syntax` | `SwitchCaseIndent` | `CaseIndent` field |
 | `syntax` | `ArithmExpr` nodes | second-layer types; see [two-layer parsing](#parsing-expansions-in-two-layers) |
+| `syntax` | `Parser.Arithmetic` | `Parser.ArithmString` |
 | `syntax` | `FlagsArithm` | `Subscript` |
 | `syntax` | `Stmt`, `BinaryCmd` | `AndOr` and `Pipeline`, with flat lists |
 | `syntax` | `TimeClause`, `Stmt.Negated` | fields on `Pipeline` |
@@ -1132,13 +1619,16 @@ a design change above, the section is linked instead.
 | `expand` | `Config.ReadDir`, `Config.ReadDir2` | `Config.FS` |
 | `expand` | `Braces` | `BracesSeq`, under this name |
 | `expand` | `Unset` | `Unknown` |
-| `expand` | `KeepValue` | split `WriteEnviron` operations |
+| `expand` | `KeepValue` | removed; `WriteEnviron.Set` replaces the whole variable |
+| `expand` | `Variable.List`, `Indexes` | an `IndexedArray` (#672) |
+| `expand` | writing to `Config.Env` | `Config.WriteEnv` |
 | `expand` | `Environ.Each` | `Environ.All`, an iterator |
 | `expand` | `Literal` | a clearer name, such as `Field` |
 | `interp` | `HandlerCtx`, `WithHandlerContext` | a `HandlerContext` parameter (#440) |
 | `interp` | `ExecHandler`, `CallHandler`, `DefaultExecHandler` | `ExecHandlers` and `next` |
 | `interp` | `HandlerContext.Builtin` | `HandlerContext.Command` |
 | `interp` | `OpenHandler`, `StatHandler`, `AccessHandler`, `ReadDirHandler`, `ReadDirHandler2` | an `fs.FS` option, with `fsx` for writes |
+| `interp` | `AccessMode` and its constants | `fs.FileMode` bits in `AccessFS` |
 | `interp` | `LookPath` | `LookPathDir`, under this name |
 | `interp` | `ExitStatus`, `NewExitStatus`, `IsExitStatus` | `ExitError` |
 | `interp` | `Runner.Vars`, `Runner.Funcs` | read-only accessors (#822) |
@@ -1161,13 +1651,17 @@ a design change above, the section is linked instead.
 
 1. **Prepare in v3.** Land any last deprecations, so that the final v3
    release already points at the v4 names where they exist. Raise the
-   [known problems](#known-problems) which need `fsx` to change with its
-   maintainers, such as its path names, locking in `MemoryFS`, and a v1.
+   changes which the [known problems](#known-problems) need from `fsx`
+   with its maintainers.
    Land what needs no breaking change, so that the v4 diff is as small as
    possible:
    - new formatting behaviors, such as aligning array elements (#678);
    - resolving `/dev/stderr` and friends to the shell's own streams;
+   - resolving `..` after a symlink like the kernel does, as in
+     `cat <link/../file`, and printing Bash's text for file errors;
    - running `((echo a); (echo b))` as nested subshells, as Bash does;
+   - running `\export foo=bar`, `command export foo=bar`, and the other
+     declaration builtins and `let` when not parsed as keywords (#743);
    - keeping quotes and expansions inside extended globs, so that
      `x=a; case a in @($x|b))` matches;
    - printing `exec {a[$i]}>f` without changing its meaning;
@@ -1226,50 +1720,57 @@ affects, and so is each "consider" above.
 
 ### Parsing
 
-- Whether `shfmt` reports second-layer syntax errors in contents which do
-  not depend on run-time values, such as `$((1+))`, which v3 rejects.
-- Whether caching second-layer results makes run-time parsing cheap enough,
-  as arithmetic in loops is common; Bash parses it on every evaluation.
-- What the parser's iterators and the push API are called, now that they
-  yield `AndOr` nodes, such as `Parser.List`, and whether the push API lives
-  on `Parser` or on a separate type for interactive use.
-- Whether `AndOr` and `Pipeline` hold parallel `Cmds` and `Ops` lists, or
-  one list of elements each holding an operator and a command. The latter
-  makes the length rule structural and is easier for `typedjson` readers,
-  at the cost of `Cmds[0].Cmd` for the common case.
-- Whether compound commands expose their redirections only as a field per
-  type, or also via a method on the `Command` interface, so that walkers do
-  not need a type switch to find them. `interp` applies redirections the
-  same way for every command, which favors a method, returning nil for
-  `Pipeline` and `FuncDef`.
+- Whether run-time parsing is cheap enough for arithmetic holding
+  expansions, which is common in loops. Static contents like `$((i + 1))`
+  cost a map lookup once cached, but `$(( $i + 1 ))` yields new text on
+  each iteration and is parsed each time, as in Bash. Measure both forms in
+  a long loop against v3. If the second regresses, the tree as written can
+  be evaluated when each expansion yields a number or a name, where the
+  result is the same.
+- Whether a brace-form `if` in Zsh may be followed by a redirection or a
+  `|`, which Zsh rejects when there is no `fi`, unlike after its
+  brace-form loops.
+- How the operands of a `ParamExp` are laid out once `Slice`, `Repl`, and
+  `Exp` are joined, including Zsh modifiers and `${!prefix*}`, and whether
+  `Body` is the right name for the struct shared by loops and `if`.
 
 ### API design
 
-- How options structs are passed to `syntax.Parser`, `syntax.Printer`, and
-  `interp.Runner`, so that the default case stays close to the terse
-  `NewParser()`.
-- Which `Runner` settings can change between runs, and via which methods.
-  Downstream users apply `StdIO` to an existing runner to swap its output;
-  the positional parameters and directory are other candidates, the latter
-  being wanted on a clone (#1125).
-- Whether `builtin` and `command` run their command through the exec chain
-  again, or only appear in it as themselves.
-- A middleware which overrides a builtin cannot change the shell's state, as
-  `HandlerContext` is read-only. Replacing `cd` or `export` is then not
-  possible; decide whether that is a goal (#93).
-- Builtins like `history` need the caller's help (#1401), as the history
-  belongs to the line editor. Decide whether that is another handler, or
-  left to a middleware which overrides the builtin.
-- The name of the constructor for an `ExitError` which fails a command
-  without exiting the shell.
-- Whether to keep js/wasm support for the interpreter, which currently forces
-  `Stdin` to be an `io.Reader` and adds in-process pipes; if kept, how
-  `HandlerContext.Stdin` represents it without OS pipes. The parser's
-  js/wasm support stays, and improves with the push API.
-- The shell holds its ends of a pipeline's pipes until the whole pipeline
-  finishes (#1142), so a reader sees no EOF and a writer no SIGPIPE when the
-  other side stops early. Fixing it changes what scripts observe, so it
-  would be a silent behavior change.
+- Whether `interp.New` and `SetDir` accept a directory which does not exist
+  yet. go-task writes the `Dir` field in v3 for one which the script
+  creates later, and others do so for directories which only exist in
+  their own filesystem, which `FS` now covers.
+- What the `Globals` option is called, and whether setting it along with
+  `Env` is an error. Also whether `Reset` overwrites `IFS`, `OPTIND`, and
+  `PWD` in an environment which the caller persisted, as starting Bash
+  would.
+- Whether the iterator over declared functions yields a `FuncDef` or only
+  its body, which is all that v3 stores.
+- `type` and `command -v` do not know about commands which a middleware
+  provides, so `command -v jq` fails where `jq` runs. A middleware can
+  answer for those builtins itself; decide whether a lookup hook is worth
+  adding, which needs no break.
+- Without `DefaultExecHandler`, a caller cannot change how programs are
+  started without replacing the last handler whole, and with it the
+  handling of `ENOEXEC`. A downstream user does that in v3 only to start
+  programs in their own session and kill the process group. Decide whether
+  an option to adjust the `*exec.Cmd` before it starts covers it.
+- Programs are found via `PATH` in the `Runner`'s filesystem, but started
+  by the OS. With a confined or virtual filesystem, the last exec handler
+  then finds no program, or starts whatever the OS has at the same path.
+  Decide whether the lookup uses the OS in that case, or whether such a
+  `Runner` runs no programs unless a middleware does.
+- `test -ef`, `-O`, and `-G`, and `pwd -P`, need more than an `fs.FileInfo`
+  to work on a filesystem other than the OS: optional interfaces of ours,
+  or helpers in `fsx`.
+- On Windows: how a UNC host is spelled in a filesystem name, whether
+  device paths like `//./pipe/x` and alternate data streams, which need a
+  colon, are worth supporting, and where a symlink with a target on
+  another volume leads.
+- Whether a hook which runs between commands is part of v4.0. On js/wasm
+  it would let a host return to its event loop within a loop which runs no
+  commands, such as `for ((;;)); do ((i++)); done`, which no exec
+  middleware sees. It is an options field which can be added later.
 
 ### Formatting
 
