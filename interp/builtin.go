@@ -257,6 +257,9 @@ dispatch:
 		switch len(args) {
 		case 0:
 			exit = r.lastExit
+			if r.handlingTrap {
+				exit = r.trapExit
+			}
 		case 1:
 			n, err := strconv.Atoi(args[0])
 			if err != nil {
@@ -806,6 +809,9 @@ dispatch:
 		switch len(args) {
 		case 0:
 			exit.code = r.lastExit.code
+			if r.handlingTrap && r.callDepth == r.trapCallDepth {
+				exit.code = r.trapExit.code
+			}
 		case 1:
 			n, err := strconv.Atoi(args[0])
 			if err != nil {

@@ -358,8 +358,7 @@ func (r *Runner) unsupported() {
 }
 
 func (r *Runner) stop(ctx context.Context) bool {
-	// Some traps trigger on exit, so we do want those to run.
-	if r.exit.discarding || !r.handlingTrap && (r.exit.returning || r.exit.exiting) {
+	if r.exit.discarding || r.exit.returning || r.exit.exiting {
 		return true
 	}
 	for cw := r.cmdSubst; cw != nil; cw = cw.parent {
@@ -1338,8 +1337,18 @@ func (r *Runner) trapCallback(ctx context.Context, callback, name string) {
 	}
 	oldExit, oldLastExit := r.exit, r.lastExit
 	r.lastExit = r.exit
+	r.trapExit = exitStatus{code: oldExit.code, err: oldExit.err}
+	r.trapCallDepth = r.callDepth
+	// The trap runs even when the shell is exiting or a function is returning,
+	// and exit, return, and errexit within the trap take effect as usual.
+	r.exit = exitStatus{}
 	r.scriptStmts(ctx, file.Stmts)
-	r.exit, r.lastExit = oldExit, oldLastExit // traps on EXIT or ERR should not modify the result
+	if !oldExit.fatalExit && (r.exit.exiting || r.exit.returning) {
+		// Like Bash, exit within a trap ends the shell with its status,
+		// and return within one returns from the function being run.
+		return
+	}
+	r.exit, r.lastExit = oldExit, oldLastExit // otherwise, traps on EXIT or ERR should not modify the result
 }
 
 // pipeElem runs a pipeline element holding its end of the pipe,
