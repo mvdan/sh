@@ -91,14 +91,25 @@ func (r *Runner) fillExpandConfig(ctx context.Context) {
 				if word == nil {
 					break
 				}
-				path := r.literal(word)
-				f, err := r.open(ctx, path, os.O_RDONLY, 0, true)
+				// The caller reports an error expanding the path.
+				path, err := expand.Literal(r.ecfg, word)
 				if err != nil {
 					return err
 				}
-				_, err = io.Copy(w, f)
+				// Like Bash, a file which cannot be opened only sets
+				// the exit status to 1, and read errors are ignored.
+				r.lastExpandExit = exitStatus{}
+				f, err := r.open(ctx, path, os.O_RDONLY, 0)
+				if _, ok := err.(*os.PathError); ok {
+					r.errf("%v\n", err)
+					r.lastExpandExit.code = 1
+					return nil
+				} else if err != nil {
+					return err
+				}
+				io.Copy(w, f)
 				f.Close()
-				return err
+				return nil
 			}
 			r2 := r.subshell(false)
 			cw := &cmdSubstWriter{parent: r.cmdSubst, w: w}
@@ -1661,7 +1672,7 @@ func (r *Runner) redir(ctx context.Context, rd *syntax.Redirect) (*stmtHold, err
 	case syntax.RdrOut, syntax.RdrAll:
 		mode = os.O_WRONLY | os.O_CREATE | os.O_TRUNC
 	}
-	f, err := r.open(ctx, arg, mode, 0o666, false)
+	f, err := r.open(ctx, arg, mode, 0o666)
 	if err != nil {
 		return nil, err
 	}
@@ -1775,7 +1786,7 @@ func (r *Runner) exec(ctx context.Context, pos syntax.Pos, args []string) {
 	r.exit.fromHandlerError(r.execHandler(r.handlerCtx(ctx, handlerKindExec, pos), args))
 }
 
-func (r *Runner) open(ctx context.Context, path string, flags int, mode os.FileMode, print bool) (io.ReadWriteCloser, error) {
+func (r *Runner) open(ctx context.Context, path string, flags int, mode os.FileMode) (io.ReadWriteCloser, error) {
 	// The path of an active process substitution is opened by its own
 	// handler; for example, the named pipes created by the default handler
 	// can only be opened directly via [os.OpenFile].
@@ -1789,10 +1800,7 @@ func (r *Runner) open(ctx context.Context, path string, flags int, mode os.FileM
 	switch err.(type) {
 	case nil:
 		return f, nil
-	case *os.PathError:
-		if print {
-			r.errf("%v\n", err)
-		}
+	case *os.PathError: // reported by the caller, if at all
 	default: // handler's custom fatal error
 		r.exit.fatal(err)
 	}

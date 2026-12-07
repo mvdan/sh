@@ -585,7 +585,7 @@ dispatch:
 			// it to look for the sourced script in the current directory.
 			path = args[0]
 		}
-		f, err := r.open(ctx, path, os.O_RDONLY, 0, false)
+		f, err := r.open(ctx, path, os.O_RDONLY, 0)
 		if err != nil {
 			return failf(1, "source: %v\n", err)
 		}
