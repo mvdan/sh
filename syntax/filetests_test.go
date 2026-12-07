@@ -6575,6 +6575,39 @@ var fileTests = []fileTestCase{
 			litStmt("foo"),
 		}, LangBash|LangMirBSDKorn|LangZsh),
 	),
+	// Bash only accepts `time` without a command where a whole list may end,
+	// yet these are accepted.
+	fileTest(
+		[]string{"(time)"},
+		langFile(subshell(stmt(&TimeClause{})), LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm2(LangBash),
+	),
+	fileTest(
+		[]string{"(time --)"},
+		langFile(subshell(stmt(&TimeClause{})), LangBash),
+		flipConfirm2(LangBash),
+	),
+	fileTest(
+		[]string{"time -p && foo"},
+		langFile(&BinaryCmd{
+			Op: AndStmt,
+			X:  stmt(&TimeClause{PosixFormat: true}),
+			Y:  litStmt("foo"),
+		}, LangBash),
+		flipConfirm2(LangBash),
+	),
+	fileTest(
+		[]string{"case x in x) time ;; esac"},
+		langFile(&CaseClause{
+			Word: litWord("x"),
+			Items: []*CaseItem{{
+				Op:       Break,
+				Patterns: litWords("x"),
+				Stmts:    stmts(&TimeClause{}),
+			}},
+		}, LangBash),
+		flipConfirm2(LangBash),
+	),
 	fileTest(
 		[]string{"coproc foo bar"},
 		langFile(litStmt("coproc", "foo", "bar")),
