@@ -465,6 +465,7 @@ dispatch:
 				return failf(2, "wait: invalid option %q\n", flag)
 			}
 		}
+		args := fp.args()
 		if len(args) == 0 {
 			// Note that "wait" without arguments always returns exit status zero.
 			for i := range r.bgProcs {
