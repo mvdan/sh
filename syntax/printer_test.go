@@ -109,6 +109,24 @@ func TestPrintMksh(t *testing.T) {
 	}
 }
 
+// TestPrintBats covers formatting which only arises with Bats syntax.
+func TestPrintBats(t *testing.T) {
+	t.Parallel()
+	parser := NewParser(Variant(LangBats), KeepComments(true))
+	printer := NewPrinter()
+	for _, tc := range []printCase{
+		// The comments in a statement under @test are lost.
+		{
+			"@test x for i in a # c\ndo :; done",
+			"@test x for i in a; do :; done",
+		},
+	} {
+		t.Run("", func(t *testing.T) {
+			printTest(t, parser, printer, tc.in, tc.want)
+		})
+	}
+}
+
 func strPrint(p *Printer, node Node) (string, error) {
 	var buf bytes.Buffer
 	err := p.Print(&buf, node)
@@ -1092,6 +1110,19 @@ var printTests = []printCase{
 	{
 		"x && for i in a # c\ndo :; done",
 		"x && for i in a; do # c\n\t:\ndone",
+	},
+	// The comments in a statement under time or coproc are lost.
+	{
+		"time for i in a # c\ndo :; done",
+		"time for i in a; do :; done",
+	},
+	{
+		"coproc for i in a # c\ndo :; done",
+		"coproc for i in a; do :; done",
+	},
+	{
+		"time foo <<EOF # c\nbody\nEOF",
+		"time foo <<EOF\nbody\nEOF",
 	},
 	{
 		"for foo in a b # inline\ndo\n\tbar\ndone",
