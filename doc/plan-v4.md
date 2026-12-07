@@ -503,6 +503,10 @@ need yet another field.
   pipeline. Instead, `Redirect.End` is the end of the delimiter word, the
   body word ends at its last newline, and `ClosePos` gives the closing
   word; only lists and `Script` take the maximum over their children.
+- A here-document's delimiter is literal text even where it looks like an
+  expansion, as in `cat <<$x` or `cat <<${x:-a b}`, which Bash accepts and
+  v3 rejects. Keep `Redirect.Word` able to hold such a delimiter as literal
+  parts, so that accepting it needs no node changes.
 - Record the positions which tools need to point at, and take every end
   position from the lexer rather than adding a length to a child's end,
   which is wrong across escaped newlines and spaces, as in `a[ 1 ]=` or
@@ -1144,7 +1148,6 @@ a design change above, the section is linked instead.
    - new formatting behaviors, such as aligning array elements (#678);
    - resolving `/dev/stderr` and friends to the shell's own streams;
    - running `((echo a); (echo b))` as nested subshells, as Bash does;
-   - accepting `a=1 let b=(1+2)`, `$(( ))`, `cat <<$x`, and `a=([0]+=2)`;
    - keeping quotes and expansions inside extended globs, so that
      `x=a; case a in @($x|b))` matches;
    - printing `exec {a[$i]}>f` without changing its meaning;
