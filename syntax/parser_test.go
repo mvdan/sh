@@ -2532,6 +2532,8 @@ func TestParseInteractiveSeq(t *testing.T) {
 		{"cat <<EOF;\n", []string{"0>", "1"}},
 		{"cat <<EOF;\nbody\n", []string{"0>", "0>", "1"}},
 		{"cat <<EOF;\nbody", []string{"0>", "1"}},
+		// Peeking past the end of a line should also wait for more lines.
+		{"a[1]\\\n=x\n", []string{"1"}}, // missing "0>"
 	}
 	for _, tc := range tests {
 		t.Run(fmt.Sprintf("%q", tc.in), func(t *testing.T) {
