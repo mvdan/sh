@@ -4,35 +4,50 @@
 package syntax
 
 import (
+	"bytes"
 	"io"
-	"strings"
+	"os"
+	"path/filepath"
 	"testing"
+
+	"mvdan.cc/sh/v3/fileutil"
 )
 
+// BenchmarkParse parses a corpus of common kinds of POSIX shell and Bash
+// scripts, such as installers, init scripts, and build scripts.
+// It uses the same parser options as shfmt by default,
+// keeping comments and picking the language from each shebang.
 func BenchmarkParse(b *testing.B) {
 	b.ReportAllocs()
-	src := "" +
-		strings.Repeat("\n\n\t\t        \n", 10) +
-		"# " + strings.Repeat("foo bar ", 10) + "\n" +
-		strings.Repeat("longlit_", 10) + "\n" +
-		"'" + strings.Repeat("foo bar ", 10) + "'\n" +
-		`"` + strings.Repeat("foo bar ", 10) + `"` + "\n" +
-		strings.Repeat("aa bb cc dd; ", 6) +
-		"a() { (b); { c; }; }; $(d; `e`)\n" +
-		"foo=bar; a=b; c=d$foo${bar}e $simple ${complex:-default}\n" +
-		"if a; then while b; do for c in d e; do f; done; done; fi\n" +
-		"a | b && c || d | e && g || f\n" +
-		"foo >a <b <<<c 2>&1 <<EOF\n" +
-		strings.Repeat("somewhat long heredoc line\n", 10) +
-		"EOF" +
-		""
-	p := NewParser(KeepComments(true))
-	in := strings.NewReader(src)
-	for b.Loop() {
-		if _, err := p.Parse(in, ""); err != nil {
+	paths, err := filepath.Glob(filepath.Join("testdata", "bench", "*"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	var srcs [][]byte
+	var langs []LangVariant
+	var size int64
+	for _, path := range paths {
+		src, err := os.ReadFile(path)
+		if err != nil {
 			b.Fatal(err)
 		}
-		in.Reset(src)
+		lang := LangBash // the fallback when there is no shebang
+		lang.Set(fileutil.Shebang(src))
+		srcs = append(srcs, src)
+		langs = append(langs, lang)
+		size += int64(len(src))
+	}
+	b.SetBytes(size)
+	p := NewParser(KeepComments(true))
+	var r bytes.Reader
+	for b.Loop() {
+		for i, src := range srcs {
+			Variant(langs[i])(p)
+			r.Reset(src)
+			if _, err := p.Parse(&r, paths[i]); err != nil {
+				b.Fatal(err)
+			}
+		}
 	}
 }
 

@@ -1,0 +1,171 @@
+# Maintainer: Jane Doe <jane at example dot org>
+# Contributor: John Roe <john at example dot org>
+
+pkgbase=widget
+pkgname=(widget widget-docs python-widget)
+pkgver=2.4.1.r37.g1a2b3c4
+pkgrel=2
+pkgdesc="Small, fast data widget toolkit"
+arch=(x86_64 aarch64)
+url="https://widget.example.org"
+license=('MIT' 'Apache-2.0')
+depends=(
+  glibc
+  openssl
+  zlib
+)
+makedepends=(
+  cmake
+  git
+  go
+  ninja
+  python-build
+  python-installer
+  python-setuptools
+  python-sphinx
+  python-wheel
+)
+checkdepends=(python-pytest)
+options=(!lto !debug)
+_commit=1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d
+source=(
+  "$pkgbase::git+https://git.example.org/widget/widget.git#commit=$_commit"
+  "widget-vendor-${pkgver%%.r*}.tar.xz::https://downloads.example.org/widget/vendor-${pkgver%%.r*}.tar.xz"
+  0001-fix-build-with-gcc-15.patch
+  widget.sysusers
+  widget.tmpfiles
+  widget.service
+)
+sha256sums=('SKIP'
+            'a3f1c9d2e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1'
+            '0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0'
+            'c0ffee0123456789abcdef0123456789abcdef0123456789abcdef0123456789'
+            'deadbeef0123456789abcdef0123456789abcdef0123456789abcdef01234567'
+            '1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef')
+b2sums=('SKIP'
+        'ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12'
+        'ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100'
+        '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff'
+        '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+        'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210')
+validpgpkeys=('0123456789ABCDEF0123456789ABCDEF01234567') # Jane Doe
+
+pkgver() {
+  cd $pkgbase
+  git describe --long --tags --abbrev=7 | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g'
+}
+
+prepare() {
+  cd $pkgbase
+
+  # apply patch from the source array (should be a pacman feature)
+  local src
+  for src in "${source[@]}"; do
+    src="${src%%::*}"
+    src="${src##*/}"
+    [[ $src = *.patch ]] || continue
+    echo "Applying patch $src..."
+    patch -Np1 < "../$src"
+  done
+
+  mkdir -p vendor
+  bsdtar -xf "$srcdir/widget-vendor-${pkgver%%.r*}.tar.xz" -C vendor --strip-components=1
+
+  # Do not download modules during the build
+  export GOFLAGS="-buildmode=pie -trimpath -mod=vendor -modcacherw"
+  go mod verify
+}
+
+build() {
+  cd $pkgbase
+
+  export CGO_CPPFLAGS="${CPPFLAGS}"
+  export CGO_CFLAGS="${CFLAGS}"
+  export CGO_CXXFLAGS="${CXXFLAGS}"
+  export CGO_LDFLAGS="${LDFLAGS}"
+  export GOPATH="$srcdir/gopath"
+
+  local cmake_options=(
+    -B build
+    -S .
+    -G Ninja
+    -D CMAKE_BUILD_TYPE=None
+    -D CMAKE_INSTALL_PREFIX=/usr
+    -D CMAKE_INSTALL_LIBEXECDIR=lib
+    -D WIDGET_USE_SYSTEM_ZLIB=ON
+    -D WIDGET_BUILD_TESTS="$(( CHECKFUNC ? 1 : 0 ))"
+    -W no-dev
+  )
+  cmake "${cmake_options[@]}"
+  cmake --build build
+
+  go build -o build/widgetctl \
+    -ldflags "-linkmode=external -X main.version=$pkgver -extldflags \"${LDFLAGS}\"" \
+    ./cmd/widgetctl
+
+  (
+    cd python
+    python -m build --wheel --no-isolation
+  )
+
+  make -C docs man html SPHINXOPTS='-j auto'
+}
+
+check() {
+  cd $pkgbase
+  ctest --test-dir build --output-on-failure -j"$(nproc)" \
+    -E '(network|slow)_.*'
+  go test -short ./...
+  PYTHONPATH="$PWD/python/build/lib" pytest python/tests -k 'not integration'
+}
+
+package_widget() {
+  backup=(etc/widget/widget.conf)
+  install=widget.install
+  provides=(libwidget.so)
+
+  cd $pkgbase
+  DESTDIR="$pkgdir" cmake --install build
+  install -vDm 755 build/widgetctl -t "$pkgdir/usr/bin/"
+  install -vDm 644 contrib/widget.conf "$pkgdir/etc/widget/widget.conf"
+
+  install -vDm 644 ../widget.sysusers "$pkgdir/usr/lib/sysusers.d/widget.conf"
+  install -vDm 644 ../widget.tmpfiles "$pkgdir/usr/lib/tmpfiles.d/widget.conf"
+  install -vDm 644 ../widget.service -t "$pkgdir/usr/lib/systemd/system/"
+
+  install -vDm 644 contrib/completion/widgetctl.bash "$pkgdir/usr/share/bash-completion/completions/widgetctl"
+  install -vDm 644 contrib/completion/_widgetctl -t "$pkgdir/usr/share/zsh/site-functions/"
+  install -vDm 644 contrib/completion/widgetctl.fish -t "$pkgdir/usr/share/fish/vendor_completions.d/"
+
+  install -vDm 644 docs/_build/man/*.1 -t "$pkgdir/usr/share/man/man1/"
+  install -vDm 644 LICENSE-MIT -t "$pkgdir/usr/share/licenses/$pkgname/"
+  install -vDm 644 {README,CHANGELOG}.md -t "$pkgdir/usr/share/doc/$pkgname/"
+}
+
+package_widget-docs() {
+  pkgdesc+=" (documentation)"
+  depends=()
+  arch=(any)
+
+  cd $pkgbase
+  install -vdm 755 "$pkgdir/usr/share/doc/widget"
+  cp -vr docs/_build/html "$pkgdir/usr/share/doc/widget/"
+  find "$pkgdir" -name '.buildinfo' -delete
+}
+
+package_python-widget() {
+  pkgdesc+=" (Python bindings)"
+  depends=(python "widget=$pkgver")
+  optdepends=(
+    'python-numpy: array conversion support'
+    'python-pandas: DataFrame conversion support'
+  )
+
+  cd $pkgbase/python
+  python -m installer --destdir="$pkgdir" dist/*.whl
+  local site_packages=$(python -c "import site; print(site.getsitepackages()[0])")
+  rm -rf "$pkgdir/$site_packages/widget/tests"
+  install -vDm 644 ../LICENSE-MIT -t "$pkgdir/usr/share/licenses/$pkgname/"
+}
+
+# vim:set ts=2 sw=2 et:
