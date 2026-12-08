@@ -2745,7 +2745,12 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 		}
 		p.subshell(s)
 	case dblLeftParen:
-		p.arithmExpCmd(s)
+		if p.dblParenArithm() {
+			p.rune()
+			p.arithmExpCmd(s)
+		} else {
+			p.subshell(s)
+		}
 	}
 	if s.Cmd == nil && len(s.Redirs) == 0 {
 		// No statement found; leave the comments for the caller.
@@ -3060,6 +3065,7 @@ func (p *Parser) loop(ftok string, fpos Pos) Loop {
 	}
 	if p.tok == dblLeftParen {
 		cl := &CStyleLoop{Lparen: p.pos}
+		p.rune()
 		old := p.preNested(arithmExprCmd)
 		p.next()
 		cl.Init = p.arithmExpr(false)

@@ -659,7 +659,7 @@ func (p *Parser) regToken(r rune) token {
 			p.rune()
 			return dollBrack
 		case '(':
-			if p.rune() == '(' {
+			if p.rune() == '(' && p.dblParenArithm() {
 				p.rune()
 				return dollDblParen
 			}
@@ -668,7 +668,8 @@ func (p *Parser) regToken(r rune) token {
 		return dollar
 	case '(':
 		if p.rune() == '(' && p.lang.in(langBashLike|LangMirBSDKorn|LangZsh) && p.quote != testExpr {
-			p.rune()
+			// Leave the second parenthesis for [Parser.dblParenArithm],
+			// as only a command can start nested subshells.
 			return dblLeftParen
 		}
 		return leftParen
@@ -804,7 +805,7 @@ func (p *Parser) dqToken(r rune) token {
 			p.rune()
 			return dollBrack
 		case '(':
-			if p.rune() == '(' {
+			if p.rune() == '(' && p.dblParenArithm() {
 				p.rune()
 				return dollDblParen
 			}
@@ -813,6 +814,44 @@ func (p *Parser) dqToken(r rune) token {
 		return dollar
 	}
 	panic("unreachable")
+}
+
+// dblParenArithm reports whether the "((" or "$((" whose second parenthesis
+// is [Parser.r] starts arithmetic rather than a nested subshell: like in Bash,
+// whether the first unbalanced ')' is followed by another, skipping quotes
+// and escapes. Input which does not fit in the read buffer is arithmetic.
+func (p *Parser) dblParenArithm() bool {
+	// Reading ahead may wait for more lines, like the rest of the expression.
+	p.openNodes++
+	defer p.leaveNode()
+	depth := 0
+	quote := 0   // the quote character to close, if any
+	raw := false // inside '', where backslashes do not escape
+	for i := 0; ; i++ {
+		b := p.peekAt(i)
+		switch {
+		case b == peekEOF, b == peekFull:
+			return true
+		case b == '\\' && !raw:
+			i++
+		case quote != 0:
+			if b == quote {
+				quote, raw = 0, false
+			}
+		case b == '$' && p.peekAt(i+1) == '\'':
+			i++
+			quote = '\''
+		case b == '\'', b == '"', b == '`':
+			quote, raw = b, b == '\''
+		case b == '(':
+			depth++
+		case b == ')':
+			if depth == 0 {
+				return p.peekAt(i+1) == ')'
+			}
+			depth--
+		}
+	}
 }
 
 // nextParamToken sets [Parser.tok] from [Parser.paramToken],

@@ -1414,6 +1414,15 @@ var runTests = []runTest{
 		"(echo() { printf 'bar\n'; }; echo); echo",
 		"bar\n\n",
 	},
+	// "((" and "$((" can start nested subshells.
+	{"((echo a); (echo b))", "a\nb\n"},
+	{"((x=1; echo $x) ); echo ${x-unset}", "1\nunset\n"},
+	{"((false) || (echo b))", "b\n"},
+	{"((exit 3) )", "exit status 3"},
+	{"echo $((echo a); (echo b))", "a b\n"},
+	{"echo $((echo a ||\n\techo b) | cat)", "a\n"},
+	{"echo \"$((echo a) | while read -r x; do echo $x$x; done)\"", "aa\n"},
+	{"x=1; ((x + (x))) && echo $((x + (x)))", "2\n"},
 	{
 		"unset INTERP_GLOBAL & echo $INTERP_GLOBAL",
 		"value\n",

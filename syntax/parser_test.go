@@ -1333,7 +1333,7 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"echo $(((3))",
-		langErr("1:6: reached `)` without matching `$((` with `))`"),
+		langErr("1:6: reached EOF without matching `$(` with `)`"),
 	),
 	errCase(
 		"echo $((+))",
@@ -1421,7 +1421,7 @@ var errorCases = []errorCase{
 	// ),
 	errCase(
 		"<<EOF\n$(()a",
-		langErr("2:1: reached `)` without matching `$((` with `))`"),
+		langErr("2:1: reached EOF without matching `$(` with `)`"),
 	),
 	errCase(
 		"<<EOF\n`))",
@@ -2519,6 +2519,9 @@ func TestParseInteractiveSeq(t *testing.T) {
 		{"cat <<EOF;\nbody", []string{"0>", "1"}},
 		// Peeking past the end of a line also waits for more lines.
 		{"a[1]\\\n=x\n", []string{"0>", "1"}},
+		{"((x = 1 +\n2))\n", []string{"0>", "1"}},
+		{"$((1 +\n2))\n", []string{"0>", "1"}},
+		{"((echo a\n) )\n", []string{"0>", "1"}},
 	}
 	for _, tc := range tests {
 		t.Run(fmt.Sprintf("%q", tc.in), func(t *testing.T) {

@@ -90,15 +90,6 @@ ${array[dash - string]}
   This does not apply to Zsh, which only decides at run time whether a
   subscript is a key or arithmetic, so the parser keeps subscripts as written.
 
-* `$((` and `((` ambiguity is not supported. Backtracking would complicate the
-  parser and make streaming support via `io.Reader` impossible. The POSIX spec
-  recommends to [space the operands][posix-ambiguity] if `$( (` is meant.
-
-```sh
-$ echo '$((foo); (bar))' | shfmt
-1:1: reached ) without matching $(( with ))
-```
-
 * Unlike Bash, arithmetic expressions are parsed before their words are
   expanded, so `$((1 ? 1 : $(cmd)))` never runs `cmd`, with `a='1 + 2'`
   `$(($a * 2))` is 6 rather than 5, and `$((1 $op 2))` is a syntax error.
@@ -200,7 +191,6 @@ Other noteworthy integrations include:
 [nixos]: https://github.com/NixOS/nixpkgs/blob/HEAD/pkgs/tools/text/shfmt/default.nix
 [OpenSUSE]: https://build.opensuse.org/package/show/openSUSE:Factory/shfmt
 [posix shell]: https://pubs.opengroup.org/onlinepubs/9699919799/utilities/V3_chap02.html
-[posix-ambiguity]: https://pubs.opengroup.org/onlinepubs/9699919799/utilities/V3_chap02.html#tag_18_06_03
 [pre-commit]: https://pre-commit.com
 [pre-commit-shfmt]: https://github.com/scop/pre-commit-shfmt
 [prettier-plugin-sh]: https://github.com/un-ts/prettier/tree/master/packages/sh

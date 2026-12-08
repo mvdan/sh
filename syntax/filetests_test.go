@@ -260,15 +260,12 @@ var fileTests = []fileTestCase{
 		[]string{"(\n\tfoo\n\tbar\n)", "(foo; bar)"},
 		langFile(subshell(litStmt("foo"), litStmt("bar"))),
 	),
-	// Bash, mksh, and zsh run "((" as nested subshells when the first
-	// unbalanced ")" which follows it is not followed by another ")",
-	// yet these are rejected.
+	// Like in Bash, "((" is nested subshells when the first unbalanced ")"
+	// which follows it is not followed by another ")".
 	fileTest(
 		[]string{"((foo) )", "((foo)\n)", "((foo)\\\n)", "((foo);)"},
 		printsAs("( (foo) )"),
-		langFile(subshell(stmt(subshell(litStmt("foo")))), LangPOSIX),
-		langErr2("1:1: reached `)` without matching `((` with `))`", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh),
+		langFile(subshell(stmt(subshell(litStmt("foo"))))),
 	),
 	fileTest(
 		[]string{"((echo a); (echo b))", "((echo a)\n(echo b))"},
@@ -276,9 +273,7 @@ var fileTests = []fileTestCase{
 		langFile(subshell(
 			stmt(subshell(litStmt("echo", "a"))),
 			stmt(subshell(litStmt("echo", "b"))),
-		), LangPOSIX),
-		langErr2("1:8: not a valid arithmetic operator: `a`", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh),
+		)),
 	),
 	fileTest(
 		[]string{"((foo) || (bar))"},
@@ -287,9 +282,7 @@ var fileTests = []fileTestCase{
 			Op: OrStmt,
 			X:  stmt(subshell(litStmt("foo"))),
 			Y:  stmt(subshell(litStmt("bar"))),
-		})), LangPOSIX),
-		langErr2("1:1: reached `)` without matching `((` with `))`", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh),
+		}))),
 	),
 	fileTest(
 		[]string{"((echo 'a)') )"},
@@ -297,15 +290,15 @@ var fileTests = []fileTestCase{
 		langFile(subshell(stmt(subshell(stmt(call(
 			litWord("echo"),
 			word(sglQuoted("a)")),
-		))))), LangPOSIX),
-		langErr2("1:8: not a valid arithmetic operator: `'`", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh),
+		)))))),
 	),
 	fileTest(
 		[]string{`((echo $'\'') )`},
 		printsAs(`( (echo $'\'') )`),
-		langErr2("1:8: not a valid arithmetic operator: `$'`", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh),
+		langFile(subshell(stmt(subshell(stmt(call(
+			litWord("echo"),
+			word(sglDQuoted(`\'`)),
+		))))), LangBash|LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
 		[]string{`((echo \$'(') )`},
@@ -313,32 +306,24 @@ var fileTests = []fileTestCase{
 		langFile(subshell(stmt(subshell(stmt(call(
 			litWord("echo"),
 			word(lit(`\$`), sglQuoted("(")),
-		))))), LangPOSIX),
-		langErr2("1:8: not a valid arithmetic operator: `\\$`", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh),
+		)))))),
 	),
 	fileTest(
 		[]string{`((echo a\)) )`},
 		printsAs(`( (echo a\)) )`),
-		langFile(subshell(stmt(subshell(litStmt("echo", `a\)`)))), LangPOSIX),
-		langErr2("1:8: not a valid arithmetic operator: `a\\)`", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh),
+		langFile(subshell(stmt(subshell(litStmt("echo", `a\)`))))),
 	),
 	fileTest(
 		[]string{"((foo #)\n))"},
 		printsAs("( (\n\tfoo #)\n) )"),
-		langFile(subshell(stmt(subshell(litStmt("foo")))), LangPOSIX),
-		langErr2("1:7: not a valid arithmetic operator: `#`", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh),
+		langFile(subshell(stmt(subshell(litStmt("foo"))))),
 	),
 	fileTest(
 		[]string{"((foo\n) )"},
 		printsAs("( (\n\tfoo\n) )"),
-		langFile(subshell(stmt(subshell(litStmt("foo")))), LangPOSIX),
-		langErr2("1:1: reached `)` without matching `((` with `))`", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh),
+		langFile(subshell(stmt(subshell(litStmt("foo"))))),
 	),
-	// Bash also does so when that ")" is over a kilobyte ahead.
+	// Unlike in Bash, not when that ")" is over a kilobyte ahead.
 	fileTest(
 		[]string{"((foo" + strings.Repeat(" ", 2*bufSize) + ") )"},
 		printsAs("( (foo) )"),
@@ -3571,47 +3556,54 @@ var fileTests = []fileTestCase{
 			}),
 		)),
 	),
-	// Bash, mksh, and zsh run "$((" as a command substitution starting with
-	// a subshell when the first unbalanced ")" which follows it is not
-	// followed by another ")", yet these are rejected.
-	// POSIX allows this, but dash requires "$( (".
+	// Like in Bash, "$((" is a command substitution starting with a subshell
+	// when the first unbalanced ")" which follows it is not followed by
+	// another ")". POSIX allows this, but dash requires "$( (".
 	fileTest(
 		[]string{"$((foo) )", "$((foo)\n)", "$((foo);)"},
 		printsAs("$( (foo) )"),
-		langErr2("1:1: reached `)` without matching `$((` with `))`"),
-		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh),
+		langFile(cmdSubst(stmt(subshell(litStmt("foo"))))),
+		flipConfirm2(LangPOSIX),
 	),
 	fileTest(
 		[]string{"$((echo a); (echo b))", "$((echo a)\n(echo b))"},
 		printsAs("$(\n\t(echo a)\n\t(echo b)\n)"),
-		langErr2("1:9: not a valid arithmetic operator: `a`"),
-		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh),
+		langFile(cmdSubst(
+			stmt(subshell(litStmt("echo", "a"))),
+			stmt(subshell(litStmt("echo", "b"))),
+		)),
+		flipConfirm2(LangPOSIX),
 	),
 	fileTest(
 		[]string{"$((a) | b)"},
 		printsAs("$( (a) | b)"),
-		langErr2("1:1: reached `)` without matching `$((` with `))`"),
-		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh),
+		langFile(cmdSubst(stmt(&BinaryCmd{
+			Op: Pipe,
+			X:  stmt(subshell(litStmt("a"))),
+			Y:  litStmt("b"),
+		}))),
+		flipConfirm2(LangPOSIX),
 	),
 	fileTest(
 		[]string{`"$((foo) )"`},
 		printsAs(`"$( (foo) )"`),
-		langErr2("1:2: reached `)` without matching `$((` with `))`"),
-		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh),
+		langFile(dblQuoted(cmdSubst(stmt(subshell(litStmt("foo")))))),
+		flipConfirm2(LangPOSIX),
 	),
 	fileTest(
 		[]string{"$(((3)) )"},
 		printsAs("$( ((3)) )"),
-		langErr2("1:1: reached `)` without matching `$((` with `))`"),
-		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh),
+		langFile(cmdSubst(stmt(arithmCmd(litWord("3")))), LangBash|LangMirBSDKorn|LangZsh),
+		langFile(cmdSubst(stmt(subshell(stmt(subshell(litStmt("3")))))), LangPOSIX),
+		flipConfirm2(LangPOSIX),
 	),
 	fileTest(
 		[]string{"$((foo\n) )"},
 		printsAs("$( (\n\tfoo\n) )"),
-		langErr2("1:1: reached `)` without matching `$((` with `))`"),
-		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh),
+		langFile(cmdSubst(stmt(subshell(litStmt("foo"))))),
+		flipConfirm2(LangPOSIX),
 	),
-	// Bash also does so when that ")" is over a kilobyte ahead.
+	// Unlike in Bash, not when that ")" is over a kilobyte ahead.
 	fileTest(
 		[]string{"$((foo" + strings.Repeat(" ", 2*bufSize) + ") )"},
 		langErr2("1:1: reached `)` without matching `$((` with `))`"),
