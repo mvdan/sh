@@ -4,6 +4,7 @@
 package syntax
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"iter"
@@ -297,6 +298,11 @@ type wrappedReader struct {
 	p  *Parser
 	rd io.Reader
 
+	// line is the line which the next read continues or starts,
+	// and newline is whether the last read ended a line.
+	line    int64
+	newline bool
+
 	lastLine    int64
 	accumulated []*Stmt
 	yield       func([]*Stmt, error) bool
@@ -310,10 +316,10 @@ func (w *wrappedReader) send(stmts []*Stmt, err error) bool {
 }
 
 func (w *wrappedReader) Read(p []byte) (n int, err error) {
-	// If we lexed a newline for the first time, we just finished a line, so
-	// we may need to give a callback for the edge cases below not covered
-	// by [Parser.Stmts].
-	if (w.p.r == '\n' || w.p.r == escNewl) && w.p.line > w.lastLine {
+	// If the parser lexes or peeks past the end of a line for the first time,
+	// we just finished a line, so we may need to give a callback
+	// for the edge cases below not covered by [Parser.Stmts].
+	if w.newline && w.line > w.lastLine {
 		if w.p.Incomplete() {
 			// Incomplete statement; call back to print "> ".
 			if !w.send(w.accumulated, w.p.err) {
@@ -325,9 +331,14 @@ func (w *wrappedReader) Read(p []byte) (n int, err error) {
 				return 0, io.EOF
 			}
 		}
-		w.lastLine = w.p.line
+		w.lastLine = w.line
 	}
-	return w.rd.Read(p)
+	n, err = w.rd.Read(p)
+	if n > 0 {
+		w.line += int64(bytes.Count(p[:n], []byte("\n")))
+		w.newline = p[n-1] == '\n'
+	}
+	return n, err
 }
 
 // Interactive is a pre-iterators API which now wraps [Parser.InteractiveSeq].
@@ -376,7 +387,7 @@ func (p *Parser) Interactive(r io.Reader, fn func([]*Stmt) bool) error {
 // is not called again.
 func (p *Parser) InteractiveSeq(r io.Reader) iter.Seq2[[]*Stmt, error] {
 	return func(yield func([]*Stmt, error) bool) {
-		w := wrappedReader{p: p, rd: r, yield: yield}
+		w := wrappedReader{p: p, rd: r, yield: yield, line: 1}
 		for stmts, err := range p.StmtsSeq(&w) {
 			w.accumulated = append(w.accumulated, stmts)
 			if err != nil {
