@@ -11,7 +11,6 @@ import (
 	"iter"
 	"os"
 	"os/user"
-	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
@@ -350,27 +349,21 @@ func (e *expander) pattern(word *syntax.Word) (string, error) {
 	return e.patternField(field)
 }
 
-// patternField is like [expander.joinPattern], but limits the pattern size.
+// patternField joins an expanded field into a pattern, quoting its quoted
+// parts and limiting its size.
 func (e *expander) patternField(field []fieldPart) (string, error) {
-	pat := e.joinPattern(field, patternQuoter)
-	if len(pat) > internal.MaxPatternSize {
-		return "", internal.ErrPatternTooLarge
-	}
-	return pat, nil
-}
-
-// joinPattern joins an expanded field into a pattern, quoting the
-// metacharacters in its quoted parts with quote.
-func (e *expander) joinPattern(field []fieldPart, quote *strings.Replacer) string {
 	sb := e.strBuilder()
 	for _, part := range field {
 		if part.quote > quoteNone {
-			quote.WriteString(sb, part.val)
+			patternQuoter.WriteString(sb, part.val)
 		} else {
 			sb.WriteString(part.val)
 		}
 	}
-	return sb.String()
+	if sb.Len() > internal.MaxPatternSize {
+		return "", internal.ErrPatternTooLarge
+	}
+	return sb.String(), nil
 }
 
 // patternQuoter quotes every character which can be special in a pattern,
@@ -379,9 +372,6 @@ var patternQuoter = strings.NewReplacer(
 	"*", `\*`, "?", `\?`, "[", `\[`, `\`, `\\`, "]", `\]`, "-", `\-`, "!", `\!`, "^", `\^`,
 	":", `\:`, ".", `\.`, "=", `\=`, "(", `\(`, ")", `\)`, "|", `\|`, "+", `\+`, "@", `\@`,
 )
-
-// globQuoter is like [pattern.QuoteMeta].
-var globQuoter = strings.NewReplacer("*", `\*`, "?", `\?`, "[", `\[`, `\`, `\\`)
 
 // Format expands a format string with a number of arguments, following the
 // shell's format specifications. These include printf(1), among others.
@@ -626,7 +616,13 @@ func (e *expander) fieldJoin(parts []fieldPart) (string, error) {
 	return sb.String(), nil
 }
 
-func (e *expander) escapedGlobField(parts []fieldPart) (escaped string, glob bool) {
+// escapedGlobField splits a field into the root of an absolute path, such as
+// `C:\`, and the elements to glob, quoting its quoted parts. glob is false if
+// globbing is disabled or no element is a pattern.
+func (e *expander) escapedGlobField(ps internal.Paths, parts []fieldPart) (root string, elems []string, glob bool) {
+	if e.ReadDir2 == nil && e.ReadDir == nil {
+		return "", nil, false
+	}
 	candidate := false
 	for _, part := range parts {
 		if part.quote == quoteNone && (strings.ContainsAny(part.val, "*?[") ||
@@ -636,21 +632,34 @@ func (e *expander) escapedGlobField(parts []fieldPart) (escaped string, glob boo
 		}
 	}
 	if !candidate {
-		return "", false
+		return "", nil, false
 	}
-	// Check the entire escaped word, as a bracket expression could span
-	// multiple unquoted parts, such as `[a$x` where x holds "]".
-	quote := patternQuoter
-	if runtime.GOOS == "windows" {
-		// A backslash is also a path separator when globbing on Windows,
-		// so only quote the characters which are special anywhere.
-		quote = globQuoter
+	// Separate the elements with slashes before quoting,
+	// as a backslash is also a path separator on Windows.
+	sep := ps.Separator()
+	sb := e.strBuilder()
+	for _, part := range parts {
+		s := part.val
+		if sep != "/" {
+			s = strings.ReplaceAll(s, sep, "/")
+		}
+		if part.quote > quoteNone {
+			patternQuoter.WriteString(sb, s)
+		} else {
+			sb.WriteString(s)
+		}
 	}
-	escaped = e.joinPattern(parts, quote)
-	if e.hasMeta(escaped) {
-		return escaped, true
+	pat := sb.String()
+	if !e.hasMeta(pat) {
+		return "", nil, false
 	}
-	return "", false
+	elems = strings.Split(pat, "/")
+	if len(elems) > 1 {
+		if r := internal.UnescapeMeta(elems[0]) + sep; ps.IsAbs(r) {
+			root, elems = r, elems[1:]
+		}
+	}
+	return root, elems, slices.ContainsFunc(elems, e.hasMeta)
 }
 
 // hasMeta is like [pattern.HasMeta], but also reports extended globbing
@@ -702,6 +711,7 @@ func FieldsSeq(cfg *Config, words ...*syntax.Word) iter.Seq2[string, error] {
 // alongside range-over-func loops would move more variables to the heap.
 func (e *expander) fieldsSeq(words []*syntax.Word, yield func(string, error) bool) {
 	dir := e.envGet("PWD")
+	ps := internal.PathsFor(dir)
 	// yieldField yields a field, failing once the fields would exceed
 	// [internal.MaxExpandSize] in total, as an expansion like {1..1000}$x
 	// can repeat a large value many times.
@@ -723,11 +733,10 @@ func (e *expander) fieldsSeq(words []*syntax.Word, yield func(string, error) boo
 			return true
 		}
 		for _, field := range wfields {
-			path, doGlob := e.escapedGlobField(field)
-			if doGlob && (e.ReadDir2 != nil || e.ReadDir != nil) {
+			if root, elems, ok := e.escapedGlobField(ps, field); ok {
 				// Note that globbing requires keeping a slice state, so it doesn't
 				// really benefit from using an iterator.
-				matches, err := e.glob(dir, path)
+				matches, err := e.glob(ps, dir, root, elems)
 				if err != nil {
 					// We avoid [errors.As] as it allocates,
 					// and we know that [expander.glob] returns [pattern.Regexp] errors without wrapping.
@@ -1464,32 +1473,10 @@ func pathJoin2(sep, elem1, elem2 string) string {
 	return elem1 + sep + elem2
 }
 
-// pathSplit splits a file path into its elements, retaining empty ones. Before
-// splitting, slashes are replaced with the OS separator, so that splitting
-// Unix paths on Windows works as well, unless sep is a slash already.
-func pathSplit(sep, path string) []string {
-	if sep != "/" {
-		path = filepath.FromSlash(path)
-	}
-	return strings.Split(path, sep)
-}
-
-func (e *expander) glob(base, pat string) ([]string, error) {
-	ps := internal.PathsFor(base)
+// glob expands the path elements of a pattern from [expander.escapedGlobField].
+func (e *expander) glob(ps internal.Paths, base, root string, elems []string) ([]string, error) {
 	sep := ps.Separator()
-	parts := pathSplit(sep, pat)
-	matches := []string{""}
-	if ps.IsAbs(pat) {
-		if parts[0] == "" {
-			// unix-like
-			matches[0] = sep
-		} else {
-			// windows (for some reason it won't work without the
-			// trailing separator)
-			matches[0] = parts[0] + sep
-		}
-		parts = parts[1:]
-	}
+	matches := []string{root}
 	// TODO: as an optimization, we could do chunks of the path all at once,
 	// like doing a single stat for "/foo/bar" in "/foo/bar/*".
 
@@ -1499,11 +1486,11 @@ func (e *expander) glob(base, pat string) ([]string, error) {
 	//    ReadDir2("/foo") to ensure that "/foo/" exists and only matches a directory
 	//    ReadDir2("/foo") glob "*"
 
-	for i, part := range parts {
+	for i, part := range elems {
 		// Keep around for debugging.
 		// log.Printf("matches %q part %d %q", matches, i, part)
 
-		wantDir := i < len(parts)-1
+		wantDir := i < len(elems)-1
 		switch {
 		case part == "", part == ".", part == "..":
 			for i, dir := range matches {
@@ -1543,10 +1530,10 @@ func (e *expander) glob(base, pat string) ([]string, error) {
 			continue
 		case part == "**" && e.GlobStar:
 			next := i + 1 // the next non-empty path element
-			for next < len(parts) && parts[next] == "" {
+			for next < len(elems) && elems[next] == "" {
 				next++
 			}
-			if next < len(parts) && parts[next] == "**" {
+			if next < len(elems) && elems[next] == "**" {
 				// Like Bash, treat consecutive "**" as one, even with
 				// extra slashes between them, as each would walk
 				// the entire tree and repeat matches.
@@ -1568,7 +1555,7 @@ func (e *expander) glob(base, pat string) ([]string, error) {
 			}
 			// Like Bash, don't walk symbolic links, which may form loops,
 			// and only match them when "**" is the last path element.
-			last := next == len(parts)
+			last := next == len(elems)
 			matches = matches[:0]
 			for len(stack) > 0 {
 				dir := stack[len(stack)-1]

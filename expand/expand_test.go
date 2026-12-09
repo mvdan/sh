@@ -12,6 +12,7 @@ import (
 	"testing/fstest"
 
 	"github.com/go-quicktest/qt"
+	"mvdan.cc/sh/v3/internal"
 	"mvdan.cc/sh/v3/syntax"
 )
 
@@ -140,6 +141,13 @@ func TestFieldsEscapedGlob(t *testing.T) {
 	}
 }
 
+// globPattern globs an unquoted pattern like [expander.fieldsSeq] does.
+func globPattern(e *expander, base, pat string) ([]string, error) {
+	ps := internal.PathsFor(base)
+	root, elems, _ := e.escapedGlobField(ps, []fieldPart{{val: pat}})
+	return e.glob(ps, base, root, elems)
+}
+
 func Test_glob(t *testing.T) {
 	t.Parallel()
 	baseCfg := Config{
@@ -173,7 +181,7 @@ func Test_glob(t *testing.T) {
 			t.Parallel()
 			cfg := baseCfg
 			cfg.NoCaseGlob = tc.noCaseGlob
-			got, err := newExpander(&cfg).glob("/", tc.pat)
+			got, err := globPattern(newExpander(&cfg), "/", tc.pat)
 			qt.Assert(t, qt.IsNil(err))
 			qt.Assert(t, qt.DeepEquals(got, tc.want))
 		})
@@ -215,7 +223,7 @@ func Test_globUnixPaths(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.base+" "+tc.pat, func(t *testing.T) {
 			t.Parallel()
-			got, err := newExpander(cfg).glob(tc.base, tc.pat)
+			got, err := globPattern(newExpander(cfg), tc.base, tc.pat)
 			qt.Assert(t, qt.IsNil(err))
 			qt.Assert(t, qt.DeepEquals(got, tc.want))
 		})

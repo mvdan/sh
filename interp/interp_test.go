@@ -5103,7 +5103,7 @@ echo "${m[k]}"; declare -p a || echo unset`,
 	{
 		// A bracket expression cannot span path elements.
 		"shopt -s nullglob; x='/b]'; echo [a$x end",
-		"end\n #IGNORE a bracket expression spans path elements",
+		"[a/b] end\n",
 	},
 	{
 		"touch ŀfoo; echo ŀ*",
@@ -6508,16 +6508,16 @@ var runTestsWindows = []runTest{
 		// Quoted characters must stay literal, even though a backslash
 		// is also a path separator on Windows.
 		"shopt -s extglob\ntouch a b; p='(a)' l='@(a' r='b)'; echo $l\"|\"$r \"@\"$p \"+\"$p \"!\"$p",
-		"a b a a b\n",
+		"@(a|b) @(a) +(a) !(a)\n",
 	},
 	{
 		"shopt -s extglob\ntouch a1 c; p='(a)' l='@(a' rc='b|c)'; echo \"@\"$p* $l\"|\"$rc",
-		"a1 c\n",
+		"@(a)* c\n",
 	},
 	{
 		// Quoted wildcards and bracket expression characters.
 		"mkdir a; touch a/b a1 b1 c '[a]1'; echo \"a*\"b? \"*\"* \"[a]\"* [a\"-\"c] [\"!\"a]1 [a\"]\"b]",
-		"a*b? [a]1 a a1 b1 c a a1 a c b1 [a]b]\n",
+		"a*b? ** [a]1 a c a1 a\n",
 	},
 }
 
