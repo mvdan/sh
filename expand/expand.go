@@ -952,22 +952,39 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 		}
 		return e.fields <= internal.MaxExpandFields
 	}
+	// afterSpace is true when the last field ended at IFS whitespace,
+	// which then merges with a following non-whitespace IFS character
+	// rather than that character delimiting an empty field.
+	afterSpace := false
 	// splitAdd adds val, split into fields, reporting false like flush.
+	// Each non-whitespace IFS character terminates a field, even an empty
+	// one, except at the very end, whereas runs of IFS whitespace do not.
 	splitAdd := func(val string) bool {
 		fieldStart := -1
 		for i, r := range val {
-			if e.ifsRune(r) {
-				if fieldStart >= 0 { // ending a field
-					curField = append(curField, fieldPart{val: val[fieldStart:i]})
-					fieldStart = -1
-				}
-				if !flush() {
-					return false
-				}
-			} else {
+			if !e.ifsRune(r) {
 				if fieldStart < 0 { // starting a new field
 					fieldStart = i
 				}
+				continue
+			}
+			if fieldStart >= 0 { // ending a field
+				curField = append(curField, fieldPart{val: val[fieldStart:i]})
+				fieldStart = -1
+			}
+			had := len(curField) > 0
+			if e.ifsWhitespace(r) {
+				afterSpace = afterSpace || had
+			} else {
+				if !had && !afterSpace {
+					// A non-whitespace delimiter with no field before it.
+					fields = append(fields, []fieldPart{{}})
+					e.fields++
+				}
+				afterSpace = false
+			}
+			if !flush() {
+				return false
 			}
 		}
 		if fieldStart >= 0 { // ending a field without IFS
