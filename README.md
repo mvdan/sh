@@ -38,7 +38,7 @@ which is also published to the CUE Central Registry:
 	shfmt --to-json <script.sh |
 		cue vet -c -d '#Node' github.com/mvdan/sh/syntax/typedjson@latest json: -
 
-Packages are available on [Alpine], [Arch], [Debian], [Docker], [Fedora], [FreeBSD],
+Packages are available on [Alpine], [Arch], [Debian], [Docker], [FreeBSD],
 [Homebrew], [MacPorts], [NixOS], [OpenSUSE], [PyPI], [Scoop], [Snapcraft], [Void] and [webi].
 
 ### Shell interpreter
@@ -176,7 +176,6 @@ Other noteworthy integrations include:
 [dockerfmt]: https://github.com/reteps/dockerfmt
 [editorconfig]: https://editorconfig.org/
 [examples]: https://pkg.go.dev/mvdan.cc/sh/v3/syntax#pkg-examples
-[fedora]: https://packages.fedoraproject.org/pkgs/golang-mvdan-sh-3/shfmt/
 [freebsd]: https://www.freshports.org/devel/shfmt
 [homebrew]: https://formulae.brew.sh/formula/shfmt
 [intellij-shellscript]: https://www.jetbrains.com/help/idea/shell-scripts.html
@@ -188,7 +187,7 @@ Other noteworthy integrations include:
 [modd]: https://github.com/cortesi/modd
 [mvdan-sh]: https://www.npmjs.com/package/mvdan-sh
 [neoformat]: https://github.com/sbdchd/neoformat
-[nixos]: https://github.com/NixOS/nixpkgs/blob/HEAD/pkgs/tools/text/shfmt/default.nix
+[nixos]: https://github.com/NixOS/nixpkgs/blob/HEAD/pkgs/by-name/sh/shfmt/package.nix
 [OpenSUSE]: https://build.opensuse.org/package/show/openSUSE:Factory/shfmt
 [posix shell]: https://pubs.opengroup.org/onlinepubs/9699919799/utilities/V3_chap02.html
 [pre-commit]: https://pre-commit.com
@@ -203,7 +202,7 @@ Other noteworthy integrations include:
 [shfmt.el]: https://github.com/purcell/emacs-shfmt/
 [snapcraft]: https://snapcraft.io/shfmt
 [tesh]: https://github.com/feloy/tesh
-[trunk]: https://trunk.io/check
+[trunk]: https://docs.trunk.io/code-quality
 [void]: https://github.com/void-linux/void-packages/blob/HEAD/srcpkgs/shfmt/template
 [vscode-shfmt]: https://marketplace.visualstudio.com/items?itemName=mkhl.shfmt
 [webi]: https://webinstall.dev/shfmt/
