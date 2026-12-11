@@ -1083,6 +1083,19 @@ var runTests = []runTest{
 		"unset\n",
 	},
 
+	// Declaration builtins whose name is not a literal keyword.
+	{`\export foo=bar; $ENV_PROG | grep '^foo='`, "export: unsupported builtin\nexit status 1 #IGNORE declaration builtins are unsupported when not keywords"},
+	{`x="a b=c"; \export $x; declare -p a; echo "$b"; $ENV_PROG | grep -E '^(a|b)='`, "export: unsupported builtin\ndeclare: a: not found\n\nexit status 1 #IGNORE declaration builtins are unsupported when not keywords"},
+	{`x="a b"; \declare v=$x; echo "$v"`, "declare: unsupported builtin\n\n #IGNORE declaration builtins are unsupported when not keywords"},
+	{`c=declare; $c x=1; "let" "y=x*3"; echo $x $y`, "declare: unsupported builtin\nlet: unsupported builtin\n\n #IGNORE declaration builtins are unsupported when not keywords"},
+	{`f() { \local x=1; echo $x; }; f; echo "[$x]"`, "local: unsupported builtin\n\n[]\n #IGNORE declaration builtins are unsupported when not keywords"},
+	{`\readonly r=1; (r=2) 2>/dev/null || echo read-only`, "readonly: unsupported builtin\n #IGNORE declaration builtins are unsupported when not keywords"},
+	{`\typeset -a arr; declare -p arr`, "typeset: unsupported builtin\ndeclare: arr: not found\nexit status 1 #IGNORE declaration builtins are unsupported when not keywords"},
+	{`command export z=5; builtin declare w=7; $ENV_PROG | grep '^z='; echo $w`, "export: unsupported builtin\ndeclare: unsupported builtin\n\n #IGNORE declaration builtins are unsupported when not keywords"},
+	{`x=1 \export x; echo "[$x]"; y=1 \declare y; echo "[$y]"; z=1 command readonly z; echo "[$z]"`, "export: unsupported builtin\n[]\ndeclare: unsupported builtin\n[]\nreadonly: unsupported builtin\n[]\n #IGNORE declaration builtins are unsupported when not keywords"},
+	{`\let 0; echo $?; \let 2>/dev/null; echo $?`, "let: unsupported builtin\n2\n2\n #IGNORE declaration builtins are unsupported when not keywords"},
+	{`\local x=1`, "local: unsupported builtin\nexit status 2 #JUSTERR"},
+
 	// declare -f and declare -p
 	{
 		`f() { echo hello; }; declare -f f`,
