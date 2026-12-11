@@ -553,8 +553,8 @@ layer, as in v3.
 Words in the first layer follow the lexing rules of their context:
 
 - Arithmetic follows double-quote rules: single quotes protect a closing
-  `)` or `]` but stay literal, so `$(( '1' + 1 ))` is an error in Bash,
-  which v3 evaluates to `2`.
+  `)` or `]` but stay literal, so `$(( '1' + 1 ))` is an error, as in
+  Bash and v3.
 - Parameter expansion operands follow their operator, as above.
 - Contents can be empty, as in `$(( ))`, which is `0`, `for ((;;))`, and
   `${a:-}`. Such fields are nil, and positions come from the surrounding
@@ -1076,11 +1076,8 @@ func FSName(path string) (name string, dir bool, err error)
   read and blocks on a FIFO, and it cannot span Windows volumes.
 - **Files which never reach it.** The interpreter resolves `/dev/stdin`,
   `/dev/stdout`, `/dev/stderr`, and `/dev/fd/N` in redirections to its own
-  streams, like Bash does. In v3 `echo foo >/dev/stderr` writes to the
-  standard error of the process, not the one given via `StdIO`. It
-  resolves `/dev/null` too: Bash relies on the OS for it, but Windows and
-  virtual filesystems do not have one, and v3 already maps it to `NUL` on
-  Windows.
+  streams, like Bash does, and opens `/dev/null` itself, as Windows and
+  virtual filesystems lack one. v3 already does both.
 
 ### Names
 
@@ -1895,12 +1892,8 @@ Parser and printer:
 
 Interpreter:
 
-- resolving `/dev/stdin`, `/dev/stdout`, `/dev/stderr`, `/dev/fd/N`, and
-  `/dev/null` to the shell's own streams;
 - resolving `..` after a symlink like the kernel does, as in
-  `cat <link/../file`, and printing Bash's text for file errors;
-- evaluating `[[ 1+1 -eq 2 ]]` as arithmetic, and treating
-  `$(( '1' + 1 ))` as an error.
+  `cat <link/../file`, and printing Bash's text for file errors.
 
 ## Open questions
 
