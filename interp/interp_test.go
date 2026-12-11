@@ -2669,6 +2669,12 @@ read -r l <err; echo "$l"`,
 		"[[ 3 -gt 3 ]]",
 		"exit status 1",
 	},
+	// Unlike with test and [, the operands are arithmetic expressions.
+	{"[[ 1+1 -eq 2 ]] && echo yes", "exit status 1 #IGNORE operands are parsed as plain integers"},
+	{"x=y y=5; [[ x -eq 5 && 'x + 1' -gt 5 && 0x10 -eq 16 ]] && echo yes", "exit status 1 #IGNORE operands are parsed as plain integers"},
+	{"x=0; [[ x++ -eq 0 ]]; echo $x", "0\n #IGNORE operands are parsed as plain integers"},
+	{"x=0; [[ x++ -eq $x ]] && echo $x", "0\n #IGNORE operands are parsed as plain integers"},
+	{"exec 2>/dev/null; [[ 1/0 -eq 0 ]]; echo $?; [[ 1/0 -eq 0 || 1 -eq 1 ]]; echo $?; [[ 08 -eq 8 ]]; echo $?", "0\n0\n0\n #IGNORE operands are parsed as plain integers"},
 	{
 		"[[ a -nt a || a -ot a ]]",
 		"exit status 1",
