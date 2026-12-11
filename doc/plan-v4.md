@@ -940,8 +940,7 @@ type ExecMiddleware func(next ExecHandlerFunc) ExecHandlerFunc
   of two seconds.
 - **`ENOEXEC`.** A script which the kernel refuses is run by the last exec
   handler in a new shell which keeps the exec chain and filesystem of its
-  `Runner`. In v3 that shell uses the default handlers, so such a script
-  escapes any sandbox which lets it run.
+  `Runner`, so that it cannot escape a sandbox.
 - **Errors are not fatal.** The error is printed to standard error, the
   command fails with status 1, and the shell carries on. A handler chooses
   another status or stops the shell via `ExitError`, which is not printed,
@@ -953,9 +952,8 @@ type ExecMiddleware func(next ExecHandlerFunc) ExecHandlerFunc
   a program, the shell closes its own copies of the pipe ends and
   redirected files which the program inherited, so that a reader sees EOF
   and a writer `SIGPIPE` when the other side of a pipeline stops early
-  (#1142). v3 only does so when no exec middleware is set, which in v4 is
-  the unusual case, as a middleware may write to a stream after calling
-  `next`. One which does must pass `next` a stream wrapping it.
+  (#1142). A middleware which writes to a stream after calling `next` must
+  pass `next` a stream wrapping it.
 
 Rejected:
 
@@ -1325,8 +1323,7 @@ func (r *Runner) SetDir(dir string) error
 - **`Clone`** is the new name of `Subshell`, making its deep copy and
   concurrency safety explicit. That leaves room for exposing the cheaper
   internal variant which shares the parent's state, under a name of its
-  own, if a use case appears. The accessors must work on a clone, whose
-  `Env` and `Vars` are empty in v3.
+  own, if a use case appears. The accessors must work on a clone.
 
 Rejected: passing options to `Run`. It would add an argument to every
 call, and a nil stream could not mean both to keep the current one and to
@@ -1762,11 +1759,6 @@ lands in v3 first is not listed here; see
   - An error returned by a handler fails the command rather than halting
     the shell, so a handler which denies a command must return `Fatal` to
     stop the script.
-  - Once a program starts, the streams it inherited are closed in the
-    shell, even with exec middlewares, so one which writes to them after
-    calling `next` fails.
-  - A script without a shebang line runs with the handlers and filesystem
-    of its `Runner` rather than the default ones.
   - Positional parameters starting with `-` or `+` no longer set shell
     options.
 - **`interp`, `expand`**:
