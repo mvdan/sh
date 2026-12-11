@@ -3237,6 +3237,15 @@ read -r l <err; echo "$l"`,
 	{"a=; echo $((a+1)); unset u; echo $((u+1))", "1\n1\n"},
 	{"x='2#101'; echo $((x)); x='0x1f'; echo $((x+1)); x=-3; echo $((x)) $((-x))", "5\n32\n-3 3\n"},
 	{"let 'a = 5 + 4'; echo $a", "9\n"},
+	// Arithmetic follows double-quote rules, so a single quote is literal,
+	// unlike in the arguments of let.
+	{`echo $(( "1" + 1 ))`, "2\n"},
+	{"exec 2>/dev/null; echo $(( '1' + 1 )); echo after", "2\nafter\n #IGNORE single quotes are removed"},
+	{"exec 2>/dev/null; echo $(( $'1' )); echo after", "1\nafter\n #IGNORE single quotes are removed"},
+	{"exec 2>/dev/null; s=abc; echo ${s:'1'}; echo after", "bc\nafter\n #IGNORE single quotes are removed"},
+	{"exec 2>/dev/null; (( '1' )); echo $?; for (( i='0'; i<1; i++ )); do echo in; done; echo $?", "0\nin\n0\n #IGNORE single quotes are removed"},
+	{"exec 2>/dev/null; (( 1 || '1' )); echo $?; let '1'+1; echo $?", "0\n0\n #IGNORE single quotes are removed"},
+	{"declare -A m; m[k]=3; (( m['k'] == 3 )) && echo $(( m['k'] + 1 ))", "4\n"},
 	// Bash substitutes an expansion like $x before parsing the expression,
 	// so that x='1+2' gives $(($x*2)) a value of 5. We evaluate the expanded
 	// word as an expression of its own, a known divergence which only shows
