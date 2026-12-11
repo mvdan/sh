@@ -996,14 +996,7 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 			}
 			trace.newLineFlush()
 		}
-		var val int
-		for _, expr := range cm.Exprs {
-			var err error
-			if val, err = r.arithm(expr); err != nil {
-				break // like Bash, stop at the first error
-			}
-		}
-		r.exit.oneIf(val == 0)
+		r.letClause(cm.Exprs)
 	case *syntax.CaseClause:
 		if slices.ContainsFunc(cm.Items, func(ci *syntax.CaseItem) bool {
 			return ci.Op == syntax.ResumeKorn // mksh's and zsh's ;|
@@ -1046,164 +1039,7 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 		if len(cm.Assigns) > 0 {
 			temp = r.prefixAssigns(cm.Assigns)
 		}
-		scope := declPlain
-		named := false
-		var modes []string
-		valType := ""
-		declQuery := "" // "-f" or "-p" for query mode
-		switch cm.Variant.Value {
-		case "declare", "typeset":
-			// When used in a function, "declare" acts as "local"
-			// unless the "-g" option is used.
-			if r.inFunc {
-				scope = declLocal
-			}
-		case "local":
-			if !r.inFunc {
-				r.errf("local: can only be used in a function\n")
-				r.exit.code = 1
-				return
-			}
-			scope = declLocal
-		case "export":
-			modes = append(modes, "-x")
-		case "readonly":
-			modes = append(modes, "-r")
-		case "nameref":
-			valType = "-n"
-		}
-		flagsDone := false
-		for as := range r.flattenAssigns(cm.Args) {
-			if r.stop(ctx) {
-				return // like Bash, an error abandons the rest
-			}
-			// Like Bash, flags are only parsed before the first name,
-			// and "--" ends them, so that a name may start with a dash.
-			if !flagsDone && as.Name.Value == "--" {
-				flagsDone = true
-				continue
-			}
-			if fp := (flagParser{remaining: []string{as.Name.Value}, plus: true}); !flagsDone && fp.more() {
-				for fp.more() {
-					switch flag := fp.flag(); flag {
-					case "-x", "-r":
-						modes = append(modes, flag)
-					case "-a", "-A", "-n":
-						valType = flag
-					case "-g":
-						scope = declGlobal
-					case "-f", "-p":
-						declQuery = flag
-					default:
-						r.errf("declare: invalid option %q\n", flag)
-						r.exit.code = 2
-						return
-					}
-				}
-				continue
-			}
-			named, flagsDone = true, true
-			name := as.Name.Value
-			if !syntax.ValidName(name) {
-				arg := name
-				if !as.Naked {
-					arg += "=" + r.literal(as.Value)
-				}
-				r.exit.code = r.invalidIdent(cm.Variant.Value, arg)
-				continue
-			}
-			if declQuery == "-f" {
-				// declare -f name: print function definition.
-				// Bash silently returns exit 1 for missing functions.
-				if body := r.Funcs[name]; body != nil {
-					r.outf("%s()\n", name)
-					syntax.NewPrinter().Print(r.stdout, body)
-					r.out("\n")
-				} else {
-					r.exit.code = 1
-				}
-				continue
-			}
-			vr, inTemp := temp.own(name)
-			if !inTemp {
-				vr = r.lookupVar(name)
-			}
-			if declQuery == "-p" {
-				// declare -p name: print variable with attributes.
-				if !vr.Declared() {
-					r.errf("declare: %s: not found\n", name)
-					r.exit.code = 1
-					continue
-				}
-				r.printDeclare(name, vr)
-				continue
-			}
-			if inTemp {
-				// Like Bash, a temporary variable is discarded with its
-				// environment, unless it is exported, made read-only, or
-				// declared as a local variable which starts from its value.
-				if len(modes) == 0 && scope != declLocal {
-					continue
-				}
-			} else if as.Naked && valType != "-n" {
-				// Attributes apply to the variable a nameref refers to.
-				name, vr = r.resolveName(name)
-			}
-			// Like Bash, a new local variable starts without a value,
-			// inheriting only the export attribute.
-			newLocal := scope == declLocal && !inTemp && !r.writeEnv.localInFunc(name)
-			if newLocal {
-				vr = expand.Variable{Exported: vr.Exported}
-			}
-			if as.Naked {
-				switch {
-				case valType == "-n":
-					// A nameref without a target yet; assigning to it
-					// sets the target.
-					vr.Kind, vr.Str = expand.NameRef, ""
-				case valType == "-a" || valType == "-A":
-					var err error
-					if vr, err = r.convertKind(name, vr, valType); err != nil {
-						r.exit.code = 1
-						continue
-					}
-				case newLocal || !vr.Declared():
-					// Like Bash, declare a string variable without a value.
-					vr.Kind = expand.String
-				case inTemp:
-					// Keep the temporary value.
-				default:
-					vr.Kind = expand.KeepValue
-				}
-			} else {
-				var err error
-				if name, vr, err = r.assignVal(name, vr, as, valType); err != nil {
-					r.exit.code = 1
-					continue
-				}
-			}
-			if vr.Kind == expand.NameRef && vr.Str != "" {
-				if r.checkNameRefTarget(cm.Variant.Value, name, vr.Str, false) != nil {
-					r.exit.code = 1
-					continue
-				}
-			}
-			for _, mode := range modes {
-				switch mode {
-				case "-x":
-					vr.Exported = true
-				case "-r":
-					vr.ReadOnly = true
-				}
-			}
-			if err := r.setVarIn(name, vr, scope); err != nil {
-				r.varErr(fmt.Errorf("%s: %w", cm.Variant.Value, err))
-				r.exit.code = 1
-			}
-		}
-		if !named {
-			r.listDecls(cm.Variant.Value == "local", modes, valType, declQuery)
-		}
+		r.declClause(ctx, cm.Variant.Value, cm.Args, temp)
 	case *syntax.TimeClause:
 		start := time.Now()
 		if cm.Stmt != nil {
@@ -1419,19 +1255,199 @@ func (r *Runner) flattenAssigns(args []*syntax.Assign) iter.Seq[*syntax.Assign] 
 				continue
 			}
 			for _, field := range r.fields(as.Value) {
-				as := &syntax.Assign{}
-				name, val, ok := strings.Cut(field, "=")
-				as.Name = &syntax.Lit{Value: name}
-				if !ok {
-					as.Naked = true
-				} else {
-					as.Value = expandedWord(val)
-				}
-				if !yield(as) {
+				if !yield(fieldAssign(field)) {
 					return
 				}
 			}
 		}
+	}
+}
+
+// fieldAssign splits an expanded field like "name=value" into an assignment,
+// or a naked one if there is no "=".
+func fieldAssign(field string) *syntax.Assign {
+	name, val, ok := strings.Cut(field, "=")
+	as := &syntax.Assign{Name: &syntax.Lit{Value: name}}
+	if !ok {
+		as.Naked = true
+	} else {
+		as.Value = expandedWord(val)
+	}
+	return as
+}
+
+// letClause evaluates the expressions of a let clause.
+func (r *Runner) letClause(exprs []syntax.ArithmExpr) {
+	var val int
+	for _, expr := range exprs {
+		var err error
+		if val, err = r.arithm(expr); err != nil {
+			break // like Bash, stop at the first error
+		}
+	}
+	r.exit.oneIf(val == 0)
+}
+
+// declClause runs a declaration clause like `declare -x name=value`,
+// where temp holds the variables of its prefix assignments, if any.
+func (r *Runner) declClause(ctx context.Context, variant string, args []*syntax.Assign, temp *overlayEnviron) {
+	scope := declPlain
+	named := false
+	var modes []string
+	valType := ""
+	declQuery := "" // "-f" or "-p" for query mode
+	switch variant {
+	case "declare", "typeset":
+		// When used in a function, "declare" acts as "local"
+		// unless the "-g" option is used.
+		if r.inFunc {
+			scope = declLocal
+		}
+	case "local":
+		if !r.inFunc {
+			r.errf("local: can only be used in a function\n")
+			r.exit.code = 1
+			return
+		}
+		scope = declLocal
+	case "export":
+		modes = append(modes, "-x")
+	case "readonly":
+		modes = append(modes, "-r")
+	case "nameref":
+		valType = "-n"
+	}
+	flagsDone := false
+	for as := range r.flattenAssigns(args) {
+		if r.stop(ctx) {
+			return // like Bash, an error abandons the rest
+		}
+		// Like Bash, flags are only parsed before the first name,
+		// and "--" ends them, so that a name may start with a dash.
+		if !flagsDone && as.Name.Value == "--" {
+			flagsDone = true
+			continue
+		}
+		if fp := (flagParser{remaining: []string{as.Name.Value}, plus: true}); !flagsDone && fp.more() {
+			for fp.more() {
+				switch flag := fp.flag(); flag {
+				case "-x", "-r":
+					modes = append(modes, flag)
+				case "-a", "-A", "-n":
+					valType = flag
+				case "-g":
+					scope = declGlobal
+				case "-f", "-p":
+					declQuery = flag
+				default:
+					r.errf("declare: invalid option %q\n", flag)
+					r.exit.code = 2
+					return
+				}
+			}
+			continue
+		}
+		named, flagsDone = true, true
+		name := as.Name.Value
+		if !syntax.ValidName(name) {
+			arg := name
+			if !as.Naked {
+				arg += "=" + r.literal(as.Value)
+			}
+			r.exit.code = r.invalidIdent(variant, arg)
+			continue
+		}
+		if declQuery == "-f" {
+			// declare -f name: print function definition.
+			// Bash silently returns exit 1 for missing functions.
+			if body := r.Funcs[name]; body != nil {
+				r.outf("%s()\n", name)
+				syntax.NewPrinter().Print(r.stdout, body)
+				r.out("\n")
+			} else {
+				r.exit.code = 1
+			}
+			continue
+		}
+		vr, inTemp := temp.own(name)
+		if !inTemp {
+			vr = r.lookupVar(name)
+		}
+		if declQuery == "-p" {
+			// declare -p name: print variable with attributes.
+			if !vr.Declared() {
+				r.errf("declare: %s: not found\n", name)
+				r.exit.code = 1
+				continue
+			}
+			r.printDeclare(name, vr)
+			continue
+		}
+		if inTemp {
+			// Like Bash, a temporary variable is discarded with its
+			// environment, unless it is exported, made read-only, or
+			// declared as a local variable which starts from its value.
+			if len(modes) == 0 && scope != declLocal {
+				continue
+			}
+		} else if as.Naked && valType != "-n" {
+			// Attributes apply to the variable a nameref refers to.
+			name, vr = r.resolveName(name)
+		}
+		// Like Bash, a new local variable starts without a value,
+		// inheriting only the export attribute.
+		newLocal := scope == declLocal && !inTemp && !r.writeEnv.localInFunc(name)
+		if newLocal {
+			vr = expand.Variable{Exported: vr.Exported}
+		}
+		if as.Naked {
+			switch {
+			case valType == "-n":
+				// A nameref without a target yet; assigning to it
+				// sets the target.
+				vr.Kind, vr.Str = expand.NameRef, ""
+			case valType == "-a" || valType == "-A":
+				var err error
+				if vr, err = r.convertKind(name, vr, valType); err != nil {
+					r.exit.code = 1
+					continue
+				}
+			case newLocal || !vr.Declared():
+				// Like Bash, declare a string variable without a value.
+				vr.Kind = expand.String
+			case inTemp:
+				// Keep the temporary value.
+			default:
+				vr.Kind = expand.KeepValue
+			}
+		} else {
+			var err error
+			if name, vr, err = r.assignVal(name, vr, as, valType); err != nil {
+				r.exit.code = 1
+				continue
+			}
+		}
+		if vr.Kind == expand.NameRef && vr.Str != "" {
+			if r.checkNameRefTarget(variant, name, vr.Str, false) != nil {
+				r.exit.code = 1
+				continue
+			}
+		}
+		for _, mode := range modes {
+			switch mode {
+			case "-x":
+				vr.Exported = true
+			case "-r":
+				vr.ReadOnly = true
+			}
+		}
+		if err := r.setVarIn(name, vr, scope); err != nil {
+			r.varErr(fmt.Errorf("%s: %w", variant, err))
+			r.exit.code = 1
+		}
+	}
+	if !named {
+		r.listDecls(variant == "local", modes, valType, declQuery)
 	}
 }
 
