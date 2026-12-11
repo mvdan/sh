@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"golang.org/x/term"
@@ -52,6 +53,25 @@ func (r *Runner) bashTest(ctx context.Context, expr syntax.TestExpr, classic boo
 				return "1"
 			}
 			return ""
+		case syntax.TsEql, syntax.TsNeq, syntax.TsLeq, syntax.TsGeq, syntax.TsLss, syntax.TsGtr:
+			if classic {
+				break
+			}
+			// Unlike test and [, the operands of [[ are arithmetic expressions,
+			// evaluated once both are expanded, like in Bash.
+			xs, ys := r.bashTest(ctx, x.X, classic), r.bashTest(ctx, x.Y, classic)
+			left, ok := r.testArithm(xs)
+			if !ok {
+				return ""
+			}
+			right, ok := r.testArithm(ys)
+			if !ok {
+				return ""
+			}
+			if arithmTest(x.Op, left, right) {
+				return "1"
+			}
+			return ""
 		}
 		if r.binTest(ctx, x.Op, r.bashTest(ctx, x.X, classic), r.bashTest(ctx, x.Y, classic)) {
 			return "1"
@@ -64,6 +84,40 @@ func (r *Runner) bashTest(ctx context.Context, expr syntax.TestExpr, classic boo
 		return ""
 	}
 	return ""
+}
+
+// testArithm evaluates an expanded operand of [[ -eq and the like.
+// Like in Bash, an error makes the comparison false, unless it abandons
+// the current commands like an expansion error.
+func (r *Runner) testArithm(s string) (int64, bool) {
+	// Keep 64 bits for decimal numbers like $SRANDOM on 32-bit platforms.
+	if n, err := strconv.ParseInt(s, 10, 64); err == nil && strconv.FormatInt(n, 10) == s {
+		return n, true
+	}
+	n, err := expand.Arithm(r.ecfg, expandedWord(s))
+	if err != nil {
+		r.arithmErr(err)
+		return 0, false
+	}
+	return int64(n), true
+}
+
+// arithmTest compares two integers with an operator like -eq.
+func arithmTest(op syntax.BinTestOperator, x, y int64) bool {
+	switch op {
+	case syntax.TsEql:
+		return x == y
+	case syntax.TsNeq:
+		return x != y
+	case syntax.TsLeq:
+		return x <= y
+	case syntax.TsGeq:
+		return x >= y
+	case syntax.TsLss:
+		return x < y
+	default: // syntax.TsGtr
+		return x > y
+	}
 }
 
 // regexpWord expands the right-hand side of [[ str =~ regexp ]]. Like in
@@ -142,18 +196,8 @@ func (r *Runner) binTest(ctx context.Context, op syntax.BinTestOperator, x, y st
 			return false
 		}
 		return os.SameFile(info1, info2)
-	case syntax.TsEql:
-		return atoi(x) == atoi(y)
-	case syntax.TsNeq:
-		return atoi(x) != atoi(y)
-	case syntax.TsLeq:
-		return atoi(x) <= atoi(y)
-	case syntax.TsGeq:
-		return atoi(x) >= atoi(y)
-	case syntax.TsLss:
-		return atoi(x) < atoi(y)
-	case syntax.TsGtr:
-		return atoi(x) > atoi(y)
+	case syntax.TsEql, syntax.TsNeq, syntax.TsLeq, syntax.TsGeq, syntax.TsLss, syntax.TsGtr:
+		return arithmTest(op, atoi(x), atoi(y))
 	case syntax.AndTest:
 		return x != "" && y != ""
 	case syntax.OrTest:

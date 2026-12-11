@@ -255,19 +255,27 @@ func (r *Runner) expandErr(err error) {
 // returned too.
 func (r *Runner) arithm(expr syntax.ArithmExpr) (int, error) {
 	n, err := expand.Arithm(r.ecfg, expr)
+	if err != nil && r.arithmErr(err) {
+		// Unlike an expansion, the arithmetic command ((i=3)) and let
+		// fail without exiting the shell when evaluating the expression.
+		r.exit.code = 1
+	}
+	return n, err
+}
+
+// arithmErr reports an arithmetic error, returning false if it abandons
+// the current commands like an expansion error.
+func (r *Runner) arithmErr(err error) bool {
 	_, expandErr := errors.AsType[internal.ArithmExpandError](err)
 	_, fatal := errors.AsType[internal.FatalError](err)
 	if expandErr || fatal {
 		// Expanding a word like ${x:?msg} fails like in any expansion,
 		// as does an error in a subscript like a[1/0].
 		r.expandErr(err)
-	} else if err != nil {
-		// Unlike an expansion, the arithmetic command ((i=3)) and let
-		// fail without exiting the shell when evaluating the expression.
-		r.errf("%v\n", err)
-		r.exit.code = 1
+		return false
 	}
-	return n, err
+	r.errf("%v\n", err)
+	return true
 }
 
 // subscript evaluates the subscript of an indexed array element, like i+1
