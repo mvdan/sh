@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"mvdan.cc/sh/v3/internal"
+	"mvdan.cc/sh/v3/internal/arithm"
 	"mvdan.cc/sh/v3/syntax"
 )
 
@@ -30,6 +31,9 @@ func Arithm(cfg *Config, expr syntax.ArithmExpr) (int, error) {
 // arithmExp evaluates an expression within an expansion like $((expr)) or
 // ${x:offset}, where any error is fatal, unlike in an arithmetic command.
 func (e *expander) arithmExp(expr syntax.ArithmExpr) (int, error) {
+	if err := arithm.CheckQuotes(expr); err != nil {
+		return 0, internal.Fatal(err)
+	}
 	n, err := e.arithm(expr)
 	return n, internal.Fatal(err)
 }

@@ -24,6 +24,7 @@ import (
 
 	"mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/internal"
+	"mvdan.cc/sh/v3/internal/arithm"
 	"mvdan.cc/sh/v3/pattern"
 	"mvdan.cc/sh/v3/syntax"
 )
@@ -276,6 +277,18 @@ func (r *Runner) arithmErr(err error) bool {
 	}
 	r.errf("%v\n", err)
 	return true
+}
+
+// arithmCmd is like [Runner.arithm] for an arithmetic command like ((expr))
+// or a C-style for loop, whose expression follows double-quote rules.
+func (r *Runner) arithmCmd(expr syntax.ArithmExpr) int {
+	if err := arithm.CheckQuotes(expr); err != nil {
+		r.errf("%v\n", err)
+		r.exit.code = 1
+		return 0
+	}
+	n, _ := r.arithm(expr)
+	return n
 }
 
 // subscript evaluates the subscript of an indexed array element, like i+1
@@ -967,11 +980,11 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 			}
 		case *syntax.CStyleLoop:
 			if y.Init != nil {
-				r.arithm(y.Init)
+				r.arithmCmd(y.Init)
 			}
 			for {
 				if y.Cond != nil {
-					if n, _ := r.arithm(y.Cond); n == 0 {
+					if r.arithmCmd(y.Cond) == 0 {
 						break
 					}
 				}
@@ -979,7 +992,7 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 					break
 				}
 				if y.Post != nil {
-					r.arithm(y.Post)
+					r.arithmCmd(y.Post)
 				}
 			}
 		}
@@ -996,8 +1009,7 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 			r.unsupported()
 			break
 		}
-		n, _ := r.arithm(cm.X)
-		r.exit.oneIf(n == 0)
+		r.exit.oneIf(r.arithmCmd(cm.X) == 0)
 	case *syntax.LetClause:
 		if trace != nil {
 			trace.string("let")

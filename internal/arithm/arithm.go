@@ -6,7 +6,11 @@
 // which cannot import syntax as the syntax tests import it.
 package arithm
 
-import "mvdan.cc/sh/v3/syntax"
+import (
+	"fmt"
+
+	"mvdan.cc/sh/v3/syntax"
+)
 
 // Word rebuilds the word which an arithmetic expression was parsed from.
 // Bash expands an associative array subscript as a word, but an unquoted
@@ -42,4 +46,33 @@ func appendParts(parts []syntax.WordPart, expr syntax.ArithmExpr) []syntax.WordP
 		parts = append(appendParts(parts, expr.X), &syntax.SglQuoted{Value: ")"})
 	}
 	return parts
+}
+
+// CheckQuotes reports an error for a single-quoted part in the words of expr,
+// outside of nested expansions and subscripts. Bash expands an arithmetic
+// expression like a double-quoted string, so `$(( '1' + 1 ))` is a syntax
+// error. It does not apply to the arguments of let, which are shell words.
+func CheckQuotes(expr syntax.ArithmExpr) error {
+	switch expr := expr.(type) {
+	case *syntax.Word:
+		for _, part := range expr.Parts {
+			if sq, ok := part.(*syntax.SglQuoted); ok {
+				quoted := "'" + sq.Value + "'"
+				if sq.Dollar {
+					quoted = "$" + quoted
+				}
+				return fmt.Errorf("%s: arithmetic syntax error: operand expected", quoted)
+			}
+		}
+	case *syntax.BinaryArithm:
+		if err := CheckQuotes(expr.X); err != nil {
+			return err
+		}
+		return CheckQuotes(expr.Y)
+	case *syntax.UnaryArithm:
+		return CheckQuotes(expr.X)
+	case *syntax.ParenArithm:
+		return CheckQuotes(expr.X)
+	}
+	return nil
 }
