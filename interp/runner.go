@@ -548,17 +548,20 @@ func (r *Runner) dropUnusedHolds(n int) int {
 	return len(kept)
 }
 
-// execStarted closes [Runner.execHolds] once a program inherits them,
-// like a forking shell, so that e.g. a pipe's reader sees EOF in time.
-func (r *Runner) execStarted() {
-	// A middleware may use the files after calling the next handler.
-	if r.execHandlerIsDefault {
-		for _, h := range r.execHolds {
-			// Unless shared, e.g. with a process substitution.
-			// Closing an [os.File] again on release is a no-op.
-			if h.users.Load() == 1 {
-				h.closer.Close()
-			}
+// execStarted closes [Runner.execHolds] once a program started with the given
+// streams inherits them, like a forking shell, so that e.g. a pipe's reader
+// sees EOF in time.
+func (r *Runner) execStarted(stdin io.Reader, stdout, stderr io.Writer) {
+	for _, h := range r.execHolds {
+		// Unless shared, e.g. with a process substitution.
+		// Closing an [os.File] again on release is a no-op.
+		if h.users.Load() != 1 {
+			continue
+		}
+		// A middleware which replaced a stream, such as to capture output,
+		// may use the file after calling the next handler.
+		if r.execHandlerIsDefault || h.file == any(stdin) || h.file == any(stdout) || h.file == any(stderr) {
+			h.closer.Close()
 		}
 	}
 	r.execHolds = nil

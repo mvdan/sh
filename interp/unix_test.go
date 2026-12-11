@@ -298,10 +298,9 @@ func TestENOEXECHandlers(t *testing.T) {
 	qt.Assert(t, qt.DeepEquals(log, []string{"exec ./script", "open file", "exec cat"}))
 }
 
-// TestExecMiddlewareInheritedFiles checks whether the shell closes its copies
-// of the pipe ends which a program inherits when exec middlewares are set.
-// It keeps them until the program exits, so the other side of the pipe
-// does not see EOF or SIGPIPE in time.
+// TestExecMiddlewareInheritedFiles checks that the shell closes its copies of
+// the pipe ends which a program inherits when exec middlewares are set,
+// but not those which a middleware replaced and may use after calling next.
 func TestExecMiddlewareInheritedFiles(t *testing.T) {
 	t.Parallel()
 	passThrough := func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
@@ -313,8 +312,8 @@ func TestExecMiddlewareInheritedFiles(t *testing.T) {
 		middleware func(interp.ExecHandlerFunc) interp.ExecHandlerFunc
 		src, want  string
 	}{
-		{passThrough, "sh -c 'exec >/dev/null; " + waitMarker + "' | { cat; >marker; }", ""},
-		{passThrough, "{ yes; >marker; } | sh -c 'exec </dev/null; " + waitMarker + "'", "Runner.Run error: exit status 1"},
+		{passThrough, "sh -c 'exec >/dev/null; " + waitMarker + "' | { cat; >marker; }", "seen\n"},
+		{passThrough, "{ yes; >marker; } | sh -c 'exec </dev/null; " + waitMarker + "'", "seen\n"},
 		{execCaptureStdout, `sh -c 'echo foo' | { read -r x; echo "$x"; }`, "captured: \"foo\\n\"\n"},
 	}
 	for _, test := range tests {

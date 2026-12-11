@@ -206,7 +206,7 @@ func DefaultExecHandler(killTimeout time.Duration) ExecHandlerFunc {
 		}
 		if err == nil {
 			hc.runner.reportBgStart(cmd.Process.Pid)
-			hc.runner.execStarted()
+			hc.runner.execStarted(cmd.Stdin, cmd.Stdout, cmd.Stderr)
 			err = cmd.Wait()
 		}
 

@@ -753,6 +753,10 @@ func ExecHandler(f ExecHandlerFunc) RunnerOption {
 // The last exec handler is always [DefaultExecHandler](2 * time.Second).
 // It only runs if every middleware calls "next", so a middleware which
 // never does replaces it, along with any middlewares after it.
+//
+// Once a program starts, the shell closes its copies of the files which the
+// program inherited, like a forking shell, so a middleware must not use them
+// after calling "next"; it can pass "next" other streams via [WithHandlerContext].
 func ExecHandlers(middlewares ...func(next ExecHandlerFunc) ExecHandlerFunc) RunnerOption {
 	return func(r *Runner) error {
 		r.execHandlerIsDefault = false
