@@ -1686,32 +1686,65 @@ func (r *Runner) redir(ctx context.Context, rd *syntax.Redirect) (*stmtHold, err
 	default:
 		return nil, fmt.Errorf("unhandled redirect op: %v", rd.Op)
 	}
-	mode := os.O_RDONLY
-	switch rd.Op {
-	case syntax.AppOut, syntax.AppAll:
-		mode = os.O_WRONLY | os.O_CREATE | os.O_APPEND
-	case syntax.RdrOut, syntax.RdrAll:
-		mode = os.O_WRONLY | os.O_CREATE | os.O_TRUNC
-	}
-	f, err := r.open(ctx, arg, mode, 0o666)
-	if err != nil {
-		return nil, err
-	}
-	switch rd.Op {
-	case syntax.RdrIn:
+	// Like Bash on systems without these files, duplicate the shell's streams.
+	var out io.Writer
+	var hold *stmtHold
+	switch fd := devFD(arg); {
+	case rd.Op == syntax.RdrIn:
+		if fd == 0 && r.stdin != nil {
+			return nil, nil
+		}
+		f, err := r.open(ctx, arg, os.O_RDONLY, 0o666)
+		if err != nil {
+			return nil, err
+		}
 		stdin, err := newStdinFile(f)
 		if err != nil {
 			return nil, err
 		}
 		r.stdin = stdin
 		return r.hold(f, stdin), nil
-	case syntax.RdrOut, syntax.AppOut:
-		*orig = f
-	case syntax.RdrAll, syntax.AppAll:
-		r.stdout = f
-		r.stderr = f
+	case fd == 1:
+		out = r.stdout
+	case fd == 2:
+		out = r.stderr
+	default:
+		mode := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+		if rd.Op == syntax.AppOut || rd.Op == syntax.AppAll {
+			mode = os.O_WRONLY | os.O_CREATE | os.O_APPEND
+		}
+		f, err := r.open(ctx, arg, mode, 0o666)
+		if err != nil {
+			return nil, err
+		}
+		out, hold = f, r.hold(f, f)
 	}
-	return r.hold(f, f), nil
+	switch rd.Op {
+	case syntax.RdrOut, syntax.AppOut:
+		*orig = out
+	case syntax.RdrAll, syntax.AppAll:
+		r.stdout, r.stderr = out, out
+	}
+	return hold, nil
+}
+
+// devFD returns the file descriptor which a path like /dev/stdout
+// or /dev/fd/3 refers to, or -1 if it refers to none.
+func devFD(path string) int {
+	switch path {
+	case "/dev/stdin":
+		return 0
+	case "/dev/stdout":
+		return 1
+	case "/dev/stderr":
+		return 2
+	}
+	if s, ok := strings.CutPrefix(path, "/dev/fd/"); ok {
+		if fd, err := strconv.Atoi(s); err == nil && fd >= 0 {
+			return fd
+		}
+	}
+	return -1
 }
 
 func (r *Runner) loopStmtsBroken(ctx context.Context, stmts []*syntax.Stmt) bool {
@@ -1816,6 +1849,18 @@ func (r *Runner) open(ctx context.Context, path string, flags int, mode os.FileM
 	if open := r.procSubsts.lookup(path); open != nil {
 		return open(ctx, flags)
 	}
+	if path == "/dev/null" {
+		// Not every filesystem has one, such as on Windows or a virtual one.
+		return openDevNull(flags)
+	}
+	if fd := devFD(path); fd >= 0 {
+		// Such as `source /dev/stdin`; redirections are handled by [Runner.redir].
+		// Never open the files of the process, which are not the shell's.
+		if fd == 0 && flags == os.O_RDONLY && r.stdin != nil {
+			return readNopCloser{r.stdin}, nil
+		}
+		return nil, &os.PathError{Op: "open", Path: path, Err: errors.New("bad file descriptor")}
+	}
 
 	mode &^= r.umask // like bash, apply the shell's umask to created files
 	f, err := r.openHandler(r.handlerCtx(ctx, handlerKindOpen, todoPos), path, flags, mode)
@@ -1829,6 +1874,23 @@ func (r *Runner) open(ctx context.Context, path string, flags int, mode os.FileM
 	}
 	return nil, err
 }
+
+// openDevNull opens the null device, which is NUL on Windows.
+func openDevNull(flag int) (io.ReadWriteCloser, error) {
+	// Truncating NUL fails under Wine, which reports it as existing with O_CREATE,
+	// and on Windows without O_CREATE; see https://go.dev/issue/71752.
+	f, err := os.OpenFile(os.DevNull, flag&^os.O_TRUNC, 0)
+	if err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+// readNopCloser reads from the shell's stdin, which it must not close.
+type readNopCloser struct{ io.Reader }
+
+func (readNopCloser) Write([]byte) (int, error) { return 0, os.ErrInvalid }
+func (readNopCloser) Close() error              { return nil }
 
 func (r *Runner) stat(ctx context.Context, name string) (fs.FileInfo, error) {
 	path := absPath(r.Dir, name)

@@ -110,7 +110,6 @@ func ExampleOpenHandler() {
 		if path == "/etc/hostname" {
 			return nopWriterCloser{strings.NewReader("mymachine")}, nil
 		}
-		// DefaultOpenHandler already redirects /dev/null to NUL on Windows.
 		return interp.DefaultOpenHandler()(ctx, path, flag, perm)
 	}
 	runner, _ := interp.New(

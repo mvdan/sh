@@ -410,6 +410,8 @@ func pathExts(env expand.Environ) []string {
 // It is called for all files that are opened directly by the shell,
 // such as in redirects, except for the paths of active process substitutions,
 // which are opened via [ProcSubstFile.OpenConsumer].
+// The shell handles /dev/null, /dev/stdin, /dev/stdout, /dev/stderr,
+// and /dev/fd/N itself, so they do not reach this handler.
 // The context includes a [HandlerContext] value.
 // Files opened by executed programs are not included.
 //
@@ -429,18 +431,10 @@ type OpenHandlerFunc func(ctx context.Context, path string, flag int, perm os.Fi
 
 // DefaultOpenHandler returns the [OpenHandlerFunc] used by default.
 // It uses [os.OpenFile] to open files.
-//
-// For the sake of portability, /dev/null opens NUL on Windows.
 func DefaultOpenHandler() OpenHandlerFunc {
 	return func(ctx context.Context, path string, flag int, perm os.FileMode) (io.ReadWriteCloser, error) {
 		mc := HandlerCtx(ctx)
-		if runtime.GOOS == "windows" && path == "/dev/null" {
-			path = "NUL"
-			// Note that even though https://go.dev/issue/71752 was resolved for Windows,
-			// the workaround here seems to still be required for Wine as of 10.14.
-			// TODO(mvdan): Why? Is this Wine's fault?
-			flag &^= os.O_TRUNC
-		} else if path != "" && !filepath.IsAbs(path) {
+		if path != "" && !filepath.IsAbs(path) {
 			path = filepath.Join(mc.Dir, path)
 		}
 		return os.OpenFile(path, flag, perm)
