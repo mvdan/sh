@@ -7870,6 +7870,10 @@ func TestRunnerSubshell(t *testing.T) {
 	if want, got := "modified", r3.Vars["CHILD"].String(); got != want {
 		t.Fatalf("wrong output:\nwant: %q\ngot:  %q", want, got)
 	}
+
+	// A copy's Vars is empty rather than holding the original's variables.
+	r4 := r1.Subshell()
+	qt.Assert(t, qt.Equals(r4.Vars["PARENT"].String(), ""))
 }
 
 func TestRunnerSubshellReset(t *testing.T) {
