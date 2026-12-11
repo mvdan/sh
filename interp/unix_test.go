@@ -9,11 +9,13 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -259,4 +261,40 @@ func TestBackgroundENOEXEC(t *testing.T) {
 	out, err := os.ReadFile(filepath.Join(dir, "out"))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.Equals(string(out), "late\n"))
+}
+
+// TestENOEXECHandlers checks which handlers see the commands of a script
+// without a shebang line, which runs in a nested shell. That shell uses the
+// default handlers rather than those of the runner which ran it.
+func TestENOEXECHandlers(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	script := filepath.Join(dir, "script")
+	qt.Assert(t, qt.IsNil(os.WriteFile(script, []byte("echo foo >file\ncat file\n"), 0o755)))
+	var mu sync.Mutex
+	var log []string
+	logf := func(format string, args ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		log = append(log, fmt.Sprintf(format, args...))
+	}
+	var buf bytes.Buffer
+	runner, err := interp.New(
+		interp.Dir(dir),
+		interp.StdIO(nil, &buf, &buf),
+		interp.ExecHandlers(func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+			return func(ctx context.Context, args []string) error {
+				logf("exec %s", args[0])
+				return next(ctx, args)
+			}
+		}),
+		interp.OpenHandler(func(ctx context.Context, path string, flag int, perm os.FileMode) (io.ReadWriteCloser, error) {
+			logf("open %s", filepath.Base(path))
+			return interp.DefaultOpenHandler()(ctx, path, flag, perm)
+		}),
+	)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.IsNil(runner.Run(t.Context(), parse(t, nil, "./script"))))
+	qt.Assert(t, qt.Equals(buf.String(), "foo\n"))
+	qt.Assert(t, qt.DeepEquals(log, []string{"exec ./script"}))
 }
