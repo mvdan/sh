@@ -297,3 +297,40 @@ func TestENOEXECHandlers(t *testing.T) {
 	qt.Assert(t, qt.Equals(buf.String(), "foo\n"))
 	qt.Assert(t, qt.DeepEquals(log, []string{"exec ./script", "open file", "exec cat"}))
 }
+
+// TestExecMiddlewareInheritedFiles checks whether the shell closes its copies
+// of the pipe ends which a program inherits when exec middlewares are set.
+// It keeps them until the program exits, so the other side of the pipe
+// does not see EOF or SIGPIPE in time.
+func TestExecMiddlewareInheritedFiles(t *testing.T) {
+	t.Parallel()
+	passThrough := func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+		return func(ctx context.Context, args []string) error {
+			return next(ctx, args)
+		}
+	}
+	tests := []struct {
+		middleware func(interp.ExecHandlerFunc) interp.ExecHandlerFunc
+		src, want  string
+	}{
+		{passThrough, "sh -c 'exec >/dev/null; " + waitMarker + "' | { cat; >marker; }", ""},
+		{passThrough, "{ yes; >marker; } | sh -c 'exec </dev/null; " + waitMarker + "'", "Runner.Run error: exit status 1"},
+		{execCaptureStdout, `sh -c 'echo foo' | { read -r x; echo "$x"; }`, "captured: \"foo\\n\"\n"},
+	}
+	for _, test := range tests {
+		t.Run("", func(t *testing.T) {
+			t.Parallel()
+			var cb concBuffer
+			r, err := interp.New(
+				interp.Dir(t.TempDir()),
+				interp.StdIO(nil, &cb, &cb),
+				interp.ExecHandlers(test.middleware),
+			)
+			qt.Assert(t, qt.IsNil(err))
+			if err := r.Run(t.Context(), parse(t, nil, test.src)); err != nil {
+				fmt.Fprintf(&cb, "Runner.Run error: %v", err)
+			}
+			qt.Assert(t, qt.Equals(cb.String(), test.want))
+		})
+	}
+}
