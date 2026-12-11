@@ -263,9 +263,8 @@ func TestBackgroundENOEXEC(t *testing.T) {
 	qt.Assert(t, qt.Equals(string(out), "late\n"))
 }
 
-// TestENOEXECHandlers checks which handlers see the commands of a script
-// without a shebang line, which runs in a nested shell. That shell uses the
-// default handlers rather than those of the runner which ran it.
+// TestENOEXECHandlers checks that a script without a shebang line, which runs
+// in a nested shell, keeps the handlers of the runner which ran it.
 func TestENOEXECHandlers(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -296,5 +295,5 @@ func TestENOEXECHandlers(t *testing.T) {
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.IsNil(runner.Run(t.Context(), parse(t, nil, "./script"))))
 	qt.Assert(t, qt.Equals(buf.String(), "foo\n"))
-	qt.Assert(t, qt.DeepEquals(log, []string{"exec ./script"}))
+	qt.Assert(t, qt.DeepEquals(log, []string{"exec ./script", "open file", "exec cat"}))
 }

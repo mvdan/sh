@@ -155,8 +155,9 @@ type ExecHandlerFunc func(ctx context.Context, args []string) error
 // [Runner] defaults to a killTimeout of 2 seconds.
 //
 // On Unix, a file which fails to execute with ENOEXEC, such as a script
-// without a shebang line, is run as a shell script with a new [Runner]
-// using default options and handlers, like other shells do.
+// without a shebang line, is run as a shell script with a new [Runner],
+// like other shells do. It uses default options, but keeps the caller's
+// handlers and exec middlewares.
 //
 // TODO: perhaps intercept shell shebangs such as "#!/bin/sh" as well.
 func DefaultExecHandler(killTimeout time.Duration) ExecHandlerFunc {
@@ -201,7 +202,7 @@ func DefaultExecHandler(killTimeout time.Duration) ExecHandlerFunc {
 			// execute with ENOEXEC, such as a script without a shebang line,
 			// as a shell script with a new copy of the shell.
 			hc.runner.reportBgStart(0) // the nested shell isn't one program
-			return runScriptENOEXEC(ctx, hc, killTimeout, path, args)
+			return runScriptENOEXEC(ctx, hc, path, args)
 		}
 		if err == nil {
 			hc.runner.reportBgStart(cmd.Process.Pid)
@@ -244,8 +245,9 @@ func DefaultExecHandler(killTimeout time.Duration) ExecHandlerFunc {
 
 // runScriptENOEXEC runs a file as a shell script with a new shell,
 // as POSIX requires when the kernel fails to execute it with ENOEXEC.
-// The new shell does not inherit functions or unexported variables.
-func runScriptENOEXEC(ctx context.Context, hc HandlerContext, killTimeout time.Duration, path string, args []string) error {
+// The new shell keeps the parent's handlers,
+// but not its functions or unexported variables.
+func runScriptENOEXEC(ctx context.Context, hc HandlerContext, path string, args []string) error {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		fmt.Fprintln(hc.Stderr, err)
@@ -267,15 +269,16 @@ func runScriptENOEXEC(ctx context.Context, hc HandlerContext, killTimeout time.D
 		Dir(hc.Dir),
 		Env(expand.ListEnviron(execEnv(hc.Env)...)),
 		StdIO(hc.Stdin, hc.Stdout, hc.Stderr),
-		ExecHandler(DefaultExecHandler(killTimeout)),
 	)
 	if err != nil {
 		return err
 	}
+	parent := hc.runner
+	r.handlers = parent.handlers // including its exec middlewares
 	r.Params = args[1:]
-	r.bgJobs = hc.runner.bgJobs          // its background jobs may outlive it too
-	r.jobsCtx = hc.runner.jobsCtx        // and follow the same context
-	r.holds = hc.runner.inheritedHolds() // and they inherit the caller's files
+	r.bgJobs = parent.bgJobs          // its background jobs may outlive it too
+	r.jobsCtx = parent.jobsCtx        // and follow the same context
+	r.holds = parent.inheritedHolds() // and they inherit the caller's files
 	return r.Run(ctx, file)
 }
 
