@@ -104,39 +104,12 @@ type Runner struct {
 	// with a parent shell; see [Runner.subshell].
 	sharedFuncs, sharedAlias bool
 
-	// callHandler is a function allowing to replace a simple command's
-	// arguments. It may be nil.
-	callHandler CallHandlerFunc
-
-	// execHandler is responsible for executing programs. It must not be nil.
-	execHandler ExecHandlerFunc
+	handlers
 
 	// execMiddlewares grows with calls to [ExecHandlers],
 	// and is used to construct execHandler when Reset is first called.
 	// The slice is needed to preserve the relative order of middlewares.
 	execMiddlewares []func(ExecHandlerFunc) ExecHandlerFunc
-
-	// execHandlerIsDefault records whether execHandler is [DefaultExecHandler]
-	// with no middleware, in which case background statements can expect it
-	// to report a started process via [Runner.reportBgStart].
-	execHandlerIsDefault bool
-
-	// openHandler is a function responsible for opening files. It must not be nil.
-	openHandler OpenHandlerFunc
-
-	// readDirHandler is a function responsible for reading directories during
-	// glob expansion. It must be non-nil.
-	readDirHandler ReadDirHandlerFunc2
-
-	// statHandler is a function responsible for getting file stat. It must be non-nil.
-	statHandler StatHandlerFunc
-
-	// accessHandler is a function responsible for checking file access. It must be non-nil.
-	accessHandler AccessHandlerFunc
-
-	// procSubstHandler is a function responsible for setting up process
-	// substitutions. It must be non-nil.
-	procSubstHandler ProcSubstHandlerFunc
 
 	// holds are held by the statements being run here or by a parent;
 	// see [stmtHold]. Only a background subshell acquires its own.
@@ -275,6 +248,24 @@ type Runner struct {
 	// Fake signal callbacks
 	callbackErr  string
 	callbackExit string
+}
+
+// handlers are the handler functions of a [Runner],
+// which its subshells and nested shells keep.
+// All of them but callHandler must be non-nil.
+type handlers struct {
+	callHandler      CallHandlerFunc
+	execHandler      ExecHandlerFunc
+	openHandler      OpenHandlerFunc
+	readDirHandler   ReadDirHandlerFunc2
+	statHandler      StatHandlerFunc
+	accessHandler    AccessHandlerFunc
+	procSubstHandler ProcSubstHandlerFunc
+
+	// execHandlerIsDefault records whether execHandler is [DefaultExecHandler]
+	// with no middleware, in which case background statements can expect it
+	// to report a started process via [Runner.reportBgStart].
+	execHandlerIsDefault bool
 }
 
 // exitStatus holds the state of the shell after running one command.
@@ -457,15 +448,17 @@ func (a alias) String() string {
 // standard output writer means that the output will be discarded.
 func New(opts ...RunnerOption) (*Runner, error) {
 	r := &Runner{
-		usedNew:              true,
-		execHandlerIsDefault: true,
-		openHandler:          DefaultOpenHandler(),
-		readDirHandler:       DefaultReadDirHandler2(),
-		statHandler:          DefaultStatHandler(),
-		accessHandler:        DefaultAccessHandler(),
-		procSubstHandler:     DefaultProcSubstHandler(),
-		procSubsts:           &procSubstRegistry{},
-		bgJobs:               new(sync.WaitGroup),
+		usedNew: true,
+		handlers: handlers{
+			execHandlerIsDefault: true,
+			openHandler:          DefaultOpenHandler(),
+			readDirHandler:       DefaultReadDirHandler2(),
+			statHandler:          DefaultStatHandler(),
+			accessHandler:        DefaultAccessHandler(),
+			procSubstHandler:     DefaultProcSubstHandler(),
+		},
+		procSubsts: &procSubstRegistry{},
+		bgJobs:     new(sync.WaitGroup),
 
 		// Options like Params("-o") may print before StdIO is applied.
 		stdout: io.Discard,
@@ -1128,21 +1121,14 @@ func (r *Runner) Reset() {
 	}
 	// reset the internal state
 	*r = Runner{
-		Env:                  r.Env,
-		tempDir:              r.tempDir,
-		umask:                0o022,
-		callHandler:          r.callHandler,
-		execHandler:          r.execHandler,
-		execHandlerIsDefault: r.execHandlerIsDefault,
-		openHandler:          r.openHandler,
-		readDirHandler:       r.readDirHandler,
-		statHandler:          r.statHandler,
-		accessHandler:        r.accessHandler,
-		procSubstHandler:     r.procSubstHandler,
-		procSubsts:           r.procSubsts,
-		bgJobs:               r.bgJobs,
-		jobsCtx:              r.jobsCtx,
-		holds:                r.holds, // only set mid-statement, for a nested shell
+		Env:        r.Env,
+		tempDir:    r.tempDir,
+		umask:      0o022,
+		handlers:   r.handlers,
+		procSubsts: r.procSubsts,
+		bgJobs:     r.bgJobs,
+		jobsCtx:    r.jobsCtx,
+		holds:      r.holds, // only set mid-statement, for a nested shell
 
 		// These can be set by functions like [Dir] or [Params], but
 		// builtins can overwrite them; reset the fields to whatever the
@@ -1422,37 +1408,30 @@ func (r *Runner) subshell(background bool) *Runner {
 	// Keep in sync with the Runner type. Manually copy fields, to not copy
 	// sensitive ones like [errgroup.Group], and to do deep copies of slices.
 	r2 := &Runner{
-		Env:                  r.Env,
-		Dir:                  r.Dir,
-		tempDir:              r.tempDir,
-		umask:                r.umask,
-		Params:               r.Params,
-		callHandler:          r.callHandler,
-		execHandler:          r.execHandler,
-		execHandlerIsDefault: r.execHandlerIsDefault,
-		openHandler:          r.openHandler,
-		readDirHandler:       r.readDirHandler,
-		statHandler:          r.statHandler,
-		accessHandler:        r.accessHandler,
-		procSubstHandler:     r.procSubstHandler,
-		procSubsts:           r.procSubsts,
-		bgJobs:               r.bgJobs,
-		jobsCtx:              r.jobsCtx,
-		stdin:                r.stdin,
-		stdout:               r.stdout,
-		stderr:               r.stderr,
-		filename:             r.filename,
-		inFunc:               r.inFunc,
-		inSource:             r.inSource,
-		opts:                 r.opts,
-		usedNew:              r.usedNew,
-		exit:                 r.exit,
-		lastExit:             r.lastExit,
-		callDepth:            r.callDepth,
-		evalDepth:            r.evalDepth,
-		stmtDepth:            r.stmtDepth,
-		holds:                r.inheritedHolds(),
-		cmdSubst:             r.cmdSubst,
+		Env:        r.Env,
+		Dir:        r.Dir,
+		tempDir:    r.tempDir,
+		umask:      r.umask,
+		Params:     r.Params,
+		handlers:   r.handlers,
+		procSubsts: r.procSubsts,
+		bgJobs:     r.bgJobs,
+		jobsCtx:    r.jobsCtx,
+		stdin:      r.stdin,
+		stdout:     r.stdout,
+		stderr:     r.stderr,
+		filename:   r.filename,
+		inFunc:     r.inFunc,
+		inSource:   r.inSource,
+		opts:       r.opts,
+		usedNew:    r.usedNew,
+		exit:       r.exit,
+		lastExit:   r.lastExit,
+		callDepth:  r.callDepth,
+		evalDepth:  r.evalDepth,
+		stmtDepth:  r.stmtDepth,
+		holds:      r.inheritedHolds(),
+		cmdSubst:   r.cmdSubst,
 
 		// Used by Reset, by Run after redirections by the exec builtin,
 		// and by process substitutions.
