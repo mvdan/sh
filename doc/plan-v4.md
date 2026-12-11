@@ -1899,9 +1899,6 @@ Interpreter:
   `/dev/null` to the shell's own streams;
 - resolving `..` after a symlink like the kernel does, as in
   `cat <link/../file`, and printing Bash's text for file errors;
-- running `\export foo=bar`, `command export foo=bar`, and the other
-  declaration builtins and `let` when not parsed as keywords, which fail
-  as unsupported builtins today (#743);
 - evaluating `[[ 1+1 -eq 2 ]]` as arithmetic, and treating
   `$(( '1' + 1 ))` as an error.
 
