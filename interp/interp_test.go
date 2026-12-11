@@ -1084,17 +1084,17 @@ var runTests = []runTest{
 	},
 
 	// Declaration builtins whose name is not a literal keyword.
-	{`\export foo=bar; $ENV_PROG | grep '^foo='`, "export: unsupported builtin\nexit status 1 #IGNORE declaration builtins are unsupported when not keywords"},
-	{`x="a b=c"; \export $x; declare -p a; echo "$b"; $ENV_PROG | grep -E '^(a|b)='`, "export: unsupported builtin\ndeclare: a: not found\n\nexit status 1 #IGNORE declaration builtins are unsupported when not keywords"},
-	{`x="a b"; \declare v=$x; echo "$v"`, "declare: unsupported builtin\n\n #IGNORE declaration builtins are unsupported when not keywords"},
-	{`c=declare; $c x=1; "let" "y=x*3"; echo $x $y`, "declare: unsupported builtin\nlet: unsupported builtin\n\n #IGNORE declaration builtins are unsupported when not keywords"},
-	{`f() { \local x=1; echo $x; }; f; echo "[$x]"`, "local: unsupported builtin\n\n[]\n #IGNORE declaration builtins are unsupported when not keywords"},
-	{`\readonly r=1; (r=2) 2>/dev/null || echo read-only`, "readonly: unsupported builtin\n #IGNORE declaration builtins are unsupported when not keywords"},
-	{`\typeset -a arr; declare -p arr`, "typeset: unsupported builtin\ndeclare: arr: not found\nexit status 1 #IGNORE declaration builtins are unsupported when not keywords"},
-	{`command export z=5; builtin declare w=7; $ENV_PROG | grep '^z='; echo $w`, "export: unsupported builtin\ndeclare: unsupported builtin\n\n #IGNORE declaration builtins are unsupported when not keywords"},
-	{`x=1 \export x; echo "[$x]"; y=1 \declare y; echo "[$y]"; z=1 command readonly z; echo "[$z]"`, "export: unsupported builtin\n[]\ndeclare: unsupported builtin\n[]\nreadonly: unsupported builtin\n[]\n #IGNORE declaration builtins are unsupported when not keywords"},
-	{`\let 0; echo $?; \let 2>/dev/null; echo $?`, "let: unsupported builtin\n2\n2\n #IGNORE declaration builtins are unsupported when not keywords"},
-	{`\local x=1`, "local: unsupported builtin\nexit status 2 #JUSTERR"},
+	{`\export foo=bar; $ENV_PROG | grep '^foo='`, "foo=bar\n"},
+	{`x="a b=c"; \export $x; declare -p a; echo "$b"; $ENV_PROG | grep -E '^(a|b)='`, "declare -x a\nc\nb=c\n"},
+	{`x="a b"; \declare v=$x; echo "$v"`, "a\n"},
+	{`c=declare; $c x=1; "let" "y=x*3"; echo $x $y`, "1 3\n"},
+	{`f() { \local x=1; echo $x; }; f; echo "[$x]"`, "1\n[]\n"},
+	{`\readonly r=1; (r=2) 2>/dev/null || echo read-only`, "read-only\n"},
+	{`\typeset -a arr; declare -p arr`, "declare -a arr\n"},
+	{`command export z=5; builtin declare w=7; $ENV_PROG | grep '^z='; echo $w`, "z=5\n7\n"},
+	{`x=1 \export x; echo "[$x]"; y=1 \declare y; echo "[$y]"; z=1 command readonly z; echo "[$z]"`, "[1]\n[]\n[1]\n"},
+	{`\let 0; echo $?; \let 2>/dev/null; echo $?`, "1\n1\n"},
+	{`\local x=1`, "local: can only be used in a function\nexit status 1 #JUSTERR"},
 
 	// declare -f and declare -p
 	{

@@ -749,14 +749,16 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 		}
 
 		origEnv := r.writeEnv
+		var temp *overlayEnviron
 		if len(cm.Assigns) > 0 {
-			r.writeEnv = r.prefixAssigns(cm.Assigns)
+			temp = r.prefixAssigns(cm.Assigns)
+			r.writeEnv = temp
 		}
 
 		trace.call(fields)
 		trace.newLineFlush()
 
-		r.call(ctx, cm.Args[0].Pos(), fields)
+		r.call(ctx, cm.Args[0].Pos(), fields, temp)
 		r.writeEnv = origEnv
 	case *syntax.BinaryCmd:
 		switch cm.Op {
@@ -1730,7 +1732,9 @@ func (r *Runner) loopStmtsBroken(ctx context.Context, stmts []*syntax.Stmt) bool
 	return false
 }
 
-func (r *Runner) call(ctx context.Context, pos syntax.Pos, args []string) {
+// call runs a simple command, where temp holds the variables of its
+// prefix assignments, if any.
+func (r *Runner) call(ctx context.Context, pos syntax.Pos, args []string, temp *overlayEnviron) {
 	if r.stop(ctx) {
 		return
 	}
@@ -1774,7 +1778,7 @@ func (r *Runner) call(ctx context.Context, pos syntax.Pos, args []string) {
 		r.execHolds = nil
 		r.reportBgStart(0) // not one external program
 		exiting := r.exit.exiting
-		exit := r.builtin(ctx, pos, name, args[1:])
+		exit := r.builtin(ctx, pos, name, args[1:], temp)
 		if r.exit.exiting && !exiting {
 			// An expansion error within the builtin, like in the subscript
 			// of `unset 'a[1/0]'`, abandons the line or exits the shell.

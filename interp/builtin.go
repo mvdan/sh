@@ -129,8 +129,8 @@ var posixSpecialBuiltins = []string{
 	"readonly", "return", "set", "shift", "source", "times", "trap", "unset",
 }
 
-// declBuiltins are parsed as declaration or let clauses rather than calls,
-// so `enable -n` cannot turn them off.
+// declBuiltins are parsed as declaration or let clauses when their name is
+// a literal word, so `enable -n` refuses to turn them off.
 var declBuiltins = []string{"declare", "export", "let", "local", "readonly", "typeset"}
 
 // bashBuiltin reports whether bash has a builtin by this name, which `enable` lists.
@@ -168,14 +168,15 @@ func (hc HandlerContext) Builtin(ctx context.Context, args []string) error {
 	if hc.kind != handlerKindExec {
 		return fmt.Errorf("HandlerContext.Builtin can only be called via an ExecHandlerFunc")
 	}
-	exit := hc.runner.builtin(ctx, hc.Pos, args[0], args[1:])
+	exit := hc.runner.builtin(ctx, hc.Pos, args[0], args[1:], nil)
 	if exit != (exitStatus{}) {
 		return errBuiltinExitStatus(exit)
 	}
 	return nil
 }
 
-func (r *Runner) builtin(ctx context.Context, pos syntax.Pos, name string, args []string) (exit exitStatus) {
+// builtin runs a builtin, with temp as in [Runner.call].
+func (r *Runner) builtin(ctx context.Context, pos syntax.Pos, name string, args []string, temp *overlayEnviron) (exit exitStatus) {
 	failf := func(code uint8, format string, args ...any) exitStatus {
 		r.errf(format, args...)
 		exit.code = code
@@ -1191,10 +1192,39 @@ dispatch:
 		arrayName, _ = r.resolveName(arrayName)
 		checkVar(r.setVar(arrayName, vr))
 
+	case "declare", "export", "local", "readonly", "typeset":
+		return r.declBuiltin(ctx, name, args, temp)
+	case "let":
+		if len(args) == 0 {
+			return failf(1, "let: expression expected\n")
+		}
+		exprs := make([]syntax.ArithmExpr, len(args))
+		for i, arg := range args {
+			exprs[i] = expandedWord(arg)
+		}
+		r.exit = exitStatus{}
+		r.letClause(exprs)
+		return r.exit
 	default:
 		return failf(2, "%s: unsupported builtin\n", name)
 	}
 	return exit
+}
+
+// declBuiltin runs a declaration builtin not parsed as a [syntax.DeclClause],
+// such as `\export` or `$cmd`, whose arguments are plain words.
+// Its prefix assignments in temp work like in a declaration clause.
+func (r *Runner) declBuiltin(ctx context.Context, name string, args []string, temp *overlayEnviron) exitStatus {
+	if temp != nil {
+		r.writeEnv = temp.up()
+	}
+	assigns := make([]*syntax.Assign, len(args))
+	for i, arg := range args {
+		assigns[i] = fieldAssign(arg)
+	}
+	r.exit = exitStatus{}
+	r.declClause(ctx, name, assigns, temp)
+	return r.exit
 }
 
 // mapfileSplit returns a suitable Split function for a [bufio.Scanner];
