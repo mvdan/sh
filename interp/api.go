@@ -1407,6 +1407,8 @@ func (r *Runner) Subshell() *Runner {
 	r2 := r.subshell(true)
 	r2.bgJobs = new(sync.WaitGroup)
 	r2.holds = nil // no statement is in progress, and a copy never releases
+	// Like Run does once it finishes.
+	maps.Insert(r2.Vars, r2.writeEnv.Each)
 	return r2
 }
 
