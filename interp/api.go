@@ -174,6 +174,12 @@ type Runner struct {
 	inSource     bool
 	handlingTrap bool // whether we're currently in a trap callback
 
+	// trapExit is the exit status from before the current trap callback,
+	// which a bare exit within the trap uses, as does a bare return
+	// run directly by the trap at trapCallDepth.
+	trapExit      exitStatus
+	trapCallDepth int
+
 	// callDepth counts the nested function calls and sourced files,
 	// and evalDepth the nested eval calls,
 	// to stop infinite recursion before it overflows the Go stack.
