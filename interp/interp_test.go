@@ -6180,6 +6180,14 @@ touch go; until [[ -e done ]]; do :; done; cat st; echo "$x"`,
 		"nested\n",
 	},
 	{
+		`f() { echo $#; }; f <(); f >(); x=<(); echo "[$x]" a<()b`,
+		"1\n1\n[/dev/null] a/dev/nullb\n #IGNORE expands to /dev/null",
+	},
+	{
+		"cat < <()",
+		" #IGNORE expands to /dev/null",
+	},
+	{
 		// The tests here use "wait" because otherwise the parent may finish before
 		// the subprocess has had time to process the input and print the result.
 		"echo foo bar > >(sed 's/o/e/g'); wait",
