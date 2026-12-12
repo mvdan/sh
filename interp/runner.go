@@ -129,8 +129,8 @@ func (r *Runner) fillExpandConfig(ctx context.Context) {
 			if ps.Op == syntax.CmdInTemp { // zsh's =(...)
 				return "", fmt.Errorf("unsupported")
 			}
-			if len(ps.Stmts) == 0 { // nothing to do
-				return os.DevNull, nil
+			if len(ps.Stmts) == 0 {
+				return "", nil // like Bash, expand to nothing
 			}
 
 			psf, err := r.procSubstHandler(r.handlerCtx(ctx, handlerKindProcSubst, ps.OpPos), ps.Op)

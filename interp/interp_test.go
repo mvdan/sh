@@ -6181,11 +6181,11 @@ touch go; until [[ -e done ]]; do :; done; cat st; echo "$x"`,
 	},
 	{
 		`f() { echo $#; }; f <(); f >(); x=<(); echo "[$x]" a<()b`,
-		"1\n1\n[/dev/null] a/dev/nullb\n #IGNORE expands to /dev/null",
+		"0\n0\n[] ab\n",
 	},
 	{
 		"cat < <()",
-		" #IGNORE expands to /dev/null",
+		"open : no such file or directory\nexit status 1 #JUSTERR",
 	},
 	{
 		// The tests here use "wait" because otherwise the parent may finish before
