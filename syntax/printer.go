@@ -956,7 +956,7 @@ func (p *Printer) wordPart(wp, next WordPart) {
 			p.w.WriteByte('#')
 			p.arithmSpace(wp.X)
 		}
-		p.arithmExpr(wp.X, false, false)
+		p.arithmExpr(wp.X, false)
 		p.w.WriteString("))")
 	case *ExtGlob:
 		p.w.WriteString(wp.Op.String())
@@ -1009,12 +1009,12 @@ func (p *Printer) wroteIndex(index ArithmExpr) bool {
 		if w, ok := index.X.(*Word); ok {
 			p.nestedWord(w)
 		} else if index.X != nil {
-			p.arithmExpr(index.X, false, false)
+			p.arithmExpr(index.X, false)
 		}
 	default:
 		binary, ok := index.(*BinaryArithm)
 		compact := p.letArithm || (ok && binary.Op == Comma)
-		p.arithmExpr(index, compact, false)
+		p.arithmExpr(index, compact)
 	}
 	p.escapeArithmNewlines = saved
 	p.w.WriteByte(']')
@@ -1096,10 +1096,13 @@ func (p *Printer) paramExp(pe *ParamExp) {
 		saved := p.escapeArithmNewlines
 		p.escapeArithmNewlines = true
 		p.w.WriteByte(':')
-		p.arithmExpr(pe.Slice.Offset, true, true)
+		if b := arithmFirstByte(pe.Slice.Offset); b == '+' || b == '-' {
+			p.space() // "${a: -1}" must not become "${a:-1}"
+		}
+		p.arithmExpr(pe.Slice.Offset, true)
 		if pe.Slice.Length != nil {
 			p.w.WriteByte(':')
-			p.arithmExpr(pe.Slice.Length, true, false)
+			p.arithmExpr(pe.Slice.Length, true)
 		}
 		p.escapeArithmNewlines = saved
 	case pe.Repl != nil:
@@ -1205,22 +1208,22 @@ func (p *Printer) loop(loop Loop) {
 		if loop.Init == nil {
 			p.space()
 		}
-		p.arithmExpr(loop.Init, false, false)
+		p.arithmExpr(loop.Init, false)
 		p.w.WriteByte(';')
 		p.arithmSpace(loop.Cond)
-		p.arithmExpr(loop.Cond, false, false)
+		p.arithmExpr(loop.Cond, false)
 		p.w.WriteByte(';')
 		p.arithmSpace(loop.Post)
-		p.arithmExpr(loop.Post, false, false)
+		p.arithmExpr(loop.Post, false)
 		p.w.WriteString("))")
 	}
 }
 
-func (p *Printer) arithmExpr(expr ArithmExpr, compact, spacePlusMinus bool) {
+func (p *Printer) arithmExpr(expr ArithmExpr, compact bool) {
 	if p.minify {
 		compact = true
 	}
-	p.arithmExprRecurse(expr, compact, spacePlusMinus)
+	p.arithmExprRecurse(expr, compact)
 }
 
 // arithmWantsNewline is like [Printer.wantsNewline] for arithmetic
@@ -1247,7 +1250,35 @@ func (p *Printer) arithmSpace(x ArithmExpr) {
 	}
 }
 
-func (p *Printer) arithmExprRecurse(expr ArithmExpr, compact, spacePlusMinus bool) {
+// arithmOp writes an operator before its operand x, separated by a space
+// if both signs would merge, such as "- -a" becoming "--a".
+func (p *Printer) arithmOp(op string, x ArithmExpr) {
+	p.w.WriteString(op)
+	last := op[len(op)-1]
+	if (last == '+' || last == '-') && arithmFirstByte(x) == last {
+		p.arithmSpace(x)
+	}
+}
+
+// arithmFirstByte returns the first byte of an arithmetic expression's
+// leading operator, or zero if it does not start with an operator.
+func arithmFirstByte(x ArithmExpr) byte {
+	for {
+		switch y := x.(type) {
+		case *BinaryArithm:
+			x = y.X
+		case *UnaryArithm:
+			if !y.Post {
+				return y.Op.String()[0]
+			}
+			x = y.X
+		default:
+			return 0
+		}
+	}
+}
+
+func (p *Printer) arithmExprRecurse(expr ArithmExpr, compact bool) {
 	// A binary expression starts with its X operand,
 	// whose own call starts any new line.
 	if _, ok := expr.(*BinaryArithm); !ok && expr != nil {
@@ -1261,10 +1292,10 @@ func (p *Printer) arithmExprRecurse(expr ArithmExpr, compact, spacePlusMinus boo
 	case *Word:
 		p.word(expr)
 	case *BinaryArithm:
-		p.arithmExprRecurse(expr.X, compact, spacePlusMinus)
+		p.arithmExprRecurse(expr.X, compact)
 		if compact {
-			p.w.WriteString(expr.Op.String())
-			p.arithmExprRecurse(expr.Y, compact, false)
+			p.arithmOp(expr.Op.String(), expr.Y)
+			p.arithmExprRecurse(expr.Y, compact)
 		} else {
 			nextLine := p.binNextLine && expr.Op != Comma &&
 				p.arithmWantsNewline(expr.Y.Pos())
@@ -1278,40 +1309,34 @@ func (p *Printer) arithmExprRecurse(expr ArithmExpr, compact, spacePlusMinus boo
 			}
 			p.w.WriteString(expr.Op.String())
 			p.arithmSpace(expr.Y)
-			p.arithmExprRecurse(expr.Y, compact, false)
+			p.arithmExprRecurse(expr.Y, compact)
 			if nextLine {
 				p.decLevel()
 			}
 		}
 	case *UnaryArithm:
 		if expr.Post {
-			p.arithmExprRecurse(expr.X, compact, spacePlusMinus)
+			p.arithmExprRecurse(expr.X, compact)
 			p.w.WriteString(expr.Op.String())
 		} else {
-			if spacePlusMinus {
-				switch expr.Op {
-				case Plus, Minus:
-					p.space()
-				}
-			}
-			p.w.WriteString(expr.Op.String())
+			p.arithmOp(expr.Op.String(), expr.X)
 			if expr.Op == Not && !compact {
 				// "!" followed by a word triggers history expansion
 				// in interactive shells; a space prevents that.
 				p.arithmSpace(expr.X)
 			}
-			p.arithmExprRecurse(expr.X, compact, false)
+			p.arithmExprRecurse(expr.X, compact)
 		}
 	case *ParenArithm:
 		p.w.WriteByte('(')
-		p.arithmExprRecurse(expr.X, false, false)
+		p.arithmExprRecurse(expr.X, false)
 		p.w.WriteByte(')')
 	case *FlagsArithm:
 		p.w.WriteByte('(')
 		p.writeLit(expr.Flags.Value)
 		p.w.WriteByte(')')
 		if expr.X != nil {
-			p.arithmExprRecurse(expr.X, compact, false)
+			p.arithmExprRecurse(expr.X, compact)
 		}
 	case *CallArithm:
 		p.w.WriteString(expr.Name.Value)
@@ -1321,7 +1346,7 @@ func (p *Printer) arithmExprRecurse(expr ArithmExpr, compact, spacePlusMinus boo
 				p.w.WriteByte(',')
 				p.arithmSpace(arg)
 			}
-			p.arithmExprRecurse(arg, false, false)
+			p.arithmExprRecurse(arg, false)
 		}
 		p.w.WriteByte(')')
 	}
@@ -1854,7 +1879,7 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 			p.w.WriteByte('#')
 			p.arithmSpace(cmd.X)
 		}
-		p.arithmExpr(cmd.X, false, false)
+		p.arithmExpr(cmd.X, false)
 		p.w.WriteString("))")
 		p.wantSpace = spaceRequired
 	case *TestClause:
@@ -1900,7 +1925,7 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		p.letArithm = true
 		for _, n := range cmd.Exprs {
 			p.space()
-			p.arithmExpr(n, true, false)
+			p.arithmExpr(n, true)
 		}
 		p.letArithm = saved
 	case *TestDecl:

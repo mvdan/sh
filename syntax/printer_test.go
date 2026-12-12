@@ -846,8 +846,8 @@ var printTests = []printCase{
 	},
 	samePrint("let x=16#ff # one\n\nlet y=2 #two"),
 	{
-		"echo $((a +\n-b)) $((\n(a + b))) $((\n! a))",
-		"echo $((a +\n-b)) $((\n(a + b))) $((\n! a))",
+		"echo $((a +\n-b)) $((\n(a + b))) $((\n! a)) $((-\n-a))",
+		"echo $((a +\n-b)) $((\n(a + b))) $((\n! a)) $((-\n-a))",
 	},
 	{
 		"[[ (a\n) && b ]]",
@@ -998,6 +998,11 @@ var printTests = []printCase{
 	{
 		"(( ! 0 )) && echo true",
 		"((! 0)) && echo true",
+	},
+	// Adjacent signs must not merge into "--" or "++".
+	{
+		"echo $(( - -a )) $(( + +a )) $(( - --a )) $(( -+a )) ${s: - -1:1 - -1} ${s: --a} ${s: ++a}",
+		"echo $((- -a)) $((+ +a)) $((- --a)) $((-+a)) ${s: - -1:1- -1} ${s: --a} ${s: ++a}",
 	},
 	{
 		"a=b \\\nc=d \\\nfoo",
@@ -1897,6 +1902,10 @@ func TestPrintMinify(t *testing.T) {
 		{
 			"((a > 0 &&\na < 10))",
 			"((a>0&&a<10))",
+		},
+		{
+			"echo $((a - -b)) $((a + +b)) $((a - --b)) $((a + -b))",
+			"echo $((a- -b)) $((a+ +b)) $((a- --b)) $((a+-b))",
 		},
 		{
 			"echo ${a[b +\nc]} ${s:1 +\n2} ${a[$((b +\nc))]}\nlet x=$((a +\nb))",
