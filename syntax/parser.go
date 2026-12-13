@@ -2397,19 +2397,8 @@ func (p *Parser) peekRedir() bool {
 }
 
 func (p *Parser) doRedirect(s *Stmt) {
-	var r *Redirect
-	if s.Redirs == nil {
-		var alloc struct {
-			redirs [4]*Redirect
-			redir  Redirect
-		}
-		s.Redirs = alloc.redirs[:0]
-		r = &alloc.redir
-		s.Redirs = append(s.Redirs, r)
-	} else {
-		r = &Redirect{}
-		s.Redirs = append(s.Redirs, r)
-	}
+	r := &Redirect{}
+	s.Redirs = append(s.Redirs, r)
 	r.N = p.getLit()
 	if r.N != nil && r.N.Value[0] == '{' {
 		p.checkLang(r.N.Pos(), langBashLike|LangZsh, "`{varname}` redirects")
