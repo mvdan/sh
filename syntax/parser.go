@@ -3341,6 +3341,11 @@ func (p *Parser) testExprBinary(level int) TestExpr {
 		}
 		p.next()
 		b.Y = p.followWordTok(token(b.Op), b.OpPos)
+		if b.Op == TsReMatch {
+			// The token after the regular expression, like a newline or `&&`,
+			// may not have ended its state.
+			p.quote = testExpr
+		}
 	}
 	return b
 }

@@ -1594,6 +1594,8 @@ func TestPrintBinaryNextLine(t *testing.T) {
 			"if [[ a ||\nb ]]; then\nc\nfi",
 			"if [[ a\n\t|| b ]]; then\n\tc\nfi",
 		},
+		samePrint("[[ a =~ b$\n\t|| c ]]"),
+		samePrint("[[ a =~ $b\n\t|| c ]]"),
 		{
 			"((a \\\n\t|| b))",
 			"((a\n\t|| b))",
