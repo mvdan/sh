@@ -93,7 +93,7 @@ func (p *Parser) rune() rune {
 	}
 	bquotes := 0
 retry:
-	if p.bsp >= uint(len(p.bs)) && p.fill() == 0 {
+	if p.bsp >= len(p.bs) && p.fill() == 0 {
 		p.r, p.w = runeEOF, 0
 		return p.r
 	}
@@ -153,9 +153,9 @@ decodeRune:
 		}
 	}
 	if p.litBs != nil {
-		p.litBs = append(p.litBs, p.bs[p.bsp:p.bsp+uint(w)]...)
+		p.litBs = append(p.litBs, p.bs[p.bsp:p.bsp+w]...)
 	}
-	p.bsp += uint(w)
+	p.bsp += w
 	p.w = w
 	if p.r == utf8.RuneError && w == 1 {
 		p.posErr(p.nextPos(), "invalid UTF-8 encoding")
@@ -168,7 +168,7 @@ decodeRune:
 // bquotes is the number of backslashes before it removed for backquotes.
 func (p *Parser) escapedNewline(w, bquotes int) rune {
 	first := p.r != escNewl
-	p.bsp += uint(w)
+	p.bsp += w
 	// Its width and position cover the backslashes too.
 	p.col -= int64(bquotes)
 	p.w, p.r = bquotes+1+w, escNewl
@@ -199,7 +199,7 @@ func (p *Parser) fill() (n int) {
 		return 0
 	}
 	p.offs += int64(p.bsp)
-	left := len(p.bs) - int(p.bsp)
+	left := len(p.bs) - p.bsp
 	copy(p.readBuf[:left], p.readBuf[p.bsp:])
 	err := p.readErr
 	for n == 0 && err == nil {
@@ -483,7 +483,7 @@ const (
 // peekAt returns the byte i positions after [Parser.r] without consuming it,
 // reading more input as needed, or [peekEOF] or [peekFull].
 func (p *Parser) peekAt(i int) int {
-	for int(p.bsp)+i >= len(p.bs) {
+	for p.bsp+i >= len(p.bs) {
 		if i >= len(p.readBuf) {
 			return peekFull
 		}
@@ -491,7 +491,7 @@ func (p *Parser) peekAt(i int) int {
 			return peekEOF
 		}
 	}
-	return int(p.bs[int(p.bsp)+i])
+	return int(p.bs[p.bsp+i])
 }
 
 // atStopWord reports whether [Parser.stopAt] starts at r.

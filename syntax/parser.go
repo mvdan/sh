@@ -506,7 +506,7 @@ func (p *Parser) Arithmetic(r io.Reader) (ArithmExpr, error) {
 type Parser struct {
 	src io.Reader
 	bs  []byte // current chunk of read bytes
-	bsp uint   // offset within [Parser.bs] for the rune after [Parser.r]
+	bsp int    // offset within [Parser.bs] for the rune after [Parser.r]
 	r   rune   // next rune; [runeEOF] when it went past EOF, or we stopped
 	w   int    // width of [Parser.r]
 
