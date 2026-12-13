@@ -6140,6 +6140,39 @@ var fileTests = []fileTestCase{
 			},
 		}}, LangBash),
 	),
+	// Like a blank, a newline ends a regular expression, yet these are rejected.
+	fileTest(
+		[]string{"[[ a =~ b$\n  || c ]]"},
+		printsAs("[[ a =~ b$ ||\n\tc ]]"),
+		langErr2("2:3: not a valid test operator: `||`", LangBash|LangZsh),
+		flipConfirm2(LangBash|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ a =~ $b\n  || c ]]"},
+		printsAs("[[ a =~ $b ||\n\tc ]]"),
+		langErr2("2:3: not a valid test operator: `||`", LangBash|LangZsh),
+		flipConfirm2(LangBash|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ a =~ ${b}\n  || c ]]"},
+		printsAs("[[ a =~ ${b} ||\n\tc ]]"),
+		langErr2("2:3: not a valid test operator: `||`", LangBash|LangZsh),
+		flipConfirm2(LangBash|LangZsh),
+	),
+	// The operator after a regular expression ends it, yet this parses (c) as a word.
+	fileTest(
+		[]string{`[[ a =~ "b"&& (c) ]]`},
+		printsAs(`[[ a =~ "b" && (c) ]]`),
+		langFile(&TestClause{X: &BinaryTest{
+			Op: AndTest,
+			X: &BinaryTest{
+				Op: TsReMatch,
+				X:  litWord("a"),
+				Y:  word(dblQuoted(lit("b"))),
+			},
+			Y: litWord("(c)"),
+		}}, LangBash|LangZsh),
+	),
 	fileTest(
 		[]string{"[[ -n $a ]]"},
 		langFile(&TestClause{
