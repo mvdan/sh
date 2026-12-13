@@ -248,19 +248,25 @@ func (e *expander) ifsRune(r rune) bool {
 	return strings.ContainsRune(e.ifs, r)
 }
 
-// ifsWhitespace reports whether r is a space, tab, or newline present in IFS.
+// ifsWhitespace reports whether r is IFS whitespace, which like in Bash
+// is any ASCII space character present in IFS.
 func (e *expander) ifsWhitespace(r rune) bool {
-	return (r == ' ' || r == '\t' || r == '\n') && e.ifsRune(r)
+	switch r {
+	case ' ', '\t', '\n', '\v', '\f', '\r':
+		return e.ifsRune(r)
+	}
+	return false
+}
+
+// ifsSep returns the first character of IFS, not the first byte,
+// or an empty string if IFS is empty.
+func (e *expander) ifsSep() string {
+	_, size := utf8.DecodeRuneInString(e.ifs)
+	return e.ifs[:size]
 }
 
 func (e *expander) ifsJoin(strs []string) (string, error) {
-	sep := ""
-	if e.ifs != "" {
-		// The separator is the first character of IFS, not the first byte.
-		_, size := utf8.DecodeRuneInString(e.ifs)
-		sep = e.ifs[:size]
-	}
-	return joinLimited(strs, sep)
+	return joinLimited(strs, e.ifsSep())
 }
 
 func (e *expander) strBuilder() *strings.Builder {
@@ -950,7 +956,6 @@ var errExtGlob = errors.New("extended globbing operator used without the \"extgl
 func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 	fields := e.fieldsAlloc[:0]
 	curField := e.fieldAlloc[:0]
-	allowEmpty := false
 	// flush ends the current field, if any,
 	// reporting false once there are too many fields.
 	flush := func() bool {
@@ -961,22 +966,39 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 		}
 		return e.fields <= internal.MaxExpandFields
 	}
+	// wsDelim reports whether the last field ended at IFS whitespace,
+	// which absorbs a following non-whitespace IFS character.
+	wsDelim := false
 	// splitAdd adds val, split into fields, reporting false like flush.
+	// Like Bash, IFS whitespace is skipped where no field is in progress,
+	// while any other IFS character always delimits a field, even an empty one.
 	splitAdd := func(val string) bool {
 		fieldStart := -1
 		for i, r := range val {
-			if e.ifsRune(r) {
-				if fieldStart >= 0 { // ending a field
-					curField = append(curField, fieldPart{val: val[fieldStart:i]})
-					fieldStart = -1
-				}
-				if !flush() {
-					return false
-				}
-			} else {
+			if !e.ifsRune(r) {
 				if fieldStart < 0 { // starting a new field
 					fieldStart = i
 				}
+				continue
+			}
+			if fieldStart >= 0 { // ending a field
+				curField = append(curField, fieldPart{val: val[fieldStart:i]})
+				fieldStart = -1
+			}
+			ws := e.ifsWhitespace(r)
+			switch {
+			case len(curField) > 0: // r ends the field in progress
+			case ws: // whitespace between fields
+				continue
+			case wsDelim: // r joins the whitespace delimiter before it
+				wsDelim = false
+				continue
+			default:
+				curField = append(curField, fieldPart{}) // an empty field
+			}
+			wsDelim = ws
+			if !flush() {
+				return false
 			}
 		}
 		if fieldStart >= 0 { // ending a field without IFS
@@ -1004,7 +1026,6 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 			curField, s = appendUnescaped(curField, s)
 			curField = append(curField, fieldPart{val: s})
 		case *syntax.SglQuoted:
-			allowEmpty = true
 			fp := fieldPart{quote: quoteSingle, val: wp.Value}
 			if wp.Dollar {
 				fp.val = e.ansiCQuoted(fp.val)
@@ -1090,8 +1111,9 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 			}
 			if list && !listElems && !slices.ContainsFunc(curField[start:], func(part fieldPart) bool { return part.val != "" }) {
 				curField = curField[:start] // the empty parts produce no field
-			} else {
-				allowEmpty = true
+			} else if len(curField) == 0 {
+				// Mark the field as started, even if empty.
+				curField = append(curField, fieldPart{quote: quoteDouble})
 			}
 		case *syntax.ParamExp:
 			p, err := e.resolveParam(wp)
@@ -1101,11 +1123,23 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 			if elems, ok, err := e.unquotedElemFields(wp, p); err != nil {
 				return nil, err
 			} else if ok {
-				// Unquoted "*" or "@" expansions produce one field per
-				// element; joining and re-splitting them would lose
-				// fields when IFS is empty.
+				// Unquoted "*" or "@" expansions split their elements
+				// as if joined by the first character of IFS.
+				// When IFS is empty, each element is its own field.
+				sep := e.ifsSep()
 				for j, elem := range elems {
-					if (j > 0 && !flush()) || !splitAdd(elem) {
+					if j > 0 {
+						ok := false
+						if sep == "" {
+							ok = flush()
+						} else {
+							ok = splitAdd(sep)
+						}
+						if !ok {
+							return nil, errTooManyFields
+						}
+					}
+					if !splitAdd(elem) {
 						return nil, errTooManyFields
 					}
 				}
@@ -1151,9 +1185,6 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 		default:
 			panic(fmt.Sprintf("unhandled word part: %T", wp))
 		}
-	}
-	if allowEmpty && len(fields) == 0 {
-		curField = append(curField, fieldPart{}) // an empty field
 	}
 	if !flush() {
 		return nil, errTooManyFields
