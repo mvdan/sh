@@ -100,6 +100,9 @@ predictable. Some aspects of the format can be configured via printer flags.
 *-i*, *--indent* <uint>
 	Indent: *0* for tabs (default), *>0* for number of spaces.
 
+	With spaces, the elements of a multi-line array are aligned with the
+	first one if it is on the same line as the opening parenthesis.
+
 *-bn*, *--binary-next-line*
 	Binary ops like *&&* and *|* may start a line.
 

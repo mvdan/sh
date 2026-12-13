@@ -4,7 +4,6 @@
 package syntax
 
 import (
-	"bufio"
 	"bytes"
 	"fmt"
 	"io"
@@ -12,6 +11,7 @@ import (
 	"strings"
 	"text/tabwriter"
 	"unicode"
+	"unicode/utf8"
 
 	"mvdan.cc/sh/v3/fileutil"
 )
@@ -23,6 +23,12 @@ type PrinterOption func(*Printer)
 
 // Indent sets the number of spaces used for indentation. If set to 0,
 // tabs will be used instead.
+//
+// When indenting with spaces, the lines of a multi-line array whose first
+// element follows the opening parenthesis are aligned with that element:
+//
+//	arr=(one
+//	     two)
 func Indent(spaces uint) PrinterOption {
 	return func(p *Printer) { p.indentSpaces = spaces }
 }
@@ -61,18 +67,7 @@ func SpaceRedirects(enabled bool) PrinterOption {
 // See: https://github.com/mvdan/sh/issues/658
 func KeepPadding(enabled bool) PrinterOption {
 	return func(p *Printer) {
-		if enabled && !p.keepPadding {
-			// Enable the flag, and set up the writer wrapper.
-			p.keepPadding = true
-			p.cols.Writer = p.w.(*bufio.Writer)
-			p.w = &p.cols
-
-		} else if !enabled && p.keepPadding {
-			// Ensure we reset the state to that of NewPrinter.
-			p.keepPadding = false
-			p.w = p.cols.Writer
-			p.cols = colCounter{}
-		}
+		p.keepPadding = enabled
 	}
 }
 
@@ -122,9 +117,9 @@ func BlockNextLine(enabled bool) PrinterOption {
 // NewPrinter allocates a new Printer and applies any number of options.
 func NewPrinter(opts ...PrinterOption) *Printer {
 	p := &Printer{
-		w:         bufio.NewWriter(nil),
 		tabWriter: new(tabwriter.Writer),
 	}
+	p.cols.lineBuffer = &p.buf
 	for _, opt := range opts {
 		opt(p)
 	}
@@ -161,6 +156,11 @@ func (p *Printer) Print(w io.Writer, node Node) error {
 	p.tabWriter.Init(w, 0, tabwidth, 1, ' ', twmode)
 	w = p.tabWriter
 
+	if p.keepPadding {
+		p.w = &p.cols
+	} else {
+		p.w = &p.buf
+	}
 	p.w.Reset(w)
 	switch node := node.(type) {
 	case *File:
@@ -201,7 +201,7 @@ type bufWriter interface {
 }
 
 type colCounter struct {
-	*bufio.Writer
+	*lineBuffer
 	column    int
 	lineStart bool
 	escaped   bool // within a tabwriter escape sequence
@@ -227,28 +227,109 @@ func (c *colCounter) addByte(b byte) {
 
 func (c *colCounter) WriteByte(b byte) error {
 	c.addByte(b)
-	return c.Writer.WriteByte(b)
+	return c.lineBuffer.WriteByte(b)
 }
 
 func (c *colCounter) Write(b []byte) (int, error) {
 	for _, x := range b {
 		c.addByte(x)
 	}
-	return c.Writer.Write(b)
+	return c.lineBuffer.Write(b)
 }
 
 func (c *colCounter) WriteString(s string) (int, error) {
 	for _, b := range []byte(s) {
 		c.addByte(b)
 	}
-	return c.Writer.WriteString(s)
+	return c.lineBuffer.WriteString(s)
 }
 
 func (c *colCounter) Reset(w io.Writer) {
 	c.column = 1
 	c.lineStart = true
 	c.escaped = false
-	c.Writer.Reset(w)
+	c.lineBuffer.Reset(w)
+}
+
+// lineBuffer buffers the printer's output like a [bufio.Writer], but it
+// writes whole lines to the underlying writer, so that [lineBuffer.width]
+// can measure the current line.
+type lineBuffer struct {
+	buf []byte
+	w   io.Writer
+	err error
+}
+
+// lineBufferSize is how many bytes [lineBuffer] holds before writing them.
+// It keeps the current line, or its last half as many bytes if it is longer,
+// so that [lineBuffer.width] knows a line's width up to that length.
+const lineBufferSize = 4096
+
+func (b *lineBuffer) Reset(w io.Writer) {
+	b.buf = b.buf[:0]
+	b.w = w
+	b.err = nil
+}
+
+func (b *lineBuffer) WriteByte(c byte) error {
+	b.buf = append(b.buf, c)
+	if len(b.buf) >= lineBufferSize {
+		b.flushLines()
+	}
+	return nil
+}
+
+func (b *lineBuffer) Write(p []byte) (int, error) {
+	b.buf = append(b.buf, p...)
+	if len(b.buf) >= lineBufferSize {
+		b.flushLines()
+	}
+	return len(p), nil
+}
+
+func (b *lineBuffer) WriteString(s string) (int, error) {
+	b.buf = append(b.buf, s...)
+	if len(b.buf) >= lineBufferSize {
+		b.flushLines()
+	}
+	return len(s), nil
+}
+
+// flushLines writes all whole lines, and the start of the current one too
+// if it is long.
+func (b *lineBuffer) flushLines() {
+	i := bytes.LastIndexAny(b.buf, "\n\f") + 1
+	i = max(i, len(b.buf)-lineBufferSize/2)
+	b.write(b.buf[:i])
+	b.buf = b.buf[:copy(b.buf, b.buf[i:])]
+}
+
+func (b *lineBuffer) Flush() error {
+	if len(b.buf) > 0 {
+		b.write(b.buf)
+		b.buf = b.buf[:0]
+	}
+	return b.err
+}
+
+func (b *lineBuffer) write(p []byte) {
+	if b.err == nil {
+		_, b.err = b.w.Write(p)
+	}
+}
+
+// width returns the number of characters in the current line, or 0 if it
+// is too long to keep or holds a tab or another character of unknown width.
+// An escaped formfeed, from a literal, is taken as a line break.
+func (b *lineBuffer) width() int {
+	line := b.buf
+	if i := bytes.LastIndexAny(line, "\n\f"); i >= 0 {
+		line = line[i+1:]
+	}
+	if len(line) >= lineBufferSize/2 || bytes.ContainsAny(line, "\t\v") {
+		return 0
+	}
+	return utf8.RuneCount(line) - bytes.Count(line, []byte{tabwriter.Escape})
 }
 
 // printerOptions holds the options set via [PrinterOption].
@@ -269,6 +350,7 @@ type printerOptions struct {
 type Printer struct {
 	w         bufWriter
 	tabWriter *tabwriter.Writer
+	buf       lineBuffer
 	cols      colCounter // used for [KeepPadding]
 
 	printerOptions
@@ -298,6 +380,11 @@ type Printer struct {
 	// levelIncs records, for each section started by [Printer.incLevel],
 	// whether it holds an increment of level to revert once it ends.
 	levelIncs []levelInc
+
+	// alignOffset is added to the indentation with spaces,
+	// aligning the lines of an array with its first element,
+	// as well as the lines nested within those.
+	alignOffset int
 
 	nestedBinary bool
 
@@ -331,6 +418,7 @@ func (p *Printer) reset() {
 
 	p.lastLevel, p.level = 0, 0
 	p.levelIncs = p.levelIncs[:0]
+	p.alignOffset = 0
 	p.nestedBinary = false
 	p.keepParamBraces = false
 	p.escapeArithmNewlines = false
@@ -350,7 +438,7 @@ func (p *Printer) space() {
 }
 
 func (p *Printer) spacePad(pos Pos) {
-	if p.cols.lineStart && p.indentSpaces == 0 {
+	if p.keepPadding && p.cols.lineStart && p.indentSpaces == 0 {
 		// Never add padding at the start of a line unless we are indenting
 		// with spaces, since this may result in mixing of spaces and tabs.
 		return
@@ -359,7 +447,7 @@ func (p *Printer) spacePad(pos Pos) {
 		p.w.WriteByte(' ')
 		p.wantSpace = spaceWritten
 	}
-	for p.cols.column > 0 && p.cols.column < int(pos.Col()) {
+	for p.keepPadding && p.cols.column > 0 && p.cols.column < int(pos.Col()) {
 		p.w.WriteByte(' ')
 	}
 }
@@ -510,15 +598,15 @@ func (p *Printer) indent() {
 	}
 	p.lastLevel = p.level
 	switch {
-	case p.level == 0:
-	case p.indentSpaces == 0:
+	case p.indentSpaces > 0:
+		// A negative offset is not meant to go below zero; guard the conversion.
+		p.spaces(uint(max(0, int(p.indentSpaces*p.level)+p.alignOffset)))
+	case p.level > 0:
 		p.w.WriteByte(tabwriter.Escape)
 		for range p.level {
 			p.w.WriteByte('\t')
 		}
 		p.w.WriteByte(tabwriter.Escape)
-	default:
-		p.spaces(p.indentSpaces * p.level)
 	}
 }
 
@@ -1522,9 +1610,27 @@ func (p *Printer) casePatternJoin(pats []*Word) {
 
 func (p *Printer) elemJoin(elems []*ArrayElem, last []Comment) {
 	p.incLevel()
+	// With spaces, lines starting with an element or a comment are aligned
+	// with the first element if it follows the opening parenthesis.
+	// KeepPadding keeps the padding from the source instead.
+	alignCol := 0
+	if p.indentSpaces > 0 && !p.keepPadding && len(elems) > 0 && elems[0].Pos().Line() <= p.line {
+		alignCol = p.buf.width()
+	}
+	outerOffset := p.alignOffset
+	// align sets the offset for the next line from the current level,
+	// which a nested section such as "$(" in the first element may lower.
+	align := func() {
+		if alignCol > 0 {
+			p.alignOffset = alignCol - int(p.indentSpaces*p.level)
+		}
+	}
 	for _, el := range elems {
 		before, left := splitComments(el.Comments, el.Pos())
 		p.comments(before...)
+		if el.Pos().Line() > p.line {
+			align()
+		}
 		// Multi-line array expressions don't need to escape newlines.
 		p.heldSeparate(el.Pos(), nil)
 		if p.wroteIndex(el.Index) {
@@ -1535,7 +1641,9 @@ func (p *Printer) elemJoin(elems []*ArrayElem, last []Comment) {
 		}
 		p.comments(left...)
 	}
+	align()
 	p.closingComments(last)
+	p.alignOffset = outerOffset
 	p.decLevel()
 }
 

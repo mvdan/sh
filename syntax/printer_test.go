@@ -1401,10 +1401,71 @@ func TestPrintSpaces(t *testing.T) {
 			"{\nfoo #c1\n} #c2",
 			"{\n  foo #c1\n} #c2",
 		},
+		// Array elements are aligned with a first element which follows
+		// the opening parenthesis, and indented otherwise.
 		{
 			2,
 			"array=('one'\n    # 'two'\n    'three')",
-			"array=('one'\n  # 'two'\n  'three')",
+			"array=('one'\n       # 'two'\n       'three')",
+		},
+		{
+			4,
+			"arr=(one two\nthree\n# last\n)",
+			"arr=(one two\n     three\n     # last\n)",
+		},
+		{
+			4,
+			"arr=(\none\ntwo\n)",
+			"arr=(\n    one\n    two\n)",
+		},
+		{
+			4,
+			"if foo; then\ndeclare -a arr=([a]=b # c1\n[c]=d)\nfi",
+			"if foo; then\n    declare -a arr=([a]=b # c1\n                    [c]=d)\nfi",
+		},
+		{
+			4,
+			"echo ñandú && arr=(one\ntwo)",
+			"echo ñandú && arr=(one\n                   two)",
+		},
+		{
+			4,
+			"x=$(foo\nbar) arr=(one\ntwo)",
+			"x=$(\n    foo\n    bar\n) arr=(one\n       two)",
+		},
+		{
+			4,
+			"arr=(one $(\nfoo\n) two\nthree)",
+			"arr=(one $(\n    foo\n) two\n     three)",
+		},
+		{
+			4,
+			"arr=(one $(inner=(two\nthree))\nfour)",
+			"arr=(one $(inner=(two\n                  three))\n     four)",
+		},
+		// Lines within an element which starts an aligned line
+		// are indented relative to it.
+		{
+			4,
+			"arr=(one\n$(foo\nbar) two\nthree)",
+			"arr=(one\n     $(\n         foo\n         bar\n     ) two\n     three)",
+		},
+		// A tab of unknown width or a very long line before the parenthesis,
+		// or tab indentation, keeps the elements indented.
+		{
+			4,
+			"echo '\t' && arr=(one\ntwo)",
+			"echo '\t' && arr=(one\n    two)",
+		},
+		{
+			4,
+			"echo " + strings.Repeat("x", 3000) + " && arr=(one\ntwo)",
+			"echo " + strings.Repeat("x", 3000) + " && arr=(one\n    two)",
+		},
+		{
+			0,
+			"arr=(one\ntwo)",
+			"arr=(one\n\ttwo)",
 		},
 		// The body and closing line of a <<- heredoc keep their leading tabs.
 		{
@@ -1808,9 +1869,8 @@ func TestPrintKeepPadding(t *testing.T) {
 	printer := NewPrinter(KeepPadding(true))
 	for _, tc := range tests {
 		t.Run("", func(t *testing.T) {
-			// ensure that Reset does properly reset colCounter
-			printer.w.WriteByte('x')
-			printer.w.Reset(nil)
+			// ensure that Print does properly reset colCounter
+			printer.cols.WriteByte('x')
 			printTest(t, parser, printer, tc.in, tc.want)
 		})
 	}
