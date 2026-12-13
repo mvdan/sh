@@ -1887,8 +1887,7 @@ There is no tracking issue for v4 as a whole yet.
 
 Parser and printer:
 
-- printing `exec {a[$i]}>f` without changing its meaning;
-- new formatting behaviors, such as aligning array elements (#678).
+- printing `exec {a[$i]}>f` without changing its meaning.
 
 Interpreter:
 
