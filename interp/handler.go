@@ -159,7 +159,8 @@ type ExecHandlerFunc func(ctx context.Context, args []string) error
 // like other shells do. It uses default options, but keeps the caller's
 // handlers and exec middlewares.
 //
-// TODO: perhaps intercept shell shebangs such as "#!/bin/sh" as well.
+// TODO: perhaps intercept shell shebangs such as "#!/bin/sh" as well,
+// so that those scripts also keep the caller's handlers.
 func DefaultExecHandler(killTimeout time.Duration) ExecHandlerFunc {
 	return func(ctx context.Context, args []string) error {
 		hc := HandlerCtx(ctx)
@@ -576,7 +577,7 @@ const fifoNamePrefix = "sh-interp-"
 func DefaultProcSubstHandler() ProcSubstHandlerFunc {
 	return func(ctx context.Context, op syntax.ProcOperator) (*ProcSubstFile, error) {
 		if runtime.GOOS == "windows" {
-			return nil, fmt.Errorf("TODO: support process substitution on Windows")
+			return nil, errors.New("process substitution is not supported on Windows")
 		}
 		var flag int
 		switch op {

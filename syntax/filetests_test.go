@@ -3821,7 +3821,7 @@ var fileTests = []fileTestCase{
 			word(litParamExp("3"), lit("0a")),
 			word(litParamExp("_a")),
 		)),
-		langSkip(LangZsh), // TODO: $#a parses as ParamExp, but $!a does not
+		langSkip(LangZsh), // zsh reads $#a as the length of a, and $30 as one parameter
 	),
 	fileTest(
 		[]string{`"$!"`},

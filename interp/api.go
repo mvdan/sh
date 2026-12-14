@@ -276,7 +276,6 @@ type exitStatus struct {
 	// When code is zero, err must be nil.
 	code uint8
 
-	// TODO: consider an enum, as only one of these should be set at a time
 	returning bool // whether the current function `return`ed
 	exiting   bool // whether the current shell is exiting
 	fatalExit bool // whether the current shell is exiting due to a fatal error; err below must not be nil

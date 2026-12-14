@@ -3700,7 +3700,8 @@ func (p *Parser) funcDecl(s *Stmt, pos Pos, long, withParens bool, names ...*Lit
 		}
 		p.checkLang(p.pos, langs, "negated function bodies")
 	}
-	// TODO: reject any body which isn't a compound command, like a quoted word
+	// TODO: with LangBash, reject any body which isn't a compound command,
+	// like a quoted word; other shells accept simple commands such as "f() echo hi".
 	if fd.Body = p.getStmt(false, false); fd.Body == nil {
 		p.followErr(fd.Pos(), "foo()", noQuote("a statement"))
 	} else if tc, ok := fd.Body.Cmd.(*TryClause); ok {

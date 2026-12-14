@@ -3953,7 +3953,8 @@ done <<< 2`,
 	{"alias interp_foo='bar baz'\ntype interp_foo", "type: interp_foo: not found\nexit status 1 #JUSTERR"},
 	{"type -p $PATH_PROG | grep -q -E '^(/|[A-Z]:)'", ""},
 	{"PATH=/; type -p $PATH_PROG", "exit status 1"},
-	// TODO: type -P should force PATH lookup even for builtins, unlike type -p.
+	// TODO: type -p should print nothing for builtins, keywords, aliases, and functions,
+	// unlike type -P, which always searches PATH.
 	{"type -P $PATH_PROG | grep -q -E '^(/|[A-Z]:)'", ""},
 	{"PATH=/; type -P $PATH_PROG", "exit status 1"},
 	{"shopt -s expand_aliases; alias interp_foo='bar'; type -t interp_foo", "alias\n"},
@@ -3974,8 +3975,8 @@ done <<< 2`,
 	{"trap 'echo at_exit' EXIT; trap - EXIT; echo OK", "OK\n"},
 	{"set -e; trap 'echo A' ERR EXIT; false; echo FAIL", "A\nA\nexit status 1"},
 	{"trap 'foobar' UNKNOWN", "trap: UNKNOWN: invalid signal specification\nexit status 2 #JUSTERR"},
-	// TODO: our builtin appears to not receive the piped bytes?
-	// {"trap 'echo on_err' ERR; trap | grep -q '.*echo on_err.*'", "trap -- \"echo on_err\" ERR\n"},
+	// TODO: like Bash, subshells should list the parent's traps until they set their own.
+	// {"trap 'echo on_err' ERR; trap | cat", "trap -- 'echo on_err' ERR\n"},
 	{"trap 'false' ERR EXIT; false", "exit status 1"},
 	// A parse error in one trap callback must not disable later ones.
 	{"trap '(' ERR; false; trap 'echo ok' ERR; false; :", "errortrap: error trap:1:1: `(` must be followed by a statement list\nok\n #IGNORE"},
@@ -5682,7 +5683,8 @@ echo "${m[k]}"; declare -p a || echo unset`,
 		"echo file1 >f; echo file2 >>f; while read a; do echo $a; done <f",
 		"file1\nfile2\n",
 	},
-	// TODO: our final exit status here isn't right.
+	// TODO: a while loop's status should be that of the last body command run,
+	// like in Bash, rather than zero.
 	// {
 	// 	"while read a; do echo $a; GOSH_CMD=print_fail $GOSH_PROG; done <<< 'a\nb\nc'",
 	// 	"a\nexec fail\nb\nexec fail\nc\nexec fail\nexit status 1",
@@ -6185,7 +6187,7 @@ touch go; until [[ -e done ]]; do :; done; cat st; echo "$x"`,
 		"open /shouldnotexist/file: no such file or directory\nexit status 1 #JUSTERR",
 	},
 
-	// process substitution; named pipes (fifos) are a TODO for windows
+	// process substitution; named pipes (fifos) are not supported on Windows yet, see #995
 	{
 		"sed 's/o/e/g' <(echo foo bar)",
 		"fee bar\n",

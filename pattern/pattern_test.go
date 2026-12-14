@@ -117,6 +117,8 @@ var regexpTests = []struct {
 		mustNotMatch: []string{"/prefix-foo", "/foo/sub"},
 	},
 	{pat: `\*`, want: `(?s)\*`},
+	// TODO: like Bash, treat a trailing backslash as a literal one rather than an error,
+	// here and in the bracket expressions below.
 	{pat: `\`, wantErr: `^\\ at end of pattern$`},
 	{pat: `?`, want: `(?s).`},
 	{
@@ -200,7 +202,6 @@ var regexpTests = []struct {
 		mustMatch:    []string{"["},
 		mustNotMatch: []string{"", "[]"},
 	},
-	// TODO: bash treats the trailing backslash as a literal instead.
 	{pat: `[\`, wantErr: `^\\ at end of pattern$`},
 	{pat: `[^`, want: `(?s)\[\^`},
 	{pat: `[!`, want: `(?s)\[!`},

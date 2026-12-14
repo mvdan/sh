@@ -1508,11 +1508,9 @@ func pathJoin2(sep, elem1, elem2 string) string {
 func (e *expander) glob(ps internal.Paths, base, root string, elems []string) ([]string, error) {
 	sep := ps.Separator()
 	matches := []string{root}
-	// TODO: as an optimization, we could do chunks of the path all at once,
-	// like doing a single stat for "/foo/bar" in "/foo/bar/*".
-
-	// TODO: Another optimization would be to reduce the number of ReadDir2 calls.
-	// For example, /foo/* can end up doing one duplicate call:
+	// TODO: we could reduce the number of ReadDir2 calls.
+	// Each literal element is read to check that it exists as a directory,
+	// so /foo/* ends up reading "/foo" twice:
 	//
 	//    ReadDir2("/foo") to ensure that "/foo/" exists and only matches a directory
 	//    ReadDir2("/foo") glob "*"
@@ -1669,7 +1667,7 @@ func (e *expander) globDir(ps internal.Paths, base, dir string, matcher func(str
 			// No filtering.
 		} else if link {
 			// We need to know if the symlink points to a directory.
-			// This requires an extra syscall, as [Config.ReadDir] on the parent directory
+			// This requires an extra syscall, as [Config.ReadDir2] on the parent directory
 			// does not follow symlinks for each of the directory entries.
 			// ReadDir is somewhat wasteful here, as we only want its error result,
 			// but we could try to reuse its result as per the TODO in [expander.glob].

@@ -1132,7 +1132,7 @@ func (r *Runner) printDeclare(name string, vr expand.Variable) {
 func (r *Runner) listDecls(local bool, modes []string, valType, declQuery string) {
 	switch {
 	case declQuery == "-f":
-		// TODO: list all functions, and support -F.
+		// TODO: list all functions; "declare -F" is not supported at all yet.
 		return
 	case !local && len(modes) == 0 && valType == "" && declQuery == "":
 		// TODO: list variables and functions like Bash's `set` builtin.
