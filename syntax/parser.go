@@ -2725,13 +2725,12 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 		}
 		p.callExpr(s, w)
 	case leftParen:
-		if p.r == ')' {
+		// In mksh, `()` is an empty subshell.
+		if p.r == ')' && !p.lang.in(LangMirBSDKorn) {
 			p.rune()
 			fpos := p.pos
 			p.next()
-			if p.tok == _LitWord && p.val == "{" {
-				p.checkLang(fpos, LangZsh, "anonymous functions")
-			}
+			p.checkLang(fpos, LangZsh, "anonymous functions")
 			p.funcDecl(s, fpos, false, true)
 			break
 		}

@@ -1421,7 +1421,9 @@ var errorCases = []errorCase{
 	// ),
 	errCase(
 		"<<EOF\n$(()a",
-		langErr("2:1: reached EOF without matching `$(` with `)`"),
+		langErr("2:3: anonymous functions are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangBats),
+		langErr("2:5: statements must be separated by &, ; or a newline", LangMirBSDKorn),
+		langErr("2:1: reached EOF without matching `$(` with `)`", LangZsh),
 	),
 	errCase(
 		"<<EOF\n`))",

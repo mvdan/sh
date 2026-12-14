@@ -1571,16 +1571,17 @@ var fileTests = []fileTestCase{
 			Parens: true,
 			Body:   stmt(block(litStmt("a"))),
 		}, LangZsh),
-		langErr2("1:1: anonymous functions are a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
+		langErr2("1:1: anonymous functions are a zsh feature; tried parsing as LANG", LangBash),
+		langErr2("1:4: statements must be separated by &, ; or a newline", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"() a"},
-		// Only zsh has anonymous functions; the other shells reject this.
 		langFile(&FuncDecl{
 			Parens: true,
 			Body:   litStmt("a"),
-		}, LangZsh|LangPOSIX|LangBash|LangMirBSDKorn),
-		flipConfirm2(LangPOSIX|LangBash|LangMirBSDKorn),
+		}, LangZsh),
+		langErr2("1:1: anonymous functions are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash),
+		langErr2("1:4: statements must be separated by &, ; or a newline", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"() { a; } b c", "() { a } b c", "() {\na\n} b c"},
@@ -3418,9 +3419,9 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"()"},
 		printsAs("( )"),
-		// mksh takes this as an empty subshell, like the above.
-		langErr2("1:1: `foo()` must be followed by a statement"),
-		flipConfirm2(LangMirBSDKorn),
+		langErr2("1:1: anonymous functions are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangBats),
+		langErr2("1:1: `foo()` must be followed by a statement", LangZsh),
+		langFile(subshell(), LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"if; then; fi"},
