@@ -896,6 +896,8 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 			r.unsupported()
 			break
 		}
+		// The status is that of the last body command run, or zero.
+		var body exitStatus
 		for !r.stop(ctx) {
 			oldNoErrExit := r.noErrExit
 			r.noErrExit = true
@@ -905,10 +907,15 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 			if broken {
 				break
 			}
-
-			stop := r.exit.ok() == cm.Until
-			r.exit.clear()
-			if stop || r.loopStmtsBroken(ctx, cm.Do) {
+			if r.exit.ok() == cm.Until {
+				if !r.exit.returning && !r.exit.exiting {
+					r.exit = body
+				}
+				break
+			}
+			broken = r.loopStmtsBroken(ctx, cm.Do)
+			body = r.exit
+			if broken {
 				break
 			}
 		}
