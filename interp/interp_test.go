@@ -3719,6 +3719,7 @@ read -r l <err; echo "$l"`,
 		"set -a; set +o",
 		`set -o allexport
 set +o errexit
+set +o errtrace
 set +o noexec
 set +o noglob
 set +o nounset
@@ -4173,13 +4174,24 @@ done <<< 2`,
 	{"false; trap 'echo exit $?' EXIT; true", "exit 0\n"},
 	// Without errtrace, functions do not inherit the ERR trap,
 	// which is restored afterward unless they set a new one.
-	{"trap 'echo e' ERR; f() { false; echo in; }; f; echo after", "e\nin\nafter\n #IGNORE bash hides the trap in functions"},
-	{"trap 'echo e' ERR; f() { false; }; f; echo r$?", "e\ne\nr1\n #IGNORE bash hides the trap in functions"},
-	{"trap 'echo e' ERR; f() { trap; }; f", "trap -- \"echo e\" ERR\n #IGNORE bash hides the trap in functions"},
+	{"trap 'echo e' ERR; f() { false; echo in; }; f; echo after", "in\nafter\n"},
+	{"trap 'echo e' ERR; f() { false; }; f; echo r$?", "e\nr1\n"},
+	{"trap 'echo e' ERR; f() { trap; }; f", ""},
 	{"trap 'echo e' ERR; f() { trap 'echo f' ERR; false; true; }; f; false", "f\nf\nexit status 1"},
-	{"trap 'echo e' ERR; f() { trap - ERR; }; f; false", "exit status 1 #IGNORE bash hides the trap in functions"},
-	{"trap 'echo e' ERR; f() { trap 'echo f' ERR; g; }; g() { false; true; }; f; false", "f\nf\nexit status 1 #IGNORE bash hides the trap in functions"},
+	{"trap 'echo e' ERR; f() { trap - ERR; }; f; false", "e\nexit status 1"},
+	{"trap 'echo e' ERR; f() { trap 'echo f' ERR; g; }; g() { false; true; }; f; false", "f\nexit status 1"},
 	{"trap 'echo e' ERR; (false; true); echo s", "s\n"},
+	{"set -E; case $- in *E*) echo yes; esac; [[ -o errtrace ]]", "yes\n"},
+	{"set -E; trap 'echo e' ERR; f() { false; true; }; f; echo s", "e\ns\n"},
+	{"set -E; trap 'echo e' ERR; f() { trap - ERR; }; f; false", "exit status 1"},
+	{"set -E; trap 'echo e' ERR; f() { g; }; g() { false; true; }; f; set +E; f; echo s", "e\ns\n"},
+	{"set -E; trap 'echo e' ERR; (false; true); echo s", "e\ns\n"},
+	{"set -E; trap 'echo e' ERR; { false; true; } | cat; echo s", "e\ns\n"},
+	{"set -E; trap 'echo e' ERR; true | false; echo s", "e\ns\n"},
+	{"set -E; trap 'echo e' ERR; (false) | cat; echo s", "e\ns\n"},
+	{"set -E; trap 'echo e' ERR; false & wait; echo s", "s\n"},
+	{"set -E; trap 'echo e' ERR; { false; true; } & wait; echo s", "e\ns\n"},
+	{"set -E; trap 'echo e' ERR; x=$(false; echo in); echo $x", "e in\n"},
 
 	// eval
 	{"eval", ""},

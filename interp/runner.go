@@ -444,7 +444,7 @@ func (r *Runner) stmt(ctx context.Context, st *syntax.Stmt) {
 		st2.Background = false
 		// Bash only negates the status of a pipeline it waits for.
 		st2.Negated = false
-		r2.bgDropHolds = true
+		r2.jobStmt = bgJobStmt
 		bg := r.newBgProc()
 		parent, stopAfter := ctx, func() bool { return false }
 		if r.jobsCtx != nil {
@@ -631,6 +631,11 @@ func isCompound(cm syntax.Command) bool {
 }
 
 func (r *Runner) stmtSync(ctx context.Context, st *syntax.Stmt) {
+	job := r.jobStmt
+	r.jobStmt = 0
+	// Like Bash, skip the ERR trap for a background job's or pipeline
+	// element's own status.
+	errTrap := job == 0
 	oldIn, oldOut, oldErr := r.stdin, r.stdout, r.stderr
 	n := len(r.holds)
 	defer func() { r.releaseHolds(n) }()
@@ -652,9 +657,8 @@ func (r *Runner) stmtSync(ctx context.Context, st *syntax.Stmt) {
 			files = append(files, h)
 		}
 	}
-	if r.bgDropHolds {
+	if job == bgJobStmt {
 		// The job's own redirections may replace what it inherited.
-		r.bgDropHolds = false
 		n = r.dropUnusedHolds(n)
 	}
 	ran := r.exit.ok() && st.Cmd != nil
@@ -682,7 +686,9 @@ func (r *Runner) stmtSync(ctx context.Context, st *syntax.Stmt) {
 		// Like in Bash, a failed command within already ran the ERR trap
 		// and errexit, unless it was exempt from them.
 	} else if !r.exit.ok() && !r.noErrExit {
-		r.trapCallback(ctx, r.callbackErr, "error")
+		if errTrap {
+			r.trapCallback(ctx, r.callbackErr, "error")
+		}
 		// If the "errexit" option is set and a command failed, exit the shell. Exceptions:
 		//
 		//   conditions (if <cond>, while <cond>, etc)
@@ -1256,6 +1262,7 @@ func (r *Runner) pipeElem(ctx context.Context, st *syntax.Stmt, end io.Closer, h
 	if pipeElemInLoop(st) {
 		r.execHolds = append(handed, h)
 	}
+	r.jobStmt = pipeElemStmt
 	r.stmt(ctx, st)
 	r.releaseHolds(n)
 }
@@ -1871,8 +1878,19 @@ func (r *Runner) call(ctx context.Context, pos syntax.Pos, args []string, temp *
 		origEnv := r.writeEnv
 		r.writeEnv = &overlayEnviron{parent: r.writeEnv, kind: scopeFunc}
 
+		// Without errtrace, the ERR trap is not inherited by functions,
+		// and it is restored afterward unless the function set a new one.
+		oldErr := r.callbackErr
+		errTrace := r.opts[optErrTrace]
+		if !errTrace {
+			r.callbackErr = ""
+		}
+
 		r.stmt(ctx, body)
 
+		if !errTrace && r.callbackErr == "" {
+			r.callbackErr = oldErr
+		}
 		r.writeEnv = origEnv
 
 		r.Params = oldParams

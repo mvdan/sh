@@ -203,9 +203,9 @@ type Runner struct {
 	// the runner reports through it once via [Runner.reportBgStart].
 	bgStarted chan int
 
-	// bgDropHolds is set on a background job until its statement has set
-	// its standard streams; see [Runner.dropUnusedHolds].
-	bgDropHolds bool
+	// jobStmt is set on a subshell started for a background job
+	// or a pipeline element, until the statement it runs starts.
+	jobStmt jobStmtKind
 
 	// execHolds are only used by the current simple command;
 	// see [Runner.execStarted].
@@ -267,6 +267,15 @@ type handlers struct {
 	// to report a started process via [Runner.reportBgStart].
 	execHandlerIsDefault bool
 }
+
+// jobStmtKind is what a subshell was started for; see [Runner.stmtSync].
+type jobStmtKind uint8
+
+const (
+	_ jobStmtKind = iota
+	bgJobStmt
+	pipeElemStmt
+)
 
 // exitStatus holds the state of the shell after running one command.
 // Beyond the exit status code, it also holds whether the shell should return or exit,
@@ -927,6 +936,7 @@ var posixOptsTable = [...]posixOpt{
 	// sorted alphabetically by name
 	{'a', "allexport"},
 	{'e', "errexit"},
+	{'E', "errtrace"},
 	{'n', "noexec"},
 	{'f', "noglob"},
 	{'u', "nounset"},
@@ -1060,13 +1070,14 @@ const (
 	// These correspond to indexes in [shellOptsTable]
 	optAllExport = iota
 	optErrExit
+	optErrTrace
 	optNoExec
 	optNoGlob
 	optNoUnset
 	optXTrace
 	optPipeFail
 
-	// These correspond to indexes (offset by the above seven items) of
+	// These correspond to indexes (offset by the above items) of
 	// supported options in [bashOptsTable]
 	optDotGlob
 	optExpandAliases
@@ -1460,6 +1471,9 @@ func (r *Runner) subshell(background bool) *Runner {
 	r2.disabledBuiltins = maps.Clone(r.disabledBuiltins)
 	r2.Vars = make(map[string]expand.Variable)
 
+	if r.opts[optErrTrace] {
+		r2.callbackErr = r.callbackErr
+	}
 	r2.dirStack = append(r2.dirBootstrap[:0], r.dirStack...)
 	r2.fillExpandConfig(r.ectx)
 	r2.didReset = true
