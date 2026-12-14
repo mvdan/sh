@@ -185,15 +185,18 @@ type Pipeline struct {
 type Command interface {
 	Node
 	// Redirects returns the Redirs field of the commands which have one.
-	Redirects() []*Redirect
+	Redirects() []Redirect
 }
 
 type SimpleCmd struct {
-	Assigns []*Assign
-	Args    []*Word
-	Redirs  []*Redirect
+	Assigns []Assign
+	Args    []Word
+	Redirs  []Redirect
 }
 ```
+
+Lists hold their elements by value; see
+[Values rather than pointers](#values-rather-than-pointers).
 
 - **`AndOr`** replaces `Stmt` as the unit of a list, as well as `BinaryCmd`
   for `&&` and `||`, since a terminated AND-OR list is exactly what a `Stmt`
@@ -386,16 +389,16 @@ a draft:
 type Body struct {
 	Form        BodyForm // keywords, braces, "end", or short
 	Open, Close Pos      // such as "do" and "done"
-	List        []*AndOr
+	List        []AndOr
 	Last        []Comment
 }
 
 type IfClause struct {
-	Branches []*IfBranch // "if", then each "elif"
+	Branches []IfBranch // "if", then each "elif"
 	ElsePos  Pos
-	Else     Body
+	Else     *Body // nil without an "else"
 	FiPos    Pos
-	Redirs   []*Redirect
+	Redirs   []Redirect
 }
 ```
 
@@ -417,11 +420,150 @@ type IfClause struct {
 - How the operands of a `ParamExp` are laid out. Only one of `Modifiers`,
   `Slice`, `Repl`, `Exp`, and `Names` can be set, and the flat structure
   takes up space, so they may join into one field or type, which has to
-  cover Zsh modifiers and `${!prefix*}`.
+  cover Zsh modifiers and `${!prefix*}`. At 160 bytes each, `ParamExp`
+  nodes are a fifth of the node bytes in the scripts of
+  `syntax/testdata/bench`, while seven in eight are a plain `$a` or
+  `${a}`, so the operands should sit behind a pointer which those leave
+  nil.
 - Whether a brace-form `if` in Zsh may be followed by a redirection or a
   `|`, which Zsh rejects when there is no `fi`, unlike after its
   brace-form loops.
 - Whether `Body` is the right name.
+
+### Values rather than pointers
+
+v3 holds every child node through a pointer, like `go/ast`:
+`CaseClause.Word` is a `*Word`, and `CallExpr.Args` a `[]*Word`. Each node
+is then a heap object of its own, and its type does not say which children
+a parsed tree always has: `Redirect.Word` is never nil, while
+`Redirect.Hdoc` usually is, and so is `ArrayElem.Index` in `(x y)` (#374).
+The parser softens the cost by allocating `Lit`, `Word`, and `Stmt` in
+batches.
+
+In v4, a child is a pointer only where it may be missing, or where an
+interface holds it:
+
+- **A child which is always there is a value field**, as part of its
+  parent: `Redirect.Word`, `CaseClause.Word`, `Assign.Name`,
+  `DeclClause.Variant`, and the `Body` of a loop. It cannot be nil, and
+  takes no allocation.
+- **A child which may be missing is a pointer**, nil when it is:
+  `Assign.Array`, a `Subscript`, and the `else` body of an `IfClause`.
+- **`Word` and `Lit` are always values**, following `Pos`: the zero value
+  means that there is none, `IsValid` tells, and a field which can be
+  unset says "if any". Such are the value which `a=` lacks,
+  `Redirect.Hdoc`, the file descriptor of a `Redirect`, and the words of
+  [two-layer parsing](#parsing-expansions-in-two-layers) whose contents
+  can be empty.
+- **Lists hold values**: `[]Word`, `[]AndOr`, `[]Assign`, `[]Redirect`,
+  `[]CaseItem`, `[]ArrayElem`, `[]IfBranch`, and `[]Lit`, like `[]Comment`
+  in v3. A list is never missing, only empty.
+- **Interfaces hold pointers**, as in v3. `Command`, `WordPart`,
+  `TestExpr`, and `Node` itself are only implemented by pointer types, so
+  a literal in `Word.Parts` is a `*Lit`, each command is allocated on its
+  own, and type switches read as they do today. `Walk` and `Preorder` pass
+  the address of a value field or of a list element.
+
+The drafts above follow these rules, and so does an assignment:
+
+```go
+type Assign struct {
+	Name   Lit
+	Index  *Subscript // a[i]=, nil otherwise
+	Append bool       // +=
+	OpPos  Pos
+	Value  Word   // =val, if any
+	Array  *Array // =(arr), nil otherwise
+}
+
+// IsValid reports whether the word is set, like [Pos.IsValid].
+// The zero value is not: it has no parts, and its position is not valid.
+func (w *Word) IsValid() bool
+
+// IsValid reports whether the literal is set. The zero value is not.
+func (l *Lit) IsValid() bool
+```
+
+How `Word` and `Lit` compare to `Pos`:
+
+- **Validity is about contents**, not positions, as a tree built by hand
+  has none: a `Word` is valid when it has parts, and a `Lit` when it is not
+  the zero value. A parsed `Word` which is valid has a position, as in v3.
+- **An invalid one is safe to use**, like an invalid `Pos`, whose methods
+  give zeros: `Pos` and `End` give the zero position where `Word.Pos`
+  panics in v3, and `Word.Lit` the empty string.
+- **Recovery stays with positions.** A required word which is missing with
+  `RecoverErrors` is valid, holding a literal at a recovered position, as
+  in v3, so `IsRecovered` is not repeated on either type.
+- **`Walk` skips an invalid one**, like a nil pointer.
+- **The type does not say** which `Word` and `Lit` fields are always set,
+  so their docs and `schema.cue` do.
+
+What follows from it:
+
+- **What it saves.** In the scripts of `syntax/testdata/bench`, `Lit` and
+  `Word` are 54% of all nodes, and about half of all nodes become part of
+  their parent: every list element, nearly every word, and over a third of
+  the literals, as the names of variables. The count of allocations falls
+  by less, as v3 batches the most common ones; a pointer per node, a hop
+  to read it, and the batching go away as well. Measure with
+  `BenchmarkParse` as each type changes.
+- **What still allocates.** Whatever an interface holds, and an optional
+  child which is present, such as an array. Also a one-element array for
+  the parts of 97% of words and for the commands of over nine in ten
+  `AndOr` lists; the parser carves those from shared arrays, as v3 does
+  for words.
+- **Addresses.** The pointer which `Walk` passes points into the parent,
+  so it identifies a node for as long as the parent's list does not grow.
+  A cache keyed by node, like that of
+  [the second layer](#the-second-layer), works on a tree which is not
+  being modified, while a tool which rewrites a tree cannot keep such a
+  pointer across an `append`. Holding one keeps the whole list alive, as
+  with v3's batches.
+- **Ranging.** `for _, w := range cmd.Args` copies each word, and `&w` is
+  not the address which `Walk` passes. Code which needs the node itself
+  ranges by index.
+- **Unset words read as empty.** Ranging over the parts of an invalid
+  word does nothing, and `expand` gives the empty string for one, as it
+  does for nil in v3, which is what the shell does wherever a word can be
+  left out. Code which forgets to check gets that, or an invalid position,
+  rather than a nil dereference.
+- **Passing words.** `expand` takes `[]syntax.Word` for many words and
+  `*syntax.Word` for one, so `Args` and `&assign.Value` are passed as
+  they are.
+- **Building lists.** The parser builds each list on a scratch stack and
+  copies it out at its final length, as growing a list of large elements
+  wastes more than growing one of pointers. Nothing can point at an element
+  before then, like the pending here-documents do in v3.
+- **`typedjson`** encodes the same JSON either way, leaving out an invalid
+  word like a nil pointer. `schema.cue` marks the fields which are always
+  set as required, and `TestSchema`, which already compares the schema to
+  the Go types, checks that those are the value fields. For `Word` and
+  `Lit` fields it goes by the trees of the parser's test cases instead: a
+  required field is valid in all of them, and any other is invalid in at
+  least one.
+
+Rejected:
+
+- Pointers for the words and literals which can be unset, so that the
+  type says which those are. Most are present, such as the values of four
+  in five assignments and of nearly every array element, so each would
+  cost an allocation, and `ParamExp.Param` would need one for every `$a`
+  just because Zsh can omit the name.
+- Zero values in place of nil for larger nodes too. An `Array` and a
+  `Subscript` would add a hundred bytes to every `Assign`, where one in
+  ten has either.
+- Structs in place of the `WordPart` and `Command` interfaces, or a word
+  which holds a lone literal inline. Two in three words are one literal,
+  which still costs a `Lit` and its place in `Parts`, but the tree stays
+  an interface hierarchy as per [Principles](#principles), with one way to
+  read a word.
+- A tree of indices into arrays held by the file, as in Zig's compiler.
+  It allocates the least, but nodes could not be built or rewritten as
+  plain Go values, nor read without the file at hand.
+- An optional value type, generic or with a flag, in place of the nil
+  pointers. It reads worse than a nil check, and the missing children are
+  the rare ones.
 
 ### Positions and ranges
 
@@ -444,14 +586,6 @@ type IfClause struct {
   parentheses of `FuncDef`, the `|` of a `CaseItem`, the `;` separators of
   an `ArithmFor`, `-p` after `time`, and the operators of `ParamExp`,
   `Substr`, and `PatSubst`.
-- **Required fields**, meaning never nil in a parsed tree, are marked as
-  such: `Redirect.Word` is, unlike `ArrayElem.Index` for `(x y)` (#374),
-  the words of [two-layer parsing](#parsing-expansions-in-two-layers)
-  whose contents can be empty, and `Pipeline.Cmds`. The Go types should say
-  so, either with value types where a pointer is only used for
-  consistency, like `CaseClause.Word`, or a doc convention that
-  `TestSchema` can read. `schema.cue` marks the same fields as required,
-  and `TestSchema` checks that both agree.
 - **`Pos`** exposes `Offset`, `Line`, and `Col` as `int64` rather than
   `uint`, so that the internal bit packing can change later and `NewPos`
   can report overflows to the caller. A plain `int` like in `go/token`
@@ -557,8 +691,9 @@ Words in the first layer follow the lexing rules of their context:
   Bash and v3.
 - Parameter expansion operands follow their operator, as above.
 - Contents can be empty, as in `$(( ))`, which is `0`, `for ((;;))`, and
-  `${a:-}`. Such fields are nil, and positions come from the surrounding
-  brackets, since `Word.Pos` cannot work on an empty word.
+  `${a:-}`. Such words are the zero value, as per
+  [Values rather than pointers](#values-rather-than-pointers), and
+  positions come from the surrounding brackets.
 
 What follows from it:
 
@@ -743,7 +878,7 @@ func NewLineParser(opts *ParserOptions) *LineParser
 //
 // A syntax error is returned along with the commands before it,
 // and drops the rest of the input fed so far.
-func (lp *LineParser) Feed(src string) ([]*AndOr, error)
+func (lp *LineParser) Feed(src string) ([]AndOr, error)
 
 // Incomplete reports whether input is pending: an unfinished command,
 // such as after `&&`, in an open quote, or before a here-document's
@@ -752,14 +887,14 @@ func (lp *LineParser) Incomplete() bool
 
 // Finish parses the pending input as the end of the input.
 // An unfinished command is an error wrapping [io.ErrUnexpectedEOF].
-func (lp *LineParser) Finish() ([]*AndOr, error)
+func (lp *LineParser) Finish() ([]AndOr, error)
 
 // Discard drops the pending input, such as when the user interrupts
 // an unfinished command. Positions carry on.
 func (lp *LineParser) Discard()
 
 // Seq feeds each line read from r, yielding once per line.
-func (lp *LineParser) Seq(r io.Reader) iter.Seq2[[]*AndOr, error]
+func (lp *LineParser) Seq(r io.Reader) iter.Seq2[[]AndOr, error]
 ```
 
 - **Whole lines.** `Feed` parses up to the last newline it was given and
@@ -1690,7 +1825,8 @@ flag changes above.
 - Give the derived fields `Type`, `Pos`, and `End` names which cannot collide
   with real node fields, such as `_type`, `_pos`, and `_end`.
 - Update the JSON schema in `schema.cue` (#967) along with these changes, the
-  node renames, and the smaller tree from the two-layer parsing.
+  node renames, the smaller tree from the two-layer parsing, and the fields
+  which [value types](#values-rather-than-pointers) make required.
 
 **Open:** whether to encode recovered positions, as they still carry
 information.
@@ -1843,8 +1979,9 @@ the section which describes it. Node types are in
 3. **Land the changes in phases**, roughly:
    - remove deprecated symbols;
    - parser changes: the tree's levels, redirections on commands, the other
-     node fixes, the two layers, and the `LineParser`, checked against
-     every supported shell and with the fuzzers;
+     node fixes, values in place of pointers, the two layers, and the
+     `LineParser`, checked against every supported shell and with the
+     fuzzers;
    - design changes: handler signatures, filesystems, options structs, exit
      status, paths, environments;
    - `shfmt` flags and EditorConfig properties;
