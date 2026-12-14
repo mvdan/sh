@@ -276,7 +276,11 @@
                 "Y": {
                     "$ref": "#/$defs/ArithmExpr"
                 }
-            }
+            },
+            "required": [
+                "X",
+                "Y"
+            ]
         },
         "BinaryCmd": {
             "type": "object",
@@ -303,7 +307,11 @@
                 "Y": {
                     "$ref": "#/$defs/Stmt"
                 }
-            }
+            },
+            "required": [
+                "X",
+                "Y"
+            ]
         },
         "BinaryTest": {
             "type": "object",
@@ -330,7 +338,11 @@
                 "Y": {
                     "$ref": "#/$defs/TestExpr"
                 }
-            }
+            },
+            "required": [
+                "X",
+                "Y"
+            ]
         },
         "Block": {
             "type": "object",
@@ -453,7 +465,10 @@
                 "Type": {
                     "const": "CallArithm"
                 }
-            }
+            },
+            "required": [
+                "Name"
+            ]
         },
         "CallExpr": {
             "type": "object",
@@ -525,7 +540,10 @@
                 "Word": {
                     "$ref": "#/$defs/Word"
                 }
-            }
+            },
+            "required": [
+                "Word"
+            ]
         },
         "CaseItem": {
             "type": "object",
@@ -736,7 +754,10 @@
                 "Type": {
                     "const": "CoprocClause"
                 }
-            }
+            },
+            "required": [
+                "Stmt"
+            ]
         },
         "DblQuoted": {
             "type": "object",
@@ -796,7 +817,10 @@
                 "Variant": {
                     "$ref": "#/$defs/Lit"
                 }
-            }
+            },
+            "required": [
+                "Variant"
+            ]
         },
         "Expansion": {
             "type": "object",
@@ -832,7 +856,10 @@
                 "Type": {
                     "const": "ExtGlob"
                 }
-            }
+            },
+            "required": [
+                "Pattern"
+            ]
         },
         "File": {
             "type": "object",
@@ -883,7 +910,10 @@
                 "X": {
                     "$ref": "#/$defs/ArithmExpr"
                 }
-            }
+            },
+            "required": [
+                "Flags"
+            ]
         },
         "ForClause": {
             "type": "object",
@@ -937,7 +967,10 @@
                 "Type": {
                     "const": "ForClause"
                 }
-            }
+            },
+            "required": [
+                "Loop"
+            ]
         },
         "FuncDecl": {
             "type": "object",
@@ -979,7 +1012,10 @@
                 "Type": {
                     "const": "FuncDecl"
                 }
-            }
+            },
+            "required": [
+                "Body"
+            ]
         },
         "GlobOperator": {
             "enum": [
@@ -1256,7 +1292,10 @@
                 "X": {
                     "$ref": "#/$defs/ArithmExpr"
                 }
-            }
+            },
+            "required": [
+                "X"
+            ]
         },
         "ParenTest": {
             "type": "object",
@@ -1280,7 +1319,10 @@
                 "X": {
                     "$ref": "#/$defs/TestExpr"
                 }
-            }
+            },
+            "required": [
+                "X"
+            ]
         },
         "Pos": {
             "type": "object",
@@ -1402,7 +1444,10 @@
                 "Word": {
                     "$ref": "#/$defs/Word"
                 }
-            }
+            },
+            "required": [
+                "Word"
+            ]
         },
         "RepeatClause": {
             "type": "object",
@@ -1450,7 +1495,10 @@
                 "Type": {
                     "const": "RepeatClause"
                 }
-            }
+            },
+            "required": [
+                "Count"
+            ]
         },
         "Replace": {
             "type": "object",
@@ -1612,7 +1660,10 @@
                 "X": {
                     "$ref": "#/$defs/TestExpr"
                 }
-            }
+            },
+            "required": [
+                "X"
+            ]
         },
         "TestDecl": {
             "type": "object",
@@ -1636,10 +1687,15 @@
                 "Type": {
                     "const": "TestDecl"
                 }
-            }
+            },
+            "required": [
+                "Body",
+                "Description"
+            ]
         },
         "TestExpr": {
             "type": "object",
+            "additionalProperties": false,
             "properties": {
                 "Type": true
             },
@@ -1710,7 +1766,11 @@
                 "Type": {
                     "const": "TryClause"
                 }
-            }
+            },
+            "required": [
+                "Always",
+                "Try"
+            ]
         },
         "UnAritOperator": {
             "enum": [
@@ -1777,7 +1837,10 @@
                 "X": {
                     "$ref": "#/$defs/ArithmExpr"
                 }
-            }
+            },
+            "required": [
+                "X"
+            ]
         },
         "UnaryTest": {
             "type": "object",
@@ -1801,7 +1864,10 @@
                 "X": {
                     "$ref": "#/$defs/TestExpr"
                 }
-            }
+            },
+            "required": [
+                "X"
+            ]
         },
         "WhileClause": {
             "type": "object",

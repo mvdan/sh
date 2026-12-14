@@ -174,7 +174,8 @@ func TestSchema(t *testing.T) {
 				got[name] = prop.describe()
 			}
 			qt.Assert(t, qt.DeepEquals(got, want), qt.Commentf("%s", typ))
-			qt.Assert(t, qt.HasLen(def.Required, 0), qt.Commentf("%s", typ))
+			// TestNilFields in package syntax checks which node fields are required.
+			qt.Assert(t, qt.IsFalse(slices.Contains(def.Required, "Type")), qt.Commentf("%s", typ))
 			qt.Assert(t, qt.Equals(def.AdditionalProperties, false), qt.Commentf("%s", typ))
 		default:
 			t.Fatalf("unexpected type %s", typ)

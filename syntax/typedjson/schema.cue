@@ -9,7 +9,8 @@
 //
 // Fields holding zero values are omitted when encoding.
 // The Type field is required where a node's type cannot be inferred,
-// and the derived Pos and End fields are ignored when decoding.
+// as are the fields holding a node which the parser always sets.
+// The derived Pos and End fields are ignored when decoding.
 package typedjson
 
 // Node is any syntax node, such as the root node.
@@ -103,7 +104,7 @@ _node: {
 	ClosePos?: #Pos
 	Op?:       #RedirOperator
 	N?:        #Lit
-	Word?:     #Word
+	Word!:     #Word
 	Hdoc?:     #Word
 }
 
@@ -135,9 +136,9 @@ _node: {
 #TryClause: {
 	_node
 	Type?:      "TryClause"
-	Try?:       #Block
+	Try!:       #Block
 	AlwaysPos?: #Pos
-	Always?:    #Block
+	Always!:    #Block
 }
 
 #IfClause: {
@@ -182,7 +183,7 @@ _node: {
 	Foreach?: bool
 	Braces?:  bool
 	Short?:   bool
-	Loop?:    #Loop
+	Loop!:    #Loop
 	Do?:      [...#Stmt]
 	DoLast?:  [...#Comment]
 }
@@ -196,7 +197,7 @@ _node: {
 	DoneEnd?:   #Pos
 	Braces?:    bool
 	Short?:     bool
-	Count?:     #Word
+	Count!:     #Word
 	Do?:        [...#Stmt]
 	DoLast?:    [...#Comment]
 }
@@ -227,8 +228,8 @@ _node: {
 	Type?:  "BinaryCmd"
 	OpPos?: #Pos
 	Op?:    #BinCmdOperator
-	X?:     #Stmt
-	Y?:     #Stmt
+	X!:     #Stmt
+	Y!:     #Stmt
 }
 
 #FuncDecl: {
@@ -239,7 +240,7 @@ _node: {
 	Parens?:   bool
 	Name?:     #Lit
 	Names?:    [...#Lit]
-	Body?:     #Stmt
+	Body!:     #Stmt
 	Args?:     [...#Word]
 }
 
@@ -352,8 +353,8 @@ _node: {
 	Type?:  "BinaryArithm"
 	OpPos?: #Pos
 	Op?:    #BinAritOperator
-	X?:     #ArithmExpr
-	Y?:     #ArithmExpr
+	X!:     #ArithmExpr
+	Y!:     #ArithmExpr
 }
 
 #UnaryArithm: {
@@ -362,7 +363,7 @@ _node: {
 	OpPos?: #Pos
 	Op?:    #UnAritOperator
 	Post?:  bool
-	X?:     #ArithmExpr
+	X!:     #ArithmExpr
 }
 
 #ParenArithm: {
@@ -370,20 +371,20 @@ _node: {
 	Type?:   "ParenArithm"
 	Lparen?: #Pos
 	Rparen?: #Pos
-	X?:      #ArithmExpr
+	X!:      #ArithmExpr
 }
 
 #FlagsArithm: {
 	_node
 	Type?:  "FlagsArithm"
-	Flags?: #Lit
+	Flags!: #Lit
 	X?:     #ArithmExpr
 }
 
 #CallArithm: {
 	_node
 	Type?:   "CallArithm"
-	Name?:   #Lit
+	Name!:   #Lit
 	Lparen?: #Pos
 	Rparen?: #Pos
 	Args?:   [...#ArithmExpr]
@@ -397,7 +398,7 @@ _node: {
 	Esac?:    #Pos
 	EsacEnd?: #Pos
 	Braces?:  bool
-	Word?:    #Word
+	Word!:    #Word
 	Items?:   [...#CaseItem]
 	Last?:    [...#Comment]
 }
@@ -421,7 +422,7 @@ _node: {
 	Left?:     #Pos
 	Right?:    #Pos
 	RightEnd?: #Pos
-	X?:        #TestExpr
+	X!:        #TestExpr
 }
 
 #BinaryTest: {
@@ -429,8 +430,8 @@ _node: {
 	Type?:  "BinaryTest"
 	OpPos?: #Pos
 	Op?:    #BinTestOperator
-	X?:     #TestExpr
-	Y?:     #TestExpr
+	X!:     #TestExpr
+	Y!:     #TestExpr
 }
 
 #UnaryTest: {
@@ -438,7 +439,7 @@ _node: {
 	Type?:  "UnaryTest"
 	OpPos?: #Pos
 	Op?:    #UnTestOperator
-	X?:     #TestExpr
+	X!:     #TestExpr
 }
 
 #ParenTest: {
@@ -446,13 +447,13 @@ _node: {
 	Type?:   "ParenTest"
 	Lparen?: #Pos
 	Rparen?: #Pos
-	X?:      #TestExpr
+	X!:      #TestExpr
 }
 
 #DeclClause: {
 	_node
 	Type?:    "DeclClause"
-	Variant?: #Lit
+	Variant!: #Lit
 	Args?:    [...#Assign]
 	Assigns?: [...#Assign]
 }
@@ -479,7 +480,7 @@ _node: {
 	Type?:    "ExtGlob"
 	OpPos?:   #Pos
 	Op?:      #GlobOperator
-	Pattern?: #Lit
+	Pattern!: #Lit
 }
 
 #ProcSubst: {
@@ -506,7 +507,7 @@ _node: {
 	Type?:   "CoprocClause"
 	Coproc?: #Pos
 	Name?:   #Word
-	Stmt?:   #Stmt
+	Stmt!:   #Stmt
 }
 
 #LetClause: {
@@ -529,8 +530,8 @@ _node: {
 	_node
 	Type?:        "TestDecl"
 	Position?:    #Pos
-	Description?: #Word
-	Body?:        #Stmt
+	Description!: #Word
+	Body!:        #Stmt
 }
 
 #RedirOperator: ">" | ">>" | "<" | "<>" | "<&" | ">&" | ">|" | ">>|" | "<<" |

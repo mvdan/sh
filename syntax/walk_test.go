@@ -127,17 +127,7 @@ func TestWalkFileTests(t *testing.T) {
 			unvisited[field] = true
 		}
 	}
-	for lang := range langResolvedVariants.bits() {
-		p := NewParser(Variant(lang), KeepComments(true))
-		for _, c := range slices.Concat(fileTests, fileTestsNoPrint, fileTestsKeepComments) {
-			if _, ok := c.byLangIndex[lang.index()].(*File); !ok {
-				continue
-			}
-			for _, in := range c.inputs {
-				walkTest(p, lang, in)
-			}
-		}
-	}
+	eachFileTestInput(walkTest)
 	p := NewParser(KeepComments(true))
 	for _, c := range printTests {
 		walkTest(p, LangBash, c.in)
@@ -149,6 +139,22 @@ func TestWalkFileTests(t *testing.T) {
 }
 
 var nodeType = reflect.TypeFor[Node]()
+
+// eachFileTestInput calls fn with each input of the file test cases
+// which a language parses without error, and a parser for that language.
+func eachFileTestInput(fn func(p *Parser, lang LangVariant, in string)) {
+	for lang := range langResolvedVariants.bits() {
+		p := NewParser(Variant(lang), KeepComments(true))
+		for _, c := range slices.Concat(fileTests, fileTestsNoPrint, fileTestsKeepComments) {
+			if _, ok := c.byLangIndex[lang.index()].(*File); !ok {
+				continue
+			}
+			for _, in := range c.inputs {
+				fn(p, lang, in)
+			}
+		}
+	}
+}
 
 // reachableValues calls fn with v and each value reachable from it via
 // non-nil pointers and interfaces, slices, and struct fields,

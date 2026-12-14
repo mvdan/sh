@@ -10,6 +10,9 @@ import (
 )
 
 // Node represents a syntax tree node.
+//
+// In a syntax tree from the parser, a field of a pointer or interface type
+// is never nil unless its documentation says "if any" or mentions nil.
 type Node interface {
 	// Pos returns the position of the first character of the node. Comments
 	// are ignored, except if the node is a [*File].
@@ -230,7 +233,7 @@ func (c *Comment) End() Pos { return posAddCol(c.Hash, 1+len(c.Text)) }
 // it.
 type Stmt struct {
 	Comments   []Comment
-	Cmd        Command
+	Cmd        Command // nil without a command, as in ">f" or a lone "!"
 	Position   Pos
 	Semicolon  Pos  // position of ';', '&', or '|&', if any
 	Negated    bool // ! stmt
@@ -312,10 +315,10 @@ func (*TestDecl) commandNode()     {}
 type Assign struct {
 	Append bool       // +=
 	Naked  bool       // without '='
-	Name   *Lit       // must be a valid name
-	Index  ArithmExpr // [i], ["k"]
-	Value  *Word      // =val
-	Array  *ArrayExpr // =(arr)
+	Name   *Lit       // must be a valid name, if any
+	Index  ArithmExpr // [i], ["k"], if any
+	Value  *Word      // =val, if any
+	Array  *ArrayExpr // =(arr), if any
 }
 
 func (a *Assign) Pos() Pos {
@@ -350,9 +353,9 @@ type Redirect struct {
 	OpPos    Pos
 	ClosePos Pos // closing word of a here-document; unset if it ended at EOF or a backquote
 	Op       RedirOperator
-	N        *Lit  // fd>, or {varname}> with [LangBash] or [LangZsh]
+	N        *Lit  // fd>, or {varname}> with [LangBash] or [LangZsh], if any
 	Word     *Word // >word
-	Hdoc     *Word // here-document body
+	Hdoc     *Word // here-document body, if any
 }
 
 func (r *Redirect) Pos() Pos {
@@ -555,7 +558,7 @@ func (*CStyleLoop) loopNode() {}
 // for clause. Without "in" or parentheses, the iteration is over the shell's
 // positional parameters.
 type WordIter struct {
-	// Only one of these is set at a time.
+	// Only one of these is set at a time, so Name can be nil.
 	Name  *Lit
 	Names []*Lit // When iterating with many names with [LangZsh].
 
@@ -615,7 +618,7 @@ type FuncDecl struct {
 	RsrvWord bool // non-posix "function f" style
 	Parens   bool // with () parentheses, can only be false when RsrvWord==true
 
-	// Only one of these is set at a time.
+	// Only one of these is set at a time, so Name can be nil.
 	// Neither is set when declaring an anonymous func with [LangZsh].
 	Name  *Lit
 	Names []*Lit // When declaring many func names with [LangZsh].
@@ -750,7 +753,7 @@ type ParamExp struct {
 
 	Short bool // $a instead of ${a}
 
-	Flags *Lit // ${(flags)a} with [LangZsh]
+	Flags *Lit // ${(flags)a} with [LangZsh], if any
 
 	// Only one of these is set at a time.
 	Excl   bool // ${!a}
@@ -765,14 +768,14 @@ type ParamExp struct {
 	GlobSubst OptState // ${~a} / ${~~a} treat value as a glob pattern with [LangZsh]
 	RcExpand  OptState // ${^a} / ${^^a} RC_EXPAND_PARAM-style array expansion with [LangZsh]
 
-	// Only one of these is set at a time,
+	// Only one of these is set at a time, the other being nil,
 	// or neither with [LangZsh] when the name is omitted.
 	Param *Lit
 	// A nested parameter expression in the form of [*ParamExp] or [*CmdSubst],
-	// or either of those in a [*DblQuoted]. Only possible with [LangZsh].
+	// or either of those in a [*DblQuoted], if any. Only possible with [LangZsh].
 	NestedParam WordPart
 
-	Index ArithmExpr // ${a[i]}, ${a["k"]}; see [Assign.Index] for [LangZsh]
+	Index ArithmExpr // ${a[i]}, ${a["k"]}, if any; see [Assign.Index] for [LangZsh]
 
 	// Subscripts holds any further subscripts after [ParamExp.Index],
 	// applied in order, as in ${a[1][2]}. Only possible with [LangZsh].
@@ -780,10 +783,10 @@ type ParamExp struct {
 
 	// Only one of these is set at a time.
 	Modifiers []*Lit           // ${a:h2} with [LangZsh]
-	Slice     *Slice           // ${a:x:y}
-	Repl      *Replace         // ${a/x/y}
+	Slice     *Slice           // ${a:x:y}, if any
+	Repl      *Replace         // ${a/x/y}, if any
 	Names     ParNamesOperator // ${!prefix*} or ${!prefix@}
-	Exp       *Expansion       // ${a:-b}, ${a#b}, etc
+	Exp       *Expansion       // ${a:-b}, ${a#b}, etc, if any
 }
 
 // simple returns true if the parameter expansion is of the form $name or ${name},
@@ -826,20 +829,20 @@ func (p *ParamExp) nakedIndex() bool {
 // This node will only appear with [LangBash] and [LangMirBSDKorn].
 // [LangZsh] uses a subscript word like ${a[i,j]} in [ParamExp.Index] instead.
 type Slice struct {
-	Offset, Length ArithmExpr
+	Offset, Length ArithmExpr // nil when omitted, as in ${a::y} and ${a:x}
 }
 
 // Replace represents a search and replace expression inside a [ParamExp].
 type Replace struct {
 	All        bool
-	Orig, With *Word
+	Orig, With *Word // nil when empty, as in ${a/} and ${a/x}
 }
 
 // Expansion represents string manipulation in a [ParamExp] other than those
 // covered by [Replace].
 type Expansion struct {
 	Op   ParExpOperator
-	Word *Word
+	Word *Word // nil when empty, as in ${a:-}
 }
 
 // ArithmExp represents an arithmetic expansion.
@@ -948,7 +951,7 @@ func (p *ParenArithm) End() Pos { return posAddCol(p.Rparen, 1) }
 // This node will only appear with [LangZsh].
 type FlagsArithm struct {
 	Flags *Lit
-	X     ArithmExpr
+	X     ArithmExpr // if any
 }
 
 func (z *FlagsArithm) Pos() Pos { return posAddCol(z.Flags.Pos(), -1) }
@@ -1129,8 +1132,8 @@ func (a *ArrayExpr) End() Pos { return posAddCol(a.Rparen, 1) }
 // Value can be nil; for example, declare -A x=([index]=).
 // Finally, neither can be nil; for example, declare -A x=([index]=value)
 type ArrayElem struct {
-	Index    ArithmExpr
-	Value    *Word
+	Index    ArithmExpr // if any
+	Value    *Word      // if any
 	Comments []Comment
 }
 
@@ -1199,7 +1202,7 @@ type TimeClause struct {
 	Time        Pos
 	PosixFormat bool
 	DashDash    Pos
-	Stmt        *Stmt
+	Stmt        *Stmt // if any
 }
 
 func (c *TimeClause) Pos() Pos { return c.Time }
@@ -1222,7 +1225,7 @@ func (c *TimeClause) End() Pos {
 // With [LangZsh], Name is nil, and Stmt may be a whole pipeline.
 type CoprocClause struct {
 	Coproc Pos
-	Name   *Word
+	Name   *Word // if any
 	Stmt   *Stmt
 }
 
