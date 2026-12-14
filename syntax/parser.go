@@ -1390,8 +1390,9 @@ func (p *Parser) getLit() *Lit {
 }
 
 func (p *Parser) wordParts(wps []WordPart) []WordPart {
-	defer func(old bool) { p.wordCont = old }(p.wordCont)
+	oldCont := p.wordCont
 	p.wordCont = true
+loop:
 	for {
 		p.enterNode()
 		switch p.tok {
@@ -1401,18 +1402,20 @@ func (p *Parser) wordParts(wps []WordPart) []WordPart {
 			wp := p.wordPart()
 			if wp == nil {
 				p.leaveNode()
-				if len(wps) == 0 {
-					return nil // normalize empty lists into nil
-				}
-				return wps
+				break loop
 			}
 			wps = append(wps, wp)
 		}
 		p.leaveNode()
 		if p.spaced {
-			return wps
+			break
 		}
 	}
+	p.wordCont = oldCont
+	if len(wps) == 0 {
+		return nil // normalize empty lists into nil
+	}
+	return wps
 }
 
 func (p *Parser) ensureNoNested(pos Pos) {
@@ -2434,7 +2437,13 @@ func (p *Parser) doRedirect(s *Stmt) {
 }
 
 func (p *Parser) getStmt(readEnd, binCmd bool) *Stmt {
-	defer func(n int) { p.openNodes = n }(p.openNodes)
+	n := p.openNodes
+	s := p.getStmtNested(readEnd, binCmd)
+	p.openNodes = n
+	return s
+}
+
+func (p *Parser) getStmtNested(readEnd, binCmd bool) *Stmt {
 	p.enterNode()
 	s := &Stmt{Position: p.pos}
 	if p.atZshCoproc() {
@@ -2742,12 +2751,12 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 		p.doRedirect(s)
 	}
 	// instead of using recursion, iterate manually
-	defer func(n int) { p.openNodes = n }(p.openNodes)
+	openNodes := p.openNodes
 	for p.tok == or || p.tok == orAnd {
 		if binCmd {
 			// left associativity: in a list of BinaryCmds, the
 			// right recursion should only read a single element
-			return s
+			break
 		}
 		if p.tok == orAnd && p.lang.in(LangMirBSDKorn) {
 			// No need to check for LangPOSIX, as on that language
@@ -2774,6 +2783,7 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 		s.Negated = b.X.Negated
 		b.X.Negated = false
 	}
+	p.openNodes = openNodes
 	return s
 }
 
@@ -2911,7 +2921,7 @@ func (p *Parser) ifClause(s *Stmt) {
 	rootIf.ThenPos = p.followRsrv(rootIf.Position, "if <cond>", "then")
 	rootIf.Then, rootIf.ThenLast = p.followStmts("then", rootIf.ThenPos, "fi", "elif", "else")
 	curIf := rootIf
-	defer func(n int) { p.openNodes = n }(p.openNodes)
+	openNodes := p.openNodes
 	for p.tok == _LitWord && p.val == "elif" {
 		// Each elif nests the syntax tree one level deeper.
 		p.enterNode()
@@ -2933,6 +2943,7 @@ func (p *Parser) ifClause(s *Stmt) {
 	}
 	curIf.Last, p.accComs = p.accComs, nil
 	rootIf.FiPos, rootIf.FiEnd = p.stmtEnd(rootIf, "if", "fi")
+	p.openNodes = openNodes
 	for els := rootIf.Else; els != nil; els = els.Else {
 		// All the nested IfClauses share the same FiPos and FiEnd.
 		els.FiPos, els.FiEnd = rootIf.FiPos, rootIf.FiEnd
