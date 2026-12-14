@@ -7019,6 +7019,16 @@ var fileTests = []fileTestCase{
 		}, LangBash|LangZsh),
 	),
 	fileTest(
+		[]string{"coproc select i in a; do break; done"},
+		langFile(&CoprocClause{
+			Stmt: stmt(&ForClause{
+				Select: true,
+				Loop:   &WordIter{Name: lit("i"), Items: litWords("a")},
+				Do:     litStmts("break"),
+			}),
+		}, LangBash|LangZsh),
+	),
+	fileTest(
 		[]string{"coproc (foo)"},
 		langFile(&CoprocClause{
 			Stmt: stmt(subshell(litStmt("foo"))),

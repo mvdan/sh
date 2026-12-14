@@ -3450,17 +3450,32 @@ func (p *Parser) declClause(s *Stmt, assigns []*Assign) {
 	s.Cmd = ds
 }
 
-func isBashCompoundCommand(tok token, val string) bool {
+// isBashCompound reports whether a token starts a compound command
+// as Bash defines them.
+func isBashCompound(tok token, val string) bool {
 	switch tok {
 	case leftParen, dblLeftParen:
 		return true
 	case _LitWord:
 		switch val {
-		case "{", "if", "while", "until", "for", "case", "[[",
-			"coproc", "let", "function", "declare", "local",
-			"export", "readonly", "typeset", "nameref":
+		case "{", "if", "for", "while", "until", "case", "select", "[[":
 			return true
 		}
+	}
+	return false
+}
+
+// isCoprocCommand reports whether a token after `coproc` starts its command
+// rather than naming the coprocess: a compound command,
+// or a word which the parser gives its own node, like `let` or `declare`.
+func isCoprocCommand(tok token, val string) bool {
+	if isBashCompound(tok, val) {
+		return true
+	}
+	switch val {
+	case "coproc", "let", "function", "declare", "local",
+		"export", "readonly", "typeset", "nameref":
+		return tok == _LitWord
 	}
 	return false
 }
@@ -3498,7 +3513,7 @@ func (p *Parser) coprocClause(s *Stmt) {
 	zsh := p.lang.in(LangZsh)
 	p.enterNode()
 	defer p.leaveNode()
-	if p.next(); !zsh && !isBashCompoundCommand(p.tok, p.val) {
+	if p.next(); !zsh && !isCoprocCommand(p.tok, p.val) {
 		cc.Name = p.getWord()
 	}
 	cc.Stmt = p.gotStmtPipe(p.newStmt(p.pos), !zsh)
@@ -3590,7 +3605,8 @@ func (p *Parser) testDecl(s *Stmt) {
 func (p *Parser) unexpectedInCallExpr(ce *CallExpr) {
 	// Note that we'll only keep the first error that happens.
 	if len(ce.Args) > 0 {
-		if cmd := ce.Args[0].Lit(); isBashCompoundCommand(_LitWord, cmd) {
+		// Leave out select, which is also a keyword in mksh and zsh.
+		if cmd := ce.Args[0].Lit(); cmd != "select" && isCoprocCommand(_LitWord, cmd) {
 			p.checkLang(p.pos, langBashLike, "the %#q builtin", cmd)
 		}
 	}
@@ -3699,7 +3715,7 @@ func (p *Parser) funcDecl(s *Stmt, pos Pos, long, withParens bool, names ...*Lit
 		}
 		p.checkLang(p.pos, langs, "negated function bodies")
 	}
-	compound := p.atCompoundCmd()
+	compound := isBashCompound(p.tok, p.val)
 	if fd.Body = p.getStmt(false, false); fd.Body == nil {
 		p.followErr(fd.Pos(), "foo()", noQuote("a statement"))
 	} else if tc, ok := fd.Body.Cmd.(*TryClause); ok {
@@ -3713,21 +3729,6 @@ func (p *Parser) funcDecl(s *Stmt, pos Pos, long, withParens bool, names ...*Lit
 		p.anonFuncArgs(s, fd)
 	}
 	s.Cmd = fd
-}
-
-// atCompoundCmd reports whether the current token starts a compound command
-// as Bash defines them.
-func (p *Parser) atCompoundCmd() bool {
-	switch p.tok {
-	case leftParen, dblLeftParen:
-		return true
-	case _LitWord:
-		switch p.val {
-		case "{", "if", "for", "while", "until", "case", "select", "[[":
-			return true
-		}
-	}
-	return false
 }
 
 // anonFuncArgs parses the words following a zsh anonymous function body,

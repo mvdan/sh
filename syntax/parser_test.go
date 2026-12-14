@@ -643,8 +643,7 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"coproc select i in a; do break; done",
-		langErr("1:23: `do` can only be used in a loop", LangPOSIX|LangBash|LangMirBSDKorn),
-		flipConfirm(LangBash), // bash takes select as a compound command here
+		langErr("1:23: `do` can only be used in a loop", LangPOSIX|LangMirBSDKorn),
 	),
 	errCase(
 		"! !",
