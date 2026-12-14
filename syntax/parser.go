@@ -2201,11 +2201,12 @@ func validName[T string | []byte](val T) bool {
 	if len(val) == 0 {
 		return false
 	}
-	for i, r := range string(val) {
-		switch {
-		case asciiLetter(r), r == '_':
-		case i > 0 && asciiDigit(r):
-		default:
+	if asciiDigit(val[0]) {
+		return false
+	}
+	// Names are ASCII, so there is no need to decode runes.
+	for i := range len(val) {
+		if !paramNameRune(val[i]) {
 			return false
 		}
 	}
@@ -2216,8 +2217,8 @@ func numberLiteral[T string | []byte](val T) bool {
 	if len(val) == 0 {
 		return false
 	}
-	for _, r := range string(val) {
-		if !asciiDigit(r) {
+	for i := range len(val) {
+		if !asciiDigit(val[i]) {
 			return false
 		}
 	}
