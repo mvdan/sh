@@ -1018,7 +1018,7 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 						break
 					}
 				}
-				if !r.exit.ok() || r.loopStmtsBroken(ctx, cm.Do) {
+				if !r.exit.ok() || r.loopStmtsBroken(ctx, cm.Do) || r.stop(ctx) {
 					break
 				}
 				if y.Post != nil {

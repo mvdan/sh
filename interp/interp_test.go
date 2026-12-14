@@ -1405,6 +1405,14 @@ var runTests = []runTest{
 		"3\n",
 	},
 	{
+		"f() { for ((;;)); do return 0; done; }; f; echo $?",
+		"0\n",
+	},
+	{
+		"for ((;;)); do exit 0; done; echo never",
+		"",
+	},
+	{
 		"set -- a 'b c'; for i in; do echo $i; done",
 		"",
 	},
