@@ -484,11 +484,6 @@ var runTests = []runTest{
 		"echo $(GOSH_CMD=foo_null_bar $GOSH_PROG)",
 		"foobar\n #IGNORE",
 	},
-	// See the TODO where foo_NULL_BAR is set.
-	// {
-	// 	"echo $foo_NULL_BAR \"${foo_NULL_BAR}\"",
-	// 	"foo\n",
-	// },
 
 	// escaped chars
 	{"echo a\\b", "ab\n"},
@@ -593,8 +588,7 @@ var runTests = []runTest{
 	{`a=(); declare -A m=([k]=v); i=0; x=${a[@]:i++}; x=${m[@]:i++}; x="${m[*]:i++}"; echo $i`, "2\n"},
 
 	{`echo ${foo[@]}; echo ${foo[*]}`, "\n\n"},
-	// TODO: reenable once we figure out the broken pipe error
-	//{`$ENV_PROG | while read line; do if test -z "$line"; then echo empty; fi; break; done`, ""}, // never begin with an empty element
+	{`$ENV_PROG | while read line; do if test -z "$line"; then echo empty; fi; break; done`, ""}, // never begin with an empty element
 
 	// inline variables have special scoping
 	{
@@ -3164,12 +3158,6 @@ read -r l <err; echo "$l"`,
 		"echo $((2#11111111+1))",
 		"256\n",
 	},
-	// TODO: Enable this test once integer bit widths are
-	// handled in a consistent manner throughout the library.
-	//{
-	//	"echo $((16#badc0ffee+1))",
-	//	"50159747055\n",
-	//},
 	{
 		"echo $((16#cafe+1))",
 		"51967\n",
@@ -4197,7 +4185,6 @@ done <<< 2`,
 		`a=(b); echo ${a[-2]}`,
 		"negative array index\n #JUSTERR",
 	},
-	// TODO: also test with gaps in arrays.
 	{
 		`a=([0]=' x ' [1]=' y '); for v in "${a[@]}"; do echo "$v"; done`,
 		" x \n y \n",
@@ -6610,6 +6597,7 @@ var runTests64bit = []runTest{
 	// Numbers wrap around like in Bash.
 	{"echo $((9223372036854775808)) $((18446744073709551617)) $((-9223372036854775809)) $((0xFFFFFFFFFFFFFFFF))", "-9223372036854775808 1 9223372036854775807 -1\n"},
 	{"x=99999999999999999999; echo $((x)) $((36#ZZZZZZZZZZZZZZ))", "7766279631452241919 -1823562080465190913\n"},
+	{"echo $((16#badc0ffee+1))", "50159747055\n"},
 	{"printf %i,%u -3 -3", "-3,18446744073709551613"},
 	{"printf %o -3", "1777777777777777777775"},
 	{"printf %x -3", "fffffffffffffffd"},
@@ -6706,9 +6694,6 @@ func TestRunnerRun(t *testing.T) {
 			var cb concBuffer
 			opts := []interp.RunnerOption{
 				interp.Dir(tdir), interp.StdIO(nil, &cb, &cb),
-				// TODO: why does this make some tests hang?
-				// interp.Env(expand.ListEnviron(append(os.Environ(),
-				// 	"foo_NULL_BAR=foo\x00bar")...)),
 			}
 			if !slices.Contains(runTestsDefaultExec, c) {
 				opts = append(opts, interp.ExecHandlers(testExecHandler))
@@ -8034,6 +8019,5 @@ func TestRunnerNonFileStdin(t *testing.T) {
 	if err := r.Run(ctx, file); err != nil {
 		cb.WriteString(err.Error())
 	}
-	// TODO: just like with heredocs, the first print_ok call consumes all stdin.
 	qt.Assert(t, qt.Equals(cb.String(), "a\nexec ok\nb\nexec ok\nc\nexec ok\n"))
 }

@@ -658,10 +658,9 @@ dispatch:
 		}
 		exit.oneIf(r.bashTest(ctx, expr, true) == "")
 	case "exec":
-		// TODO: Consider unix.Exec, i.e. actually replacing
-		// the process. It's in theory what a shell should do,
-		// but in practice it would kill the entire Go process
-		// and it's not available on Windows.
+		// We don't replace the process via unix.Exec, as a shell would,
+		// since that would kill the entire Go process and Windows lacks it.
+		// See #171.
 		if len(args) == 0 {
 			r.keepRedirs = true
 			break

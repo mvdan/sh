@@ -86,7 +86,7 @@ func (r *Runner) jobList() []*bgProc {
 func (r *Runner) findJob(spec string) (*bgProc, error) {
 	rest, ok := strings.CutPrefix(spec, "%")
 	if !ok {
-		// TODO: allow signalling other processes behind an option; see #171.
+		// Other processes are not ours to signal; see #171.
 		if bg := r.lookupBgProc(spec); bg != nil && !bg.procSubst {
 			return bg, nil
 		}

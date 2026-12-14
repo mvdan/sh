@@ -1410,15 +1410,10 @@ var errorCases = []errorCase{
 		langErr("1:13: `=` must follow a name"),
 		flipConfirmAll,
 	),
-	// errCase(
-	// 	"echo $((1'2`))",
-	// 	// TODO: Take a look at this again, since this no longer fails
-	// 	// after fixing https://github.com/mvdan/sh/issues/587.
-	// 	// Note that Bash seems to treat code inside $(()) as if it were
-	// 	// within double quotes, yet still requires single quotes to be
-	// 	// matched.
-	// 	//  `1:10: not a valid arithmetic operator: ``,
-	// ),
+	errCase(
+		"echo $((1'2`))",
+		langErr("1:10: reached EOF without closing quote `'`"),
+	),
 	errCase(
 		"<<EOF\n$(()a",
 		langErr("2:3: anonymous functions are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangBats),

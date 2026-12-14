@@ -2367,7 +2367,7 @@ func (p *Parser) assign(needEqual bool) *Assign {
 			if ae.Value = p.getWord(); ae.Value == nil {
 				switch p.tok {
 				case _Newl, rightParen, leftBrack:
-					// TODO: support [index]=[
+					// an empty value, like in "[0]= [1]=x"
 				default:
 					p.curErr("array element values must be words")
 					return nil

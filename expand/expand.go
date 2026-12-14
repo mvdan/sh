@@ -1638,7 +1638,6 @@ func (e *expander) glob(ps internal.Paths, base, root string, elems []string) ([
 		matches = newMatches
 	}
 	// Note that the results need to be sorted.
-	// TODO: above we do a BFS; if we did a DFS, the matches would already be sorted.
 	slices.Sort(matches)
 	// Remove any empty matches left behind from "**".
 	if len(matches) > 0 && matches[0] == "" {

@@ -86,10 +86,9 @@ var (
 	filename    = flagVal("", "filename", "", flag.StringVar)
 
 	// Parser flags.
-	lang     = formatFlagVal("ln", "language-dialect", syntax.LangAuto, langVariantVar)
-	posix    = formatFlagVal("p", "posix", false, flag.BoolVar)
-	simplify = formatFlagVal("s", "simplify", false, flag.BoolVar)
-	// TODO: when promoting exp.recover to a stable flag, add it as an EditorConfig knob too, and perhaps rename to recover-errors
+	lang       = formatFlagVal("ln", "language-dialect", syntax.LangAuto, langVariantVar)
+	posix      = formatFlagVal("p", "posix", false, flag.BoolVar)
+	simplify   = formatFlagVal("s", "simplify", false, flag.BoolVar)
 	expRecover = flagVal("", "exp.recover", 0, flag.IntVar)
 
 	// Printer flags.
@@ -618,8 +617,6 @@ func formatBytes(src []byte, path string, l syntax.LangVariant) error {
 	}
 	if toJSON.val {
 		// must be standard input; fine to return
-		// TODO: change the default behavior to be compact,
-		// and allow using --to-json=pretty or --to-json=indent.
 		return typedjson.EncodeOptions{Indent: "\t"}.Encode(os.Stdout, node)
 	}
 	writeBuf.Reset()

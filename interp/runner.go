@@ -1482,8 +1482,6 @@ func (r *Runner) letArgString(printer *syntax.Printer, expr syntax.ArithmExpr) s
 	// The printer only prints an arithmetic expression as part of a parent node,
 	// so print a let clause holding just this expression and drop the keyword.
 	// The keyword borrows the expression's position to stay on the same line.
-	// TODO: drop this workaround if [syntax.Printer.Print] learns to print
-	// an arithmetic expression on its own.
 	var sb strings.Builder
 	if err := printer.Print(&sb, &syntax.LetClause{
 		Let:   expr.Pos(),

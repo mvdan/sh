@@ -5941,18 +5941,16 @@ var fileTests = []fileTestCase{
 		[]string{"[[ -1 -eq -1 ]]"},
 		langFile(&TestClause{X: &BinaryTest{
 			Op: TsEql,
-			// TODO: parse as unary expressions
-			X: litWord("-1"),
-			Y: litWord("-1"),
+			X:  litWord("-1"),
+			Y:  litWord("-1"),
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
 		[]string{"[[ +3 -eq 1+2 ]]"},
 		langFile(&TestClause{X: &BinaryTest{
 			Op: TsEql,
-			// TODO: parse as unary and binary expressions
-			X: litWord("+3"),
-			Y: litWord("1+2"),
+			X:  litWord("+3"),
+			Y:  litWord("1+2"),
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
@@ -6489,8 +6487,6 @@ var fileTests = []fileTestCase{
 			X:  litWord("1.2"),
 			Y:  litWord("0.3"),
 		}}, LangZsh),
-		// TODO: reject floating point here, just like with arithmetic expressions
-		// langErr2(``, LangBash|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"declare -f func"},

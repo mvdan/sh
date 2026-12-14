@@ -583,7 +583,6 @@ func (r *Runner) unsetElem(name, sub string) error {
 		if !ok {
 			return r.failVar("unset: %s[%s]: bad array subscript", name, sub)
 		}
-		// TODO: only clone when inside a subshell and getting a var from outside for the first time
 		vr.List = slices.Clone(vr.List)
 		vr.Indexes = slices.Clone(vr.Indexes)
 		vr.List, vr.Indexes = internal.DeleteIndexedElem(vr.List, vr.Indexes, k)
@@ -592,7 +591,6 @@ func (r *Runner) unsetElem(name, sub string) error {
 		if sub == "@" || sub == "*" {
 			return r.delVar(name)
 		}
-		// TODO: only clone when inside a subshell and getting a var from outside for the first time
 		vr.Map = maps.Clone(vr.Map)
 		delete(vr.Map, sub)
 		return r.setVar(name, vr)
@@ -631,14 +629,11 @@ func stringIndex(index syntax.ArithmExpr) bool {
 	return false
 }
 
-// TODO: make assignVal and [setVar] consistent with the [expand.WriteEnviron] interface
-
 // indexedElems returns a copy of a variable's elements as an indexed array,
 // where a string value is the first element.
 func indexedElems(vr expand.Variable) ([]string, []int) {
 	switch {
 	case vr.Kind == expand.Indexed:
-		// TODO: only clone when inside a subshell and getting a var from outside for the first time
 		return slices.Clone(vr.List), slices.Clone(vr.Indexes)
 	case vr.Kind == expand.String && vr.IsSet():
 		return []string{vr.Str}, nil
@@ -728,7 +723,6 @@ func (r *Runner) assignVal(name string, prev expand.Variable, as *syntax.Assign,
 				return name, prev, errAbandoned
 			}
 		}
-		// TODO: only clone when inside a subshell and getting a var from outside for the first time
 		prev.Map = maps.Clone(prev.Map)
 		if prev.Map == nil {
 			prev.Map = make(map[string]string)
@@ -785,7 +779,6 @@ func (r *Runner) assignArray(name string, prev expand.Variable, as *syntax.Assig
 	if assoc {
 		var amap map[string]string
 		if as.Append {
-			// TODO: only clone when inside a subshell and getting a var from outside for the first time
 			amap = maps.Clone(prev.Map)
 		}
 		if amap == nil {
