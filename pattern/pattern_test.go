@@ -295,6 +295,10 @@ var regexpTests = []struct {
 		mustNotMatch: []string{"a", "b"},
 	},
 	{
+		pat: `@(a|b\`, mode: pattern.ExtendedOperators | pattern.EntireString,
+		wantErr: `^\\ at end of pattern$`,
+	},
+	{
 		pat: `*(a`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^.*\(a$`,
 		mustMatch:    []string{"(a", "foo(a"},
 		mustNotMatch: []string{"a"},
