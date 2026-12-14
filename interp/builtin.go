@@ -784,6 +784,7 @@ dispatch:
 		}
 		switch len(args) {
 		case 0:
+			exit = r.lastExit
 		case 1:
 			n, err := strconv.Atoi(args[0])
 			if err != nil {
