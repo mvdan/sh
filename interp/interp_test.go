@@ -2193,24 +2193,24 @@ read -r l <err; echo "$l"`,
 	{
 		// |& adds 2>&1 after the command's own redirections.
 		"echo foo >&2 |& sed 's/o/a/g'",
-		"faa\n #IGNORE 2>&1 is added before the redirections",
+		"foo\n",
 	},
 	{"{ echo foo >&2; } |& sed 's/o/a/g'", "faa\n"},
-	{"{ echo foo >&2; } 2>/dev/null |& sed 's/o/a/g'", " #IGNORE 2>&1 is added before the redirections"},
-	{"if true; then echo foo >&2; fi 2>/dev/null |& sed 's/o/a/g'", " #IGNORE 2>&1 is added before the redirections"},
+	{"{ echo foo >&2; } 2>/dev/null |& sed 's/o/a/g'", "faa\n"},
+	{"if true; then echo foo >&2; fi 2>/dev/null |& sed 's/o/a/g'", "faa\n"},
 	{
 		// Only the command right before |& has its stderr piped.
 		"{ echo foo >&2; } | { cat >/dev/null; echo bar >&2; } |& sed 's/[oa]/x/g'",
-		"fxx\nbxr\n #IGNORE 2>&1 is added to the whole pipeline",
+		"foo\nbxr\n",
 	},
 	{
 		"shopt -s lastpipe; { echo foo >&2; } | { cat >/dev/null; echo bar >&2; } |& sed 's/[oa]/x/g'",
-		"fxx\nbxr\n #IGNORE 2>&1 is added to the whole pipeline",
+		"foo\nbxr\n",
 	},
 	{
 		// A failed redirection is reported before the 2>&1.
 		"mkdir a; { echo foo >a |& wc -l | tr -d ' '; } 2>/dev/null",
-		"1\n #IGNORE 2>&1 is added before the redirections",
+		"0\n",
 	},
 	{
 		"echo foo >/dev/null; echo bar",
@@ -2471,8 +2471,8 @@ read -r l <err; echo "$l"`,
 	},
 	{
 		// The error message is capitalized on some platforms, such as js.
-		"mkdir a; echo foo >a |& grep -q -i 'is a directory'",
-		" #IGNORE bash prints a warning",
+		"mkdir a; { echo foo >a; } |& grep -q -i 'is a directory'",
+		"",
 	},
 	{
 		"echo foo 1>&1 | sed 's/o/a/g'",

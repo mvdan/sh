@@ -797,22 +797,18 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 				r.exit.fatal(err) // not being able to create a pipe is rare but critical
 				return
 			}
-			r2 := r.subshell(true)
-			r2.inLoop = r.inLoop && pipeElemInLoop(cm.X)
-			r2.stdout = pw
+			left := cm.X
 			if cm.Op == syntax.PipeAll {
-				r2.stderr = pw
-			} else {
-				r2.stderr = r.stderr
+				left = withStderrToStdout(left)
 			}
+			r2 := r.subshell(true)
+			r2.inLoop = r.inLoop && pipeElemInLoop(left)
+			r2.stdout = pw
 			handed := r.execHolds // when running a pipeline element
 			r.execHolds = nil
-			if handed != nil && r2.stderr == r.stdout {
-				handed = nil // the handed pipe end is used by both elements
-			}
 			var wg sync.WaitGroup
 			wg.Go(func() {
-				r2.pipeElem(ctx, cm.X, pw, nil)
+				r2.pipeElem(ctx, left, pw, nil)
 				r2.exitSubshell()
 			})
 			if r.opts[optLastPipe] {
@@ -1223,6 +1219,27 @@ func (r *Runner) pipeElem(ctx context.Context, st *syntax.Stmt, end io.Closer, h
 	}
 	r.stmt(ctx, st)
 	r.releaseHolds(n)
+}
+
+// withStderrToStdout returns a copy of the statement before a |&,
+// with the 2>&1 it implies after its own redirections, like Bash.
+// In a pipeline like `a | b |& c`, only b gets it.
+func withStderrToStdout(st *syntax.Stmt) *syntax.Stmt {
+	st2 := *st
+	if x, ok := st.Cmd.(*syntax.BinaryCmd); ok && (x.Op == syntax.Pipe || x.Op == syntax.PipeAll) {
+		x2 := *x
+		x2.Y = withStderrToStdout(x.Y)
+		st2.Cmd = &x2
+	} else {
+		st2.Redirs = append(slices.Clip(st.Redirs), dupStderrToStdout)
+	}
+	return &st2
+}
+
+var dupStderrToStdout = &syntax.Redirect{
+	Op:   syntax.DplOut,
+	N:    &syntax.Lit{Value: "2"},
+	Word: &syntax.Word{Parts: []syntax.WordPart{&syntax.Lit{Value: "1"}}},
 }
 
 // pipeElemInLoop reports whether a pipeline element keeps the enclosing loop.
