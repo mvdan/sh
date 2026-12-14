@@ -261,7 +261,7 @@ func TestParseNestingLimit(t *testing.T) {
 		in   func(n int) string
 	}{
 		{"Subshell", func(n int) string { return nest(n, "(\n", ":", ")\n") }},
-		{"FuncBody", func(n int) string { return nest(n, "f() ", "{ :; }", "") }},
+		{"FuncBody", func(n int) string { return nest(n, "f() {\n", ":\n", "}\n") }},
 		{"CmdSubst", func(n int) string { return nest(n, "$(", ":", ")") }},
 		{"ParamExp", func(n int) string { return nest(n, "${a:-", "x", "}") }},
 		{"AndChain", func(n int) string { return nest(n, ":&&\n", ":", "") }},
@@ -685,6 +685,13 @@ var errorCases = []errorCase{
 		"f() { foo; } always { bar; }",
 		langErr("1:14: `always` cannot follow a function body", LangZsh),
 		langErr("1:14: `always` blocks are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+	),
+	errCase(
+		"f() >g { foo; } always { bar; }",
+		langErr("1:17: `always` cannot follow a function body", LangZsh),
+		langErr("1:17: `always` blocks are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+		// zsh accepts it, but we could not print it back with the redirect first.
+		flipConfirm(LangZsh),
 	),
 	errCase(
 		"then",

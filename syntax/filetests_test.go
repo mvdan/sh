@@ -1495,6 +1495,77 @@ var fileTests = []fileTestCase{
 			Body:     stmt(block(litStmt("a"))),
 		}, LangZsh),
 	),
+	// Bash requires a function body to be a compound command,
+	// while other shells also accept simple commands.
+	fileTest(
+		[]string{"foo() echo hi"},
+		langFile(&FuncDecl{
+			Parens: true,
+			Name:   lit("foo"),
+			Body:   litStmt("echo", "hi"),
+		}, LangPOSIX|langBashLike|LangMirBSDKorn|LangZsh),
+		flipConfirm2(LangBash), // bash rejects it
+	),
+	fileTest(
+		[]string{`foo() "bar"`},
+		langFile(&FuncDecl{
+			Parens: true,
+			Name:   lit("foo"),
+			Body:   stmt(call(word(dblQuoted(lit("bar"))))),
+		}, LangPOSIX|langBashLike|LangMirBSDKorn|LangZsh),
+		flipConfirm2(LangBash), // bash rejects it
+	),
+	fileTest(
+		[]string{"foo() bar=1"},
+		langFile(&FuncDecl{
+			Parens: true,
+			Name:   lit("foo"),
+			Body:   stmt(&CallExpr{Assigns: litAssigns("bar=1")}),
+		}, LangPOSIX|langBashLike|LangMirBSDKorn|LangZsh),
+		flipConfirm2(LangBash), // bash rejects it
+	),
+	fileTest(
+		[]string{"foo() >f"},
+		langFile(&FuncDecl{
+			Parens: true,
+			Name:   lit("foo"),
+			Body:   &Stmt{Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}}},
+		}, LangPOSIX|langBashLike|LangMirBSDKorn|LangZsh),
+		flipConfirm2(LangBash), // bash rejects it
+	),
+	fileTest(
+		[]string{"foo() time { :; }"},
+		langFile(&FuncDecl{
+			Parens: true,
+			Name:   lit("foo"),
+			Body:   stmt(&TimeClause{Stmt: stmt(block(litStmt(":")))}),
+		}, langBashLike|LangMirBSDKorn|LangZsh),
+		flipConfirm2(LangBash), // bash rejects it
+	),
+	fileTest(
+		[]string{"foo() coproc x"},
+		langFile(&FuncDecl{
+			Parens: true,
+			Name:   lit("foo"),
+			Body:   litStmt("coproc", "x"),
+		}, LangPOSIX|LangMirBSDKorn),
+		langFile(&FuncDecl{
+			Parens: true,
+			Name:   lit("foo"),
+			Body:   stmt(&CoprocClause{Stmt: litStmt("x")}),
+		}, langBashLike),
+		flipConfirm2(LangBash), // bash rejects it
+	),
+	fileTest(
+		[]string{"function foo() echo hi"},
+		langFile(&FuncDecl{
+			RsrvWord: true,
+			Parens:   true,
+			Name:     lit("foo"),
+			Body:     litStmt("echo", "hi"),
+		}, langBashLike|LangZsh),
+		flipConfirm2(LangBash), // bash rejects it
+	),
 	// Only mksh accepts a negated body after `foo()`, and only zsh after
 	// `function foo()`.
 	fileTest(
