@@ -592,7 +592,7 @@ func (w *WordIter) End() Pos {
 // CStyleLoop represents the behavior of a for clause similar to the C
 // language.
 //
-// This node will only appear with [LangBash].
+// This node will only appear with [LangBash] and [LangZsh].
 type CStyleLoop struct {
 	Lparen, Rparen Pos
 	// Init, Cond, Post can each be nil, if the for loop construct omits it.
@@ -826,8 +826,8 @@ func (p *ParamExp) nakedIndex() bool {
 
 // Slice represents a character slicing expression inside a [ParamExp].
 //
-// This node will only appear with [LangBash] and [LangMirBSDKorn].
-// [LangZsh] uses a subscript word like ${a[i,j]} in [ParamExp.Index] instead.
+// This node will only appear with [LangBash], [LangMirBSDKorn], and [LangZsh].
+// A Zsh subscript like ${a[i,j]} is a word in [ParamExp.Index] instead.
 type Slice struct {
 	Offset, Length ArithmExpr // nil when omitted, as in ${a::y} and ${a:x}
 }
@@ -864,7 +864,7 @@ func (a *ArithmExp) End() Pos {
 
 // ArithmCmd represents an arithmetic command.
 //
-// This node will only appear with [LangBash] and [LangMirBSDKorn].
+// This node will only appear with [LangBash], [LangMirBSDKorn], and [LangZsh].
 type ArithmCmd struct {
 	Left, Right Pos
 	Unsigned    bool // mksh's ((# expr))
@@ -1028,7 +1028,7 @@ func (c *CaseItem) End() Pos {
 
 // TestClause represents a Bash extended test clause.
 //
-// This node will only appear with [LangBash] and [LangMirBSDKorn].
+// This node will only appear with [LangBash], [LangMirBSDKorn], and [LangZsh].
 type TestClause struct {
 	Left, Right Pos
 	RightEnd    Pos // end of the closing "]]"
@@ -1115,7 +1115,7 @@ func (d *DeclClause) End() Pos {
 
 // ArrayExpr represents a Bash array expression.
 //
-// This node will only appear with [LangBash].
+// This node will only appear with [LangBash], [LangMirBSDKorn], and [LangZsh].
 type ArrayExpr struct {
 	Lparen, Rparen Pos
 
@@ -1171,7 +1171,7 @@ func (e *ExtGlob) End() Pos { return posAddCol(e.Pattern.End(), 1) }
 
 // ProcSubst represents a Bash process substitution.
 //
-// This node will only appear with [LangBash].
+// This node will only appear with [LangBash] and [LangZsh].
 type ProcSubst struct {
 	OpPos, Rparen Pos
 	Op            ProcOperator
@@ -1234,7 +1234,7 @@ func (c *CoprocClause) End() Pos { return c.Stmt.End() }
 
 // LetClause represents a Bash let clause.
 //
-// This node will only appear with [LangBash] and [LangMirBSDKorn].
+// This node will only appear with [LangBash], [LangMirBSDKorn], and [LangZsh].
 type LetClause struct {
 	Let   Pos
 	Exprs []ArithmExpr
