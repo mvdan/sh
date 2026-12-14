@@ -109,6 +109,39 @@ exec shfmt -d shebang
 ! stdout .
 ! stderr .
 
+# ignore=true in a [[bash]] section is never obeyed, as the ignore rules
+# are only checked with [[shell]] before the language is known.
+! exec shfmt -l langignore
+stdout -count=1 'posix\.sh$'
+stdout -count=1 'lib\.sh$'
+stdout -count=2 'bash'
+! stderr .
+exec shfmt -f langignore
+stdout -count=1 'posix\.sh$'
+stdout -count=1 'lib\.sh$'
+stdout -count=2 'bash'
+! stderr .
+! exec shfmt -l langignore/shebang_bash.sh langignore/ext.bash langignore/posix.sh langignore/lib.sh
+stdout -count=4 '\.(sh|bash)$'
+! stderr .
+! exec shfmt --apply-ignore -l langignore/shebang_bash.sh langignore/ext.bash langignore/posix.sh langignore/lib.sh
+stdout -count=1 'posix\.sh$'
+stdout -count=1 'lib\.sh$'
+stdout -count=2 'bash'
+! stderr .
+stdin langignore/ext.bash
+exec shfmt --apply-ignore --filename=langignore/ext.bash
+stdout 'echo foo'
+! stderr .
+stdin langignore/shebang_bash.sh
+exec shfmt --apply-ignore --filename=langignore/shebang_bash.sh
+stdout 'echo foo'
+! stderr .
+stdin langignore/lib.sh
+exec shfmt --apply-ignore --filename=langignore/lib.sh
+stdout 'echo foo'
+! stderr .
+
 # Verify that sibling EditorConfig files do not get their settings mixed up,
 # which could happen if we incrementally use their flags without care.
 exec shfmt -d multiconfig
@@ -322,6 +355,26 @@ array=(elem)
      indented
 }
 array=(elem)
+-- langignore/.editorconfig --
+root = true
+
+[[bash]]
+ignore = true
+
+# Without a shebang, this is bash, but a later section can override ignore.
+[lib.sh]
+ignore = false
+
+-- langignore/shebang_bash.sh --
+#!/bin/bash
+echo   foo
+-- langignore/ext.bash --
+echo   foo
+-- langignore/posix.sh --
+#!/bin/sh
+echo   foo
+-- langignore/lib.sh --
+echo   foo
 -- hidden/.script.sh --
 {
 indented
