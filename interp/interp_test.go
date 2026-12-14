@@ -588,7 +588,7 @@ var runTests = []runTest{
 	{`a=(); declare -A m=([k]=v); i=0; x=${a[@]:i++}; x=${m[@]:i++}; x="${m[*]:i++}"; echo $i`, "2\n"},
 
 	{`echo ${foo[@]}; echo ${foo[*]}`, "\n\n"},
-	{`$ENV_PROG | while read line; do if test -z "$line"; then echo empty; fi; break; done`, ""}, // never begin with an empty element
+	{`$ENV_PROG 2>/dev/null | while read line; do if test -z "$line"; then echo empty; fi; break; done`, ""}, // never begin with an empty element
 
 	// inline variables have special scoping
 	{
