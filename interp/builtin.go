@@ -514,45 +514,48 @@ dispatch:
 	case "type":
 		anyNotFound := false
 		mode := ""
+		forcePath := false // -P, even if -p or -t follow
 		fp := flagParser{remaining: args}
 		for fp.more() {
 			switch flag := fp.flag(); flag {
 			case "-a", "-f", "--help":
 				return failf(3, "type: NOT IMPLEMENTED\n")
-			case "-p", "-P", "-t":
+			case "-p", "-t":
 				mode = flag
+			case "-P":
+				mode, forcePath = "-p", true
 			default:
 				return failf(2, "type: invalid option %q\n", flag)
 			}
 		}
 		for _, arg := range fp.args() {
-			if mode == "-p" || mode == "-P" {
-				if path, err := LookPathDir(r.Dir, r.writeEnv, arg); err == nil {
-					r.outf("%s\n", path)
-				} else {
-					anyNotFound = true
-				}
-				continue
-			}
 			found := func(kind, desc string) {
-				if mode == "-t" {
+				switch mode {
+				case "-t":
 					r.out(kind + "\n")
-				} else {
+				case "-p":
+					// Only files are printed, as their path.
+				default:
 					r.outf("%s %s\n", arg, desc)
 				}
 			}
-			if syntax.IsKeyword(arg) {
+			// -P only looks for files.
+			if !forcePath && syntax.IsKeyword(arg) {
 				found("keyword", "is a shell keyword")
-			} else if als, ok := r.alias[arg]; ok && r.opts[optExpandAliases] {
+			} else if als, ok := r.alias[arg]; ok && !forcePath && r.opts[optExpandAliases] {
 				found("alias", fmt.Sprintf("is aliased to `%s'", als))
-			} else if _, ok := r.Funcs[arg]; ok {
+			} else if _, ok := r.Funcs[arg]; ok && !forcePath {
 				found("function", "is a function")
-			} else if r.isBuiltin(arg) {
+			} else if !forcePath && r.isBuiltin(arg) {
 				found("builtin", "is a shell builtin")
 			} else if path, err := LookPathDir(r.Dir, r.writeEnv, arg); err == nil {
-				found("file", "is "+path)
+				if mode == "-p" {
+					r.outf("%s\n", path)
+				} else {
+					found("file", "is "+path)
+				}
 			} else {
-				if mode != "-t" {
+				if mode == "" {
 					r.errf("type: %s: not found\n", arg)
 				}
 				anyNotFound = true

@@ -3953,12 +3953,11 @@ done <<< 2`,
 	{"alias interp_foo='bar baz'\ntype interp_foo", "type: interp_foo: not found\nexit status 1 #JUSTERR"},
 	{"type -p $PATH_PROG | grep -q -E '^(/|[A-Z]:)'", ""},
 	{"PATH=/; type -p $PATH_PROG", "exit status 1"},
-	// type -p searches PATH even for keywords, builtins, functions, and aliases;
-	// bash only prints files, unlike type -P, which always searches PATH.
-	{"type -p if", "exit status 1 #IGNORE bash prints nothing"},
-	{"set -- $(type -p echo $PATH_PROG); echo $#", "2\n #IGNORE bash only prints the file"},
-	{"interp_foo(){ :; }; type -p interp_foo", "exit status 1 #IGNORE bash prints nothing"},
-	{"shopt -s expand_aliases; alias interp_foo=bar; type -p interp_foo", "exit status 1 #IGNORE bash prints nothing"},
+	// type -p only prints files, unlike type -P, which always searches PATH.
+	{"type -p if", ""},
+	{"set -- $(type -p echo $PATH_PROG); echo $#", "1\n"},
+	{"interp_foo(){ :; }; type -p interp_foo", ""},
+	{"shopt -s expand_aliases; alias interp_foo=bar; type -p interp_foo", ""},
 	{"type -p if inexisting_dfgsdgfds", "exit status 1"},
 	{"type -P $PATH_PROG | grep -q -E '^(/|[A-Z]:)'", ""},
 	{"PATH=/; type -P $PATH_PROG", "exit status 1"},
@@ -3972,10 +3971,10 @@ done <<< 2`,
 	// -P always searches PATH, even when combined with -p or -t.
 	{"eval \"$PATH_PROG() { :; }\"; type -P -p $PATH_PROG | grep -q -E '^(/|[A-Z]:)'", ""},
 	{"eval \"$PATH_PROG() { :; }\"; type -tP $PATH_PROG | grep -q -E '^(/|[A-Z]:)'", ""},
-	{"eval \"$PATH_PROG() { :; }\"; type -P -t $PATH_PROG", "function\n #IGNORE bash prints file"},
-	{"type -P -t if", "keyword\n #IGNORE bash prints nothing"},
+	{"eval \"$PATH_PROG() { :; }\"; type -P -t $PATH_PROG", "file\n"},
+	{"type -P -t if", "exit status 1"},
 	{"eval \"$PATH_PROG() { :; }\"; type -pt $PATH_PROG", "function\n"},
-	{"eval \"$PATH_PROG() { :; }\"; set -- $(type -tp $PATH_PROG); echo $#", "1\n #IGNORE bash only prints files"},
+	{"eval \"$PATH_PROG() { :; }\"; set -- $(type -tp $PATH_PROG); echo $#", "0\n"},
 
 	// hash
 	{"hash $PATH_PROG", ""},
