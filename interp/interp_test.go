@@ -3422,6 +3422,72 @@ read -r l <err; echo "$l"`,
 		"set -e; true && false; echo foo",
 		"exit status 1",
 	},
+	// Any failed command within a compound command other than a subshell
+	// already triggered errexit, unless it was exempt.
+	{
+		"set -e; { ! true; }; echo foo",
+		"exit status 1 #IGNORE bash runs echo",
+	},
+	{
+		"set -e; if true; then false && true; fi; echo foo",
+		"exit status 1 #IGNORE bash runs echo",
+	},
+	{
+		"set -e; for i in 1; do ! true; done; echo foo",
+		"exit status 1 #IGNORE bash runs echo",
+	},
+	{
+		"set -e; case x in x) ! true ;; esac; echo foo",
+		"exit status 1 #IGNORE bash runs echo",
+	},
+	{
+		"set -e; ( ! true ); echo foo",
+		"exit status 1",
+	},
+	// A function call, eval, or a redirection on a compound command
+	// fails by itself, unlike a select or arithmetic for loop.
+	{
+		"set -e; f() { ! true; }; f; echo foo",
+		"exit status 1",
+	},
+	{
+		"set -e; eval '! true'; echo foo",
+		"exit status 1",
+	},
+	{
+		"set -e; { x=$(false); }; echo foo",
+		"exit status 1",
+	},
+	{
+		"set -e; { if true; then :; fi >missing/x; } 2>/dev/null; echo foo",
+		"exit status 1",
+	},
+	{
+		"trap 'echo err' ERR; { if true; then :; fi >missing/x; } 2>/dev/null; echo foo",
+		"err\nerr\nfoo\n #IGNORE bash runs the trap once",
+	},
+	{
+		"set -e; select i in a; do break; done </dev/null; echo foo $?",
+		"1) a\n#? \nexit status 1 #IGNORE bash runs echo",
+	},
+	{
+		"set -e; for ((i=0; 1/0; )); do :; done 2>/dev/null; echo foo",
+		"exit status 1 #IGNORE bash runs echo",
+	},
+	// A loop which cannot assign to its read-only variable exits the shell,
+	// even where errexit is ignored.
+	{
+		"set -e; readonly i; for i in 1; do :; done 2>/dev/null; echo after",
+		"exit status 1",
+	},
+	{
+		"set -e; readonly i; select i in 1; do break; done <<<1 2>/dev/null; echo after",
+		"exit status 1",
+	},
+	{
+		"set -e; readonly i; for i in 1; do :; done 2>/dev/null || echo no; echo after",
+		"no\nafter\n #IGNORE bash exits",
+	},
 	{
 		"false | :",
 		"",
@@ -4024,6 +4090,9 @@ done <<< 2`,
 	{"trap 'echo at_exit' EXIT; true", "at_exit\n"},
 	{"trap 'echo on_err' ERR; false; echo FAIL", "on_err\nFAIL\n"},
 	{"trap 'echo on_err' ERR; false || true; echo OK", "OK\n"},
+	{"trap 'echo on_err' ERR; { ! true; }; echo OK", "on_err\nOK\n #IGNORE bash skips the trap"},
+	{"trap 'echo on_err' ERR; for i in 1; do false; done", "on_err\non_err\nexit status 1 #IGNORE bash runs the trap once"},
+	{"trap 'echo on_err' ERR; readonly i; for i in 1; do :; done 2>/dev/null; echo OK", "on_err\nOK\n #IGNORE bash skips the trap"},
 	{"trap 'echo at_exit' EXIT; trap - EXIT; echo OK", "OK\n"},
 	{"set -e; trap 'echo A' ERR EXIT; false; echo FAIL", "A\nA\nexit status 1"},
 	{"trap 'foobar' UNKNOWN", "trap: UNKNOWN: invalid signal specification\nexit status 2 #JUSTERR"},
@@ -6819,6 +6888,8 @@ func TestRunnerUnsupported(t *testing.T) {
 		{syntax.LangZsh, "function f g { echo multi; }", "unsupported\nexit status 1"},
 		{syntax.LangZsh, "for a b in 1 2; do echo $a $b; done", "unsupported\nexit status 1"},
 		{syntax.LangZsh, "for i (a b); do echo $i; done", "unsupported\nexit status 1"},
+		{syntax.LangZsh, "set -e; for i (a b); do echo $i; done; echo after", "unsupported\nexit status 1"},
+		{syntax.LangZsh, "set -e; if for i (a b); do echo $i; done; then :; fi; echo after", "unsupported\nafter\n"},
 		{syntax.LangZsh, "foreach i (a b); echo $i; end", "unsupported\nexit status 1"},
 		{syntax.LangZsh, "select i in a b; echo $i", "unsupported\nexit status 1"},
 		{syntax.LangZsh, "while ((0)) { echo x; }", "unsupported\nexit status 1"},
