@@ -834,6 +834,7 @@ type saveState struct {
 	quote         quoteState
 	buriedHdocs   int
 	zshBraceDepth int
+	rxOpenParens  int
 	wordCont      bool
 	nakedIndex    bool
 	accComs       []Comment
@@ -841,8 +842,9 @@ type saveState struct {
 
 func (p *Parser) preNested(quote quoteState) (s saveState) {
 	s.quote, s.buriedHdocs, s.zshBraceDepth = p.quote, p.buriedHdocs, p.zshBraceDepth
-	s.wordCont, s.nakedIndex = p.wordCont, p.nakedIndex
+	s.rxOpenParens, s.wordCont, s.nakedIndex = p.rxOpenParens, p.wordCont, p.nakedIndex
 	p.buriedHdocs, p.quote, p.zshBraceDepth = len(p.heredocs), quote, 0
+	p.rxOpenParens = 0
 	p.wordCont, p.nakedIndex = false, false
 	s.accComs, p.accComs = p.accComs, nil
 	return s
@@ -850,7 +852,7 @@ func (p *Parser) preNested(quote quoteState) (s saveState) {
 
 func (p *Parser) postNested(s saveState) {
 	p.quote, p.buriedHdocs, p.zshBraceDepth = s.quote, s.buriedHdocs, s.zshBraceDepth
-	p.wordCont, p.nakedIndex = s.wordCont, s.nakedIndex
+	p.rxOpenParens, p.wordCont, p.nakedIndex = s.rxOpenParens, s.wordCont, s.nakedIndex
 	p.accComs = append(s.accComs, p.accComs...)
 }
 
@@ -3335,9 +3337,6 @@ func (p *Parser) testExprBinary(level int) TestExpr {
 	case TsReMatch:
 		p.checkLang(p.pos, langBashLike|LangZsh, "regex tests")
 		p.rxOpenParens = 0
-		// TODO(mvdan): Using nested states within a regex will break in
-		// all sorts of ways. The better fix is likely to use a stop
-		// token, like we do with heredocs.
 		p.quote = testExprRegexp
 		fallthrough
 	default:

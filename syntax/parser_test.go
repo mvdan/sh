@@ -1902,42 +1902,6 @@ var errorCases = []errorCase{
 		"[[ a =~ ())",
 		langErr("1:1: reached `)` without matching `[[` with `]]`", LangBash|LangZsh),
 	),
-	// Within parentheses, a regex should continue past blanks after an expansion.
-	errCase(
-		"[[ a =~ (b $x c) ]]",
-		langErr("1:15: not a valid test operator: `c`", LangBash|LangZsh),
-		flipConfirm(LangBash|LangZsh),
-	),
-	errCase(
-		"[[ a =~ ( $x ) ]]",
-		langErr("1:1: reached `)` without matching `[[` with `]]`", LangBash|LangZsh),
-		flipConfirm(LangBash|LangZsh),
-	),
-	errCase(
-		`[[ a =~ (b "$x" c) ]]`,
-		langErr("1:17: not a valid test operator: `c`", LangBash|LangZsh),
-		flipConfirm(LangBash|LangZsh),
-	),
-	errCase(
-		"[[ a =~ (b ${x} c) ]]",
-		langErr("1:17: not a valid test operator: `c`", LangBash|LangZsh),
-		flipConfirm(LangBash|LangZsh),
-	),
-	errCase(
-		"[[ a =~ (b $(c d) e) ]]",
-		langErr("1:19: not a valid test operator: `e`", LangBash|LangZsh),
-		flipConfirm(LangBash|LangZsh),
-	),
-	errCase(
-		"[[ a =~ (b $([[ c =~ (d) ]]) e) ]]",
-		langErr("1:30: not a valid test operator: `e`", LangBash|LangZsh),
-		flipConfirm(LangBash|LangZsh),
-	),
-	errCase(
-		"[[ a =~ (b $x;c) ]]",
-		langErr("1:14: not a valid test operator: `;`", LangBash),
-		flipConfirm(LangBash),
-	),
 	errCase(
 		"[[ >",
 		langErr("1:1: `[[` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),

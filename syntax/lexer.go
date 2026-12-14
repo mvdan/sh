@@ -320,6 +320,18 @@ func (p *Parser) next() {
 		return
 	}
 	r := p.r
+	if p.quote == testExprRegexp && p.rxOpenParens > 0 {
+		// Within parentheses, a regex continues past blanks and operators,
+		// even after an expansion like in `(a $b c)`.
+		p.pos = p.nextPos()
+		switch r {
+		case '"', '\'', '$', '`':
+			p.tok = p.regToken(r)
+		default:
+			p.advanceLitRe(r)
+		}
+		return
+	}
 skipSpace:
 	for {
 		switch r {
@@ -440,14 +452,9 @@ skipSpace:
 		case ';', '"', '\'', '$', '&', '>', '<', '`':
 			p.tok = p.regToken(r)
 		case ')':
-			if p.rxOpenParens > 0 {
-				// continuation of open paren
-				p.advanceLitRe(r)
-			} else {
-				p.tok = rightParen
-				p.quote = testExpr
-				p.rune() // we are tokenizing manually
-			}
+			p.tok = rightParen
+			p.quote = testExpr
+			p.rune() // we are tokenizing manually
 		default: // including '(', '|'
 			p.advanceLitRe(r)
 		}

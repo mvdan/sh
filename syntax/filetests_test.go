@@ -6088,6 +6088,70 @@ var fileTests = []fileTestCase{
 		}}, LangBash),
 	),
 	fileTest(
+		[]string{`[[ a =~ (b $x c) ]]`},
+		langFile(&TestClause{X: &BinaryTest{
+			Op: TsReMatch,
+			X:  litWord("a"),
+			Y:  word(lit("(b "), litParamExp("x"), lit(" c)")),
+		}}, LangBash|LangZsh),
+	),
+	fileTest(
+		[]string{`[[ a =~ ( $x ) ]]`},
+		langFile(&TestClause{X: &BinaryTest{
+			Op: TsReMatch,
+			X:  litWord("a"),
+			Y:  word(lit("( "), litParamExp("x"), lit(" )")),
+		}}, LangBash|LangZsh),
+	),
+	fileTest(
+		[]string{`[[ a =~ (b "$x" c) ]]`},
+		langFile(&TestClause{X: &BinaryTest{
+			Op: TsReMatch,
+			X:  litWord("a"),
+			Y:  word(lit("(b "), dblQuoted(litParamExp("x")), lit(" c)")),
+		}}, LangBash|LangZsh),
+	),
+	fileTest(
+		[]string{`[[ a =~ (b ${x} c) ]]`},
+		langFile(&TestClause{X: &BinaryTest{
+			Op: TsReMatch,
+			X:  litWord("a"),
+			Y:  word(lit("(b "), &ParamExp{Param: lit("x")}, lit(" c)")),
+		}}, LangBash|LangZsh),
+	),
+	fileTest(
+		[]string{`[[ a =~ (b $(c d) e) ]]`},
+		langFile(&TestClause{X: &BinaryTest{
+			Op: TsReMatch,
+			X:  litWord("a"),
+			Y:  word(lit("(b "), cmdSubst(litStmt("c", "d")), lit(" e)")),
+		}}, LangBash|LangZsh),
+	),
+	fileTest(
+		[]string{`[[ a =~ (b $([[ c =~ (d) ]]) e) ]]`},
+		langFile(&TestClause{X: &BinaryTest{
+			Op: TsReMatch,
+			X:  litWord("a"),
+			Y: word(
+				lit("(b "),
+				cmdSubst(stmt(&TestClause{X: &BinaryTest{
+					Op: TsReMatch,
+					X:  litWord("c"),
+					Y:  litWord("(d)"),
+				}})),
+				lit(" e)"),
+			),
+		}}, LangBash|LangZsh),
+	),
+	fileTest(
+		[]string{`[[ a =~ (b $x;c) ]]`},
+		langFile(&TestClause{X: &BinaryTest{
+			Op: TsReMatch,
+			X:  litWord("a"),
+			Y:  word(lit("(b "), litParamExp("x"), lit(";c)")),
+		}}, LangBash),
+	),
+	fileTest(
 		[]string{`[[ a =~ b\ c|d ]]`},
 		langFile(&TestClause{X: &BinaryTest{
 			Op: TsReMatch,
