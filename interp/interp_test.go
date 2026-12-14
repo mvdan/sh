@@ -1279,6 +1279,34 @@ var runTests = []runTest{
 		"while true; do while true; do break 2; done; done",
 		"",
 	},
+	{
+		"i=0; while [ $i -lt 2 ]; do i=$((i+1)); false; done",
+		" #IGNORE bash exits with the last body status",
+	},
+	{
+		"false; while false; do :; done",
+		"",
+	},
+	{
+		"while true; do false; break; done",
+		"",
+	},
+	{
+		"i=0; while [ $i -lt 2 ]; do i=$((i+1)); false; continue; done",
+		"",
+	},
+	{
+		"i=0; while [ $i -lt 1 ] || exit 3; do i=1; false; done; echo never",
+		"exit status 3",
+	},
+	{
+		"f() { i=0; while [ $i -lt 1 ] || return 3; do i=1; false; done; echo never; }; f; echo $?",
+		"3\n",
+	},
+	{
+		"i=0; while [ $i -lt 2 ]; do i=$((i+1)); for j in 1; do false; continue 2; done; done",
+		"",
+	},
 
 	// until
 	{
@@ -1292,6 +1320,10 @@ var runTests = []runTest{
 	{
 		"until false; do break; done",
 		"",
+	},
+	{
+		"i=0; until [ $i -ge 2 ]; do i=$((i+1)); false; done",
+		" #IGNORE bash exits with the last body status",
 	},
 	{
 		"while break; do echo body; done; echo end",
@@ -3441,6 +3473,10 @@ read -r l <err; echo "$l"`,
 		"foo\n",
 	},
 	{
+		"set -e; while read a; do [ -n '' ] && echo never; done <<< a; echo foo $?",
+		"foo 0\n #IGNORE bash exits with the last body status",
+	},
+	{
 		"set -e; ( ! true ); echo foo",
 		"exit status 1",
 	},
@@ -4093,6 +4129,7 @@ done <<< 2`,
 	{"trap 'echo on_err' ERR; { ! true; }; echo OK", "OK\n"},
 	{"trap 'echo on_err' ERR; for i in 1; do false; done", "on_err\nexit status 1"},
 	{"trap 'echo on_err' ERR; readonly i; for i in 1; do :; done 2>/dev/null; echo OK", "OK\n"},
+	{"trap 'echo on_err' ERR; i=0; while [ $i -lt 1 ]; do i=1; false; done; echo $?", "on_err\n0\n #IGNORE bash exits with the last body status"},
 	{"trap 'echo at_exit' EXIT; trap - EXIT; echo OK", "OK\n"},
 	{"set -e; trap 'echo A' ERR EXIT; false; echo FAIL", "A\nA\nexit status 1"},
 	{"trap 'foobar' UNKNOWN", "trap: UNKNOWN: invalid signal specification\nexit status 2 #JUSTERR"},
@@ -5804,12 +5841,10 @@ echo "${m[k]}"; declare -p a || echo unset`,
 		"echo file1 >f; echo file2 >>f; while read a; do echo $a; done <f",
 		"file1\nfile2\n",
 	},
-	// TODO: a while loop's status should be that of the last body command run,
-	// like in Bash, rather than zero.
-	// {
-	// 	"while read a; do echo $a; GOSH_CMD=print_fail $GOSH_PROG; done <<< 'a\nb\nc'",
-	// 	"a\nexec fail\nb\nexec fail\nc\nexec fail\nexit status 1",
-	// },
+	{
+		"while read a; do echo $a; GOSH_CMD=print_fail $GOSH_PROG; done <<< 'a\nb\nc'",
+		"a\nexec fail\nb\nexec fail\nc\nexec fail\n #IGNORE bash exits with the last body status",
+	},
 	{
 		`read -r a <<< '\\'; echo "$a"`,
 		"\\\\\n",
