@@ -1406,7 +1406,7 @@ var runTests = []runTest{
 	},
 	{
 		"for ((i=0; i<2; i++)); do echo $i $?; false; done",
-		"0 0\nexit status 1 #IGNORE bash keeps looping",
+		"0 0\n1 1\nexit status 1",
 	},
 	{
 		"false; for ((; 0;)); do :; done",
@@ -1418,7 +1418,7 @@ var runTests = []runTest{
 	},
 	{
 		"f() { for ((i=0;; i++)); do [ $i -ge 2 ] && return 3; done; }; f; echo $?",
-		"1\n #IGNORE bash keeps looping",
+		"3\n",
 	},
 	{
 		"f() { for ((;;)); do return 0; done; }; f; echo $?",

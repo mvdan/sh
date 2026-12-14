@@ -1012,15 +1012,20 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 			if y.Init != nil {
 				r.arithmCmd(y.Init)
 			}
-			for {
-				if y.Cond != nil {
-					if r.arithmCmd(y.Cond) == 0 {
-						break
+			// The status is that of the last body command run, or zero,
+			// unless evaluating an expression fails.
+			var body exitStatus
+			for r.exit.ok() {
+				if y.Cond != nil && r.arithmCmd(y.Cond) == 0 {
+					if r.exit.ok() {
+						r.exit = body
 					}
-				}
-				if !r.exit.ok() || r.loopStmtsBroken(ctx, cm.Do) || r.stop(ctx) {
 					break
 				}
+				if r.loopStmtsBroken(ctx, cm.Do) || r.stop(ctx) {
+					break
+				}
+				body, r.exit = r.exit, exitStatus{}
 				if y.Post != nil {
 					r.arithmCmd(y.Post)
 				}
