@@ -4195,6 +4195,16 @@ done <<< 2`,
 	// The ERR trap only runs after a command if it was set before it.
 	{"f() { trap 'echo t' ERR; (exit 4); }; f; echo r$?", "t\nr4\n"},
 	{"f() { trap 'echo t' ERR; false; }; f; f", "t\nt\nt\nexit status 1"},
+	// Exiting the shell or returning from a function skips the ERR trap and errexit.
+	{"trap 'echo e' ERR; exit 3", "e\nexit status 3 #IGNORE bash skips the trap when exiting or returning"},
+	{"set -E; trap 'echo e' ERR; f() { exit 3; }; f", "e\ne\nexit status 3 #IGNORE bash skips the trap when exiting or returning"},
+	{"set -E; trap 'echo e' ERR; f() { return 3; }; f; echo r$?", "e\ne\nr3\n #IGNORE bash skips the trap when exiting or returning"},
+	{"set -E; trap 'echo e' ERR; f() { false; return; }; f; echo r$?", "e\ne\ne\nr1\n #IGNORE bash skips the trap when exiting or returning"},
+	{"set -E; trap 'echo e' ERR; f() { if true; then return 3; fi; }; f; echo r$?", "e\ne\nr3\n #IGNORE bash skips the trap when exiting or returning"},
+	{"echo 'return 3' >a; trap 'echo e' ERR; source ./a; echo r$?", "e\ne\nr3\n #IGNORE bash skips the trap when exiting or returning"},
+	{"set -e; trap 'echo e' ERR; f() { false; }; f; echo no", "e\nexit status 1 #IGNORE bash skips the trap when exiting or returning"},
+	{"set -eE; trap 'echo e' ERR; f() { false; }; f; echo no", "e\ne\nexit status 1 #IGNORE bash skips the trap when exiting or returning"},
+	{"set -e; f() { return 1; }; f || echo caught", "caught\n"},
 
 	// eval
 	{"eval", ""},
