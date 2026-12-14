@@ -1405,6 +1405,22 @@ var runTests = []runTest{
 		"3\n",
 	},
 	{
+		"for ((i=0; i<2; i++)); do echo $i $?; false; done",
+		"0 0\nexit status 1 #IGNORE bash keeps looping",
+	},
+	{
+		"false; for ((; 0;)); do :; done",
+		"",
+	},
+	{
+		"for ((i=0; i<2; i+=1/0)); do false; done",
+		"division by zero\nexit status 1 #JUSTERR",
+	},
+	{
+		"f() { for ((i=0;; i++)); do [ $i -ge 2 ] && return 3; done; }; f; echo $?",
+		"1\n #IGNORE bash keeps looping",
+	},
+	{
 		"f() { for ((;;)); do return 0; done; }; f; echo $?",
 		"0\n",
 	},
