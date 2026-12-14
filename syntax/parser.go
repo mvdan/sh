@@ -1503,7 +1503,7 @@ func (p *Parser) wordPart() WordPart {
 	case sglQuote, dollSglQuote:
 		sq := &SglQuoted{Left: p.pos, Dollar: p.tok == dollSglQuote}
 		r := p.r
-		for p.newLit(r); ; r = p.rune() {
+		for p.newLit(r); ; r = p.runeSkipName() {
 			switch r {
 			case '\\':
 				if sq.Dollar {
@@ -2013,7 +2013,7 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
 			p.val = string(p.r)
 			p.rune()
 		} else {
-			for p.newLit(p.r); p.r != runeEOF; p.rune() {
+			for p.newLit(p.r); p.r != runeEOF; p.runeSkipName() {
 				if !paramNameRune(p.r) && p.r != escNewl {
 					break
 				}

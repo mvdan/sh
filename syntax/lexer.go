@@ -163,6 +163,29 @@ decodeRune:
 	return p.r
 }
 
+// runeSkipName is like [Parser.rune], but first consumes any run of name
+// bytes like `foo_1`, which its callers must not treat specially. It does
+// not skip past a newline, which [Parser.rune] and [Parser.advanceLitHdoc]
+// must see.
+func (p *Parser) runeSkipName() rune {
+	if p.r < utf8.RuneSelf && p.r != '\n' {
+		rest := p.bs[p.bsp:]
+		n := 0
+		for n < len(rest) && paramNameRune(rest[n]) {
+			n++
+		}
+		if n > 0 {
+			if p.litBs != nil {
+				p.litBs = append(p.litBs, rest[:n]...)
+			}
+			p.col += int64(p.w) + int64(n-1) // all of width 1, like p.r
+			p.bsp += n
+			p.r, p.w = rune(rest[n-1]), 1
+		}
+	}
+	return p.rune()
+}
+
 // escapedNewline consumes the newline of width w after the backslash just
 // read, and records where its run of escaped newlines starts and ends.
 // bquotes is the number of backslashes before it removed for backquotes.
@@ -535,7 +558,7 @@ runeLoop:
 				break runeLoop
 			}
 		}
-		r = p.rune()
+		r = p.runeSkipName()
 	}
 	if p.keepComments {
 		*p.curComs = append(*p.curComs, Comment{
@@ -1152,7 +1175,7 @@ func (p *Parser) advanceLitOther(r rune) {
 	tok := _LitWord
 	rbraceEnd, rbrace := -1, Pos{} // an unmatched `}` in a let argument
 loop:
-	for p.newLit(r); r != runeEOF; r = p.rune() {
+	for p.newLit(r); r != runeEOF; r = p.runeSkipName() {
 		switch r {
 		case '\\': // escaped byte follows
 			p.rune()
@@ -1272,7 +1295,7 @@ func (p *Parser) advanceLitNone(r rune) {
 	rbraceEnd, prevEnd, rbrace := -1, -1, Pos{}
 	sawBrack := false
 loop:
-	for p.newLit(r); r != runeEOF; r = p.rune() {
+	for p.newLit(r); r != runeEOF; r = p.runeSkipName() {
 		switch r {
 		case ' ', '\t', '\n', '\r', '&', '|', ';', ')':
 			break loop
@@ -1398,7 +1421,7 @@ func (p *Parser) indexAssign() bool {
 func (p *Parser) advanceLitDquote(r rune) {
 	tok := _LitWord
 loop:
-	for p.newLit(r); r != runeEOF; r = p.rune() {
+	for p.newLit(r); r != runeEOF; r = p.runeSkipName() {
 		switch r {
 		case '"':
 			break loop
@@ -1419,7 +1442,7 @@ loop:
 func (p *Parser) advanceLitNested(r, opening, closing rune) {
 	tok := _LitWord
 loop:
-	for p.newLit(r); r != runeEOF; r = p.rune() {
+	for p.newLit(r); r != runeEOF; r = p.runeSkipName() {
 		switch r {
 		case '\\': // escaped byte follows
 			p.rune()
@@ -1464,7 +1487,7 @@ func (p *Parser) advanceLitHdoc(r rune) {
 	var lBeg int   // the start of the current line in litBs
 	var lStart int // the same, after any skipped tabs and line continuations
 	var lPos Pos
-	for atLineStart := true; ; r = p.rune() {
+	for atLineStart := true; ; r = p.runeSkipName() {
 		if atLineStart {
 			lBeg = p.litLen()
 			// Like Bash, skip line continuations and, with <<-, leading tabs,
