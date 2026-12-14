@@ -434,10 +434,10 @@ type IfClause struct {
 
 v3 holds every child node through a pointer, like `go/ast`:
 `CaseClause.Word` is a `*Word`, and `CallExpr.Args` a `[]*Word`. Each node
-is then a heap object of its own, and its type does not say which children
-a parsed tree always has: `Redirect.Word` is never nil, while
-`Redirect.Hdoc` usually is, and so is `ArrayElem.Index` in `(x y)` (#374).
-The parser softens the cost by allocating `Lit`, `Word`, and `Stmt` in
+is then a heap object of its own, and only its docs say which children a
+parsed tree always has: `Redirect.Word` is never nil, while
+`Redirect.Hdoc` usually is, and so is `ArrayElem.Index` in `(x y)`. The
+parser softens the cost by allocating `Lit`, `Word`, and `Stmt` in
 batches.
 
 In v4, a child is a pointer only where it may be missing, or where an
@@ -463,6 +463,11 @@ interface holds it:
   a literal in `Word.Parts` is a `*Lit`, each command is allocated on its
   own, and type switches read as they do today. `Walk` and `Preorder` pass
   the address of a value field or of a list element.
+- **A field is set unless its docs say "if any"**, whatever its kind, as
+  v3 documents. A pointer says so by its type as well, so this matters for
+  the fields whose type cannot: `Pos`, `Word`, `Lit`, and interfaces, where
+  most are never nil, like `TestClause.X` and `FuncDef.Body`, and
+  `ParamExp.NestedParam` is the exception.
 
 The drafts above follow these rules, and so does an assignment:
 
@@ -536,11 +541,12 @@ What follows from it:
   wastes more than growing one of pointers. Nothing can point at an element
   before then, like the pending here-documents do in v3.
 - **`typedjson`** encodes the same JSON either way, leaving out an invalid
-  word like a nil pointer. `schema.cue` marks the fields which are always
-  set as required, and `TestSchema`, which already compares the schema to
-  the Go types, checks that those are the value fields. For `Word` and
-  `Lit` fields it goes by the trees of the parser's test cases instead: a
-  required field is valid in all of them, and any other is invalid in at
+  word like a nil pointer. `schema.cue` already requires the fields which
+  the parser always sets, and v3's `TestNilFields` checks them and the docs
+  against the trees of the parser's test cases. In v4, the value fields
+  are the required ones, which `TestSchema` checks against the Go types.
+  `Word` and `Lit` fields keep the check against the test cases: a
+  required one is valid in all of them, and any other is invalid in at
   least one.
 
 Rejected:
@@ -2024,7 +2030,10 @@ There is no tracking issue for v4 as a whole yet.
 
 Parser and printer:
 
-- printing `exec {a[$i]}>f` without changing its meaning.
+- printing `exec {a[$i]}>f` without changing its meaning;
+- `IsValid` methods on `*Word` and `*Lit` which report false for nil,
+  shortly before the last v3 release, so that nil checks can move to them
+  ahead of [value fields](#values-rather-than-pointers).
 
 Interpreter:
 
