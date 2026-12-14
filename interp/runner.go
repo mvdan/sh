@@ -680,8 +680,9 @@ func (r *Runner) stmtSync(ctx context.Context, st *syntax.Stmt) {
 		} else {
 			r.exit.clear()
 		}
-	} else if r.exit.discarding {
-		// Abandoning the current commands skips the ERR trap.
+	} else if r.exit.exiting || r.exit.returning {
+		// Like in Bash, exit, return, and abandoning the current commands
+		// skip the ERR trap and errexit.
 	} else if ran && isCompound(st.Cmd) {
 		// Like in Bash, a failed command within already ran the ERR trap
 		// and errexit, unless it was exempt from them.
