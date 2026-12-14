@@ -621,6 +621,7 @@ type Parser struct {
 
 	litBatch  []Lit
 	wordBatch []wordAlloc
+	stmtBatch []Stmt
 
 	readBuf [bufSize]byte
 	litBuf  [bufSize]byte
@@ -684,6 +685,7 @@ func (p *Parser) reset(r io.Reader, name string) {
 	p.accComs, p.curComs = nil, &p.accComs
 	p.litBatch = nil
 	p.wordBatch = nil
+	p.stmtBatch = nil
 	p.litBs, p.litSpan = nil, -1
 }
 
@@ -726,12 +728,20 @@ func (p *Parser) litEnd(pos Pos) Pos {
 	return end
 }
 
-func (p *Parser) lit(pos Pos, val string) *Lit {
-	if len(p.litBatch) == 0 {
-		p.litBatch = make([]Lit, 32)
+// batchNew allocates common nodes in batches, which double in size up to
+// maxSize, so that small inputs allocate little.
+func batchNew[T any](batch *[]T, maxSize int) *T {
+	b := *batch
+	if len(b) == cap(b) {
+		b = make([]T, 0, min(max(2*cap(b), 4), maxSize))
 	}
-	l := &p.litBatch[0]
-	p.litBatch = p.litBatch[1:]
+	b = b[:len(b)+1]
+	*batch = b
+	return &b[len(b)-1]
+}
+
+func (p *Parser) lit(pos Pos, val string) *Lit {
+	l := batchNew(&p.litBatch, 32)
 	l.ValuePos = pos
 	l.ValueEnd = p.litEnd(pos)
 	l.Value = val
@@ -743,24 +753,21 @@ type wordAlloc struct {
 	parts [1]WordPart
 }
 
-func (p *Parser) allocWord() *wordAlloc {
-	if len(p.wordBatch) == 0 {
-		p.wordBatch = make([]wordAlloc, 32)
-	}
-	alloc := &p.wordBatch[0]
-	p.wordBatch = p.wordBatch[1:]
-	return alloc
+func (p *Parser) newStmt(pos Pos) *Stmt {
+	s := batchNew(&p.stmtBatch, 16)
+	s.Position = pos
+	return s
 }
 
 func (p *Parser) wordAnyNumber() *Word {
-	alloc := p.allocWord()
+	alloc := batchNew(&p.wordBatch, 32)
 	w := &alloc.word
 	w.Parts = p.wordParts(alloc.parts[:0])
 	return w
 }
 
 func (p *Parser) wordOne(part WordPart) *Word {
-	alloc := p.allocWord()
+	alloc := batchNew(&p.wordBatch, 32)
 	w := &alloc.word
 	w.Parts = alloc.parts[:1]
 	w.Parts[0] = part
@@ -2453,7 +2460,7 @@ func (p *Parser) getStmt(readEnd, binCmd bool) *Stmt {
 
 func (p *Parser) getStmtNested(readEnd, binCmd bool) *Stmt {
 	p.enterNode()
-	s := &Stmt{Position: p.pos}
+	s := p.newStmt(p.pos)
 	if p.atZshCoproc() {
 		s.Comments, p.accComs = p.accComs, nil
 		if p.coprocClause(s); p.err != nil {
@@ -2489,7 +2496,7 @@ func (p *Parser) getStmtNested(readEnd, binCmd bool) *Stmt {
 				return nil
 			}
 		}
-		s = &Stmt{Position: s.Position}
+		s = p.newStmt(s.Position)
 		s.Cmd = b
 		s.Comments, b.X.Comments = b.X.Comments, nil
 	}
@@ -2776,7 +2783,7 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 		b := &BinaryCmd{OpPos: p.pos, Op: BinCmdOperator(p.tok), X: s}
 		p.next()
 		p.got(_Newl)
-		if b.Y = p.gotStmtPipe(&Stmt{Position: p.pos}, true); b.Y == nil || p.err != nil {
+		if b.Y = p.gotStmtPipe(p.newStmt(p.pos), true); b.Y == nil || p.err != nil {
 			if p.recoverError() {
 				b.Y = &Stmt{Position: recoveredPos}
 			} else {
@@ -2784,7 +2791,7 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 				break
 			}
 		}
-		s = &Stmt{Position: s.Position}
+		s = p.newStmt(s.Position)
 		s.Cmd = b
 		s.Comments, b.X.Comments = b.X.Comments, nil
 		// in "! x | y", the bang applies to the entire pipeline
@@ -3481,7 +3488,7 @@ func (p *Parser) timeClause(s *Stmt) {
 		}
 	}
 	p.enterNode()
-	st := &Stmt{Position: p.pos}
+	st := p.newStmt(p.pos)
 	if p.atZshCoproc() {
 		p.coprocClause(st)
 		tc.Stmt = st
@@ -3504,7 +3511,7 @@ func (p *Parser) coprocClause(s *Stmt) {
 	if p.next(); !zsh && !isBashCompoundCommand(p.tok, p.val) {
 		cc.Name = p.getWord()
 	}
-	cc.Stmt = p.gotStmtPipe(&Stmt{Position: p.pos}, !zsh)
+	cc.Stmt = p.gotStmtPipe(p.newStmt(p.pos), !zsh)
 	if cc.Stmt == nil {
 		if cc.Name == nil {
 			p.posErr(cc.Coproc, "coproc clause requires a command")
