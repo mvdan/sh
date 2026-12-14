@@ -2191,10 +2191,26 @@ read -r l <err; echo "$l"`,
 		"foo\n",
 	},
 	{
-		// |& adds 2>&1 after the command's own redirections,
-		// so >&2 needs a block for its output to reach the pipe.
-		"{ echo foo >&2; } |& sed 's/o/a/g'",
-		"faa\n",
+		// |& adds 2>&1 after the command's own redirections.
+		"echo foo >&2 |& sed 's/o/a/g'",
+		"faa\n #IGNORE 2>&1 is added before the redirections",
+	},
+	{"{ echo foo >&2; } |& sed 's/o/a/g'", "faa\n"},
+	{"{ echo foo >&2; } 2>/dev/null |& sed 's/o/a/g'", " #IGNORE 2>&1 is added before the redirections"},
+	{"if true; then echo foo >&2; fi 2>/dev/null |& sed 's/o/a/g'", " #IGNORE 2>&1 is added before the redirections"},
+	{
+		// Only the command right before |& has its stderr piped.
+		"{ echo foo >&2; } | { cat >/dev/null; echo bar >&2; } |& sed 's/[oa]/x/g'",
+		"fxx\nbxr\n #IGNORE 2>&1 is added to the whole pipeline",
+	},
+	{
+		"shopt -s lastpipe; { echo foo >&2; } | { cat >/dev/null; echo bar >&2; } |& sed 's/[oa]/x/g'",
+		"fxx\nbxr\n #IGNORE 2>&1 is added to the whole pipeline",
+	},
+	{
+		// A failed redirection is reported before the 2>&1.
+		"mkdir a; { echo foo >a |& wc -l | tr -d ' '; } 2>/dev/null",
+		"1\n #IGNORE 2>&1 is added before the redirections",
 	},
 	{
 		"echo foo >/dev/null; echo bar",
