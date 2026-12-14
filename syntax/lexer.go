@@ -84,12 +84,8 @@ func (p *Parser) rune() rune {
 		return runeEOF // the input ran out, or we stopped early
 	}
 	if p.r == '\n' || p.r == escNewl {
-		// The next line starts at column 1,
-		// even after an escaped "\r\n" of width 2.
 		p.line++
-		p.col = 1
-	} else {
-		p.col += int64(p.w)
+		p.lineStart = p.offs + int64(p.bsp)
 	}
 	bquotes := 0
 retry:
@@ -102,12 +98,10 @@ retry:
 		switch b {
 		case '\x00':
 			// Ignore null bytes while parsing, like bash.
-			p.col++
 			p.litSkip(1)
 			goto retry
 		case '\r':
 			if p.peek() == '\n' { // \r\n turns into \n
-				p.col++
 				p.litSkip(1)
 				goto retry
 			}
@@ -131,7 +125,6 @@ retry:
 				// We turn backquote command substitutions into $(),
 				// so we remove the extra backslashes needed by the backquotes.
 				bquotes++
-				p.col++
 				p.litSkip(1)
 				goto retry
 			}
@@ -172,7 +165,6 @@ func (p *Parser) runeSkipName() rune {
 			n++
 		}
 		if n > 0 {
-			p.col += int64(p.w) + int64(n-1) // all of width 1, like p.r
 			p.bsp += n
 			p.r, p.w = rune(rest[n-1]), 1
 		}
@@ -188,7 +180,6 @@ func (p *Parser) escapedNewline(w, bquotes int) rune {
 	p.bsp += w
 	p.litSkip(1 + w) // the backslash and newline
 	// Its width and position cover the backslashes too.
-	p.col -= int64(bquotes)
 	p.w, p.r = bquotes+1+w, escNewl
 	p.litEscNewl = p.openBquotes == 0 || bquotes > 0
 	if first {
@@ -201,7 +192,6 @@ func (p *Parser) escapedNewline(w, bquotes int) rune {
 // plainNewline turns the escaped newline just read into the plain newline
 // it ends with, for when its backslash is kept as part of a literal.
 func (p *Parser) plainNewline() {
-	p.col += int64(p.w - 1)
 	p.r, p.w = '\n', 1
 }
 

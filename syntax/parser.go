@@ -529,8 +529,9 @@ type Parser struct {
 	tok token  // current token
 	val string // current value (valid if tok is _Lit*)
 
-	// position of [Parser.r], to be converted to [Parser.pos] later
-	offs, line, col int64
+	// offs is the input offset of bs, line is the line of [Parser.r],
+	// and lineStart is the input offset where that line starts.
+	offs, line, lineStart int64
 
 	// escNewlPos is the position of the backslash starting the last run of
 	// escaped newlines, and escNewlEnd is the offset right after the run;
@@ -670,7 +671,7 @@ func (p *Parser) reset(r io.Reader, name string) {
 	p.src, p.name = r, name
 	p.tok, p.val = illegalTok, ""
 	p.bs, p.bsp, p.bsStr = nil, 0, ""
-	p.offs, p.line, p.col = 0, 1, 1
+	p.offs, p.line, p.lineStart = 0, 1, 0
 	p.escNewlPos, p.escNewlEnd = Pos{}, -1
 	p.r, p.w = 0, 0
 	p.err, p.readErr = nil, nil
@@ -691,22 +692,13 @@ func (p *Parser) reset(r io.Reader, name string) {
 
 // nextPos returns the position of the next rune, [Parser.r].
 func (p *Parser) nextPos() Pos {
-	return p.newPos(p.offs+int64(p.bsp)-int64(p.w), p.col)
-}
-
-// newPos returns the position at an offset and column in the current line.
-func (p *Parser) newPos(offset, col int64) Pos {
-	// Basic protection against offset overflow;
-	// note that an offset of 0 is valid, so we leave the maximum.
-	offset = min(offset, offsetMax)
-	var line uint
-	if p.line <= lineMax {
-		line = uint(p.line)
+	offs := p.offs + int64(p.bsp) - int64(p.w)
+	line, col := p.line, offs-p.lineStart+1
+	if bits.UintSize == 32 && offs > offsetMax {
+		// Clamp before converting to a 32-bit uint; line and col are at most offs.
+		offs, line, col = offsetMax, min(line, lineMax+1), min(col, colMax+1)
 	}
-	if col > colMax {
-		col = 0
-	}
-	return NewPos(uint(offset), line, uint(col))
+	return NewPos(uint(offs), uint(line), uint(col))
 }
 
 // litEnd returns the end of a literal starting at pos and followed by [Parser.r],
