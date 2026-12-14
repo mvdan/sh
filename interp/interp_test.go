@@ -377,7 +377,7 @@ var runTests = []runTest{
 	{"printf %d,%i 3 4", "3,4"},
 	{"printf %d", "0"},
 	{"printf %d,%d 010 0x10", "8,16"},
-	{"printf %c,%c,%c foo àa", "f,\xc3,\x00"}, // TODO: use a rune?
+	{"printf %c,%c,%c foo àa", "f,\xc3,\x00"}, // %c prints one byte, like Bash
 	{"printf %3s a", "  a"},
 	{"printf %3i 1", "  1"},
 	{"printf %+i%+d 1 -3", "+1-3"},
@@ -2166,7 +2166,8 @@ read -r l <err; echo "$l"`,
 		"foo\n",
 	},
 	{
-		// TODO: why does bash need a block here?
+		// |& adds 2>&1 after the command's own redirections,
+		// so >&2 needs a block for its output to reach the pipe.
 		"{ echo foo >&2; } |& sed 's/o/a/g'",
 		"faa\n",
 	},
@@ -7388,12 +7389,9 @@ func TestCancelBlockedStdinRead(t *testing.T) {
 
 func testCancelBlockedStdinRead(t *testing.T, in string) {
 	if runtime.GOOS == "windows" {
-		// TODO: Why is this? The [os.File.SetReadDeadline] docs seem to imply that it should work
-		// across all major platforms, and the file polling  implementation seems to be
-		// for all posix platforms including Windows.
-		// Our previous logic and tests with muesli/cancelreader did not test an os.Pipe
-		// on Windows either, so skipping here is not any worse.
-		t.Skip("os.Pipe on windows appears to not support cancellable reads")
+		// The handles from [os.Pipe] are not in the runtime poller on Windows,
+		// so [os.File.SetReadDeadline] fails with [os.ErrNoDeadline].
+		t.Skip("os.Pipe on windows does not support read deadlines")
 	}
 	if runtime.GOOS == "js" {
 		t.Skip("js/wasm has no os.Pipe, and its reads can't be cancelled")

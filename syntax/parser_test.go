@@ -874,7 +874,7 @@ var errorCases = []errorCase{
 	errCase(
 		"foo()",
 		langErr("1:1: `foo()` must be followed by a statement"),
-		flipConfirm(LangMirBSDKorn), // TODO: some variants allow a missing body
+		flipConfirm(LangMirBSDKorn), // mksh treats a missing body as an empty one
 	),
 	errCase(
 		"foo() {",
@@ -1945,7 +1945,7 @@ var errorCases = []errorCase{
 	errCase(
 		"a=([i])",
 		langErr("1:4: `[x]` must be followed by `=`", LangBash|LangZsh),
-		flipConfirmAll, // TODO: why is this valid?
+		flipConfirmAll, // without "=", the element is a glob word
 	),
 	errCase(
 		"a[i]=(y)",
@@ -2138,7 +2138,7 @@ var errorCases = []errorCase{
 	errCase(
 		"echo ${foo[]}",
 		langErr("1:11: `[` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm(LangMirBSDKorn), // TODO: why is this valid?
+		flipConfirm(LangMirBSDKorn), // mksh evaluates an empty subscript as 0
 	),
 	errCase(
 		"echo ${a/\n",

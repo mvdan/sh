@@ -4176,7 +4176,7 @@ var fileTests = []fileTestCase{
 				},
 			})),
 		), LangZsh),
-		flipConfirm2(LangMirBSDKorn), // TODO: why is this a valid substitution in mksh?
+		flipConfirm2(LangMirBSDKorn), // mksh ignores a colon before #, ##, %, and %%
 	),
 	fileTest(
 		[]string{"foo=force_expansion\necho ${foo:|bar}"},
@@ -4773,7 +4773,7 @@ var fileTests = []fileTestCase{
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Repl:  &Replace{Orig: litWord("["), With: litWord("]-")},
-		}, LangBash|LangMirBSDKorn), // TODO: zsh parses as a pattern?
+		}, LangBash|LangMirBSDKorn), // zsh -n reports the unmatched [ as a bad pattern
 	),
 	fileTest(
 		[]string{`${foo/bar/b/a/r}`},
@@ -7740,7 +7740,7 @@ var fileTests = []fileTestCase{
 			Length:      true,
 			NestedParam: dblQuoted(&ParamExp{Param: lit("foo")}),
 		}, LangZsh),
-		flipConfirm2(LangZsh), // TODO: why is this a bad substitution in zsh?
+		flipConfirm2(LangZsh), // zsh only reads # as the length flag before a name or $, not a quote
 	),
 	fileTest(
 		[]string{"${$(echo footail)%tail}"},

@@ -1200,7 +1200,7 @@ func (r *Runner) trapCallback(ctx context.Context, callback, name string) {
 	defer func() { r.handlingTrap = false }()
 
 	p := syntax.NewParser()
-	// TODO: do this parsing when "trap" is called?
+	// Like Bash, parse the callback when the trap runs, not when it is set.
 	file, err := p.Parse(strings.NewReader(callback), name+" trap")
 	if err != nil {
 		r.errf(name+"trap: %v\n", err)
