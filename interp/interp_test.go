@@ -4171,6 +4171,15 @@ done <<< 2`,
 	{"trap 'false; echo next $?' EXIT; true", "next 1\n"},
 	{"trap 'echo err $?' ERR; trap 'echo exit $?' EXIT; false; true", "err 1\nexit 0\n"},
 	{"false; trap 'echo exit $?' EXIT; true", "exit 0\n"},
+	// Without errtrace, functions do not inherit the ERR trap,
+	// which is restored afterward unless they set a new one.
+	{"trap 'echo e' ERR; f() { false; echo in; }; f; echo after", "e\nin\nafter\n #IGNORE bash hides the trap in functions"},
+	{"trap 'echo e' ERR; f() { false; }; f; echo r$?", "e\ne\nr1\n #IGNORE bash hides the trap in functions"},
+	{"trap 'echo e' ERR; f() { trap; }; f", "trap -- \"echo e\" ERR\n #IGNORE bash hides the trap in functions"},
+	{"trap 'echo e' ERR; f() { trap 'echo f' ERR; false; true; }; f; false", "f\nf\nexit status 1"},
+	{"trap 'echo e' ERR; f() { trap - ERR; }; f; false", "exit status 1 #IGNORE bash hides the trap in functions"},
+	{"trap 'echo e' ERR; f() { trap 'echo f' ERR; g; }; g() { false; true; }; f; false", "f\nf\nexit status 1 #IGNORE bash hides the trap in functions"},
+	{"trap 'echo e' ERR; (false; true); echo s", "s\n"},
 
 	// eval
 	{"eval", ""},
