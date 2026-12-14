@@ -258,6 +258,9 @@ dispatch:
 		switch len(args) {
 		case 0:
 			exit = r.lastExit
+			if r.trap != nil {
+				exit = r.trap.exit // like Bash, the status from before the trap
+			}
 		case 1:
 			n, err := strconv.Atoi(args[0])
 			if err != nil {
@@ -785,6 +788,12 @@ dispatch:
 		switch len(args) {
 		case 0:
 			exit = r.lastExit
+			if r.trap != nil && r.callDepth == r.trap.callDepth {
+				// Like Bash, a return run by a trap itself,
+				// rather than by a function it calls,
+				// uses the status from before the trap.
+				exit = r.trap.exit
+			}
 		case 1:
 			n, err := strconv.Atoi(args[0])
 			if err != nil {

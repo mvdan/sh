@@ -245,6 +245,7 @@ func (r *Runner) expandErr(err error) {
 		// Like in Bash, ${x?} and nounset exit a non-interactive shell.
 		r.exit.code = 1
 		r.exit.exiting = true
+		r.exit.aborting = true
 	case fatal, errors.Is(err, errReadOnly):
 		// Others abandon the current commands, including an expansion
 		// which assigns to a read-only variable, like ${i=3} or $((i=3)).
@@ -400,8 +401,7 @@ func (r *Runner) loopVarErr(err error) {
 }
 
 func (r *Runner) stop(ctx context.Context) bool {
-	// Some traps trigger on exit, so we do want those to run.
-	if r.exit.discarding || !r.handlingTrap && (r.exit.returning || r.exit.exiting) {
+	if r.exit.returning || r.exit.exiting {
 		return true
 	}
 	for cw := r.cmdSubst; cw != nil; cw = cw.parent {
@@ -695,7 +695,8 @@ func (r *Runner) stmtSync(ctx context.Context, st *syntax.Stmt) {
 		//   conditions (if <cond>, while <cond>, etc)
 		//   part of && or || lists; excluded via isCompound above
 		//   preceded by !; excluded via "else" above
-		if r.opts[optErrExit] {
+		if r.opts[optErrExit] && !r.exit.returning {
+			// A return within the ERR trap leaves errexit to the caller.
 			r.exit.exiting = true
 		}
 	}
@@ -715,6 +716,7 @@ func (r *Runner) stmtSync(ctx context.Context, st *syntax.Stmt) {
 // exitSubshell cleans up once a subshell is done, without exiting its parent.
 func (r *Runner) exitSubshell() {
 	r.exit.exiting = false
+	r.exit.aborting = false
 	r.exit.discarding = false
 	r.exit.returning = false // a return only exits the subshell
 	r.closeKeptFiles()
@@ -1235,11 +1237,9 @@ func (r *Runner) trapCallback(ctx context.Context, callback, name string) {
 	if callback == "" {
 		return // nothing to do
 	}
-	if r.handlingTrap {
+	if r.trap != nil {
 		return // don't recurse, as that could lead to cycles
 	}
-	r.handlingTrap = true
-	defer func() { r.handlingTrap = false }()
 
 	p := syntax.NewParser()
 	// Like Bash, parse the callback when the trap runs, not when it is set.
@@ -1250,9 +1250,23 @@ func (r *Runner) trapCallback(ctx context.Context, callback, name string) {
 		return
 	}
 	oldExit, oldLastExit := r.exit, r.lastExit
-	r.lastExit = r.exit
+	r.trap = &trapState{
+		exit:      exitStatus{code: r.exit.code, err: r.exit.err},
+		callDepth: r.callDepth,
+	}
+	defer func() { r.trap = nil }()
+	r.lastExit = r.trap.exit
+	// Run the trap with a clear status, so that it runs as the shell exits,
+	// and so that exit, return, and errexit within it take effect.
+	r.exit = exitStatus{}
 	r.scriptStmts(ctx, file.Stmts)
-	r.exit, r.lastExit = oldExit, oldLastExit // traps on EXIT or ERR should not modify the result
+	if r.exit.aborting && !oldExit.fatalExit {
+		// Like Bash, an error exits with the status from before the trap.
+		oldExit.exiting = true
+	} else if (r.exit.exiting || r.exit.returning) && !oldExit.fatalExit {
+		return // keep the trap's own status, like Bash
+	}
+	r.exit, r.lastExit = oldExit, oldLastExit
 }
 
 // pipeElem runs a pipeline element holding its end of the pipe,

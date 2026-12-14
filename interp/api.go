@@ -142,10 +142,10 @@ type Runner struct {
 	// >0 to break or continue out of N enclosing loops
 	breakEnclosing, contnEnclosing int
 
-	inLoop       bool
-	inFunc       bool
-	inSource     bool
-	handlingTrap bool // whether we're currently in a trap callback
+	inLoop   bool
+	inFunc   bool
+	inSource bool
+	trap     *trapState // set while running a trap callback
 
 	// callDepth counts the nested function calls and sourced files,
 	// and evalDepth the nested eval calls,
@@ -268,6 +268,12 @@ type handlers struct {
 	execHandlerIsDefault bool
 }
 
+// trapState is the state of a trap callback being run.
+type trapState struct {
+	exit      exitStatus // the status from before the trap
+	callDepth int        // the callDepth at which the trap runs
+}
+
 // jobStmtKind is what a subshell was started for; see [Runner.stmtSync].
 type jobStmtKind uint8
 
@@ -288,6 +294,10 @@ type exitStatus struct {
 	returning bool // whether the current function `return`ed
 	exiting   bool // whether the current shell is exiting
 	fatalExit bool // whether the current shell is exiting due to a fatal error; err below must not be nil
+
+	// aborting is set along with exiting when an error exits the shell,
+	// such as an unset parameter, rather than the exit builtin or errexit.
+	aborting bool
 
 	// discarding is set along with exiting when an error abandons the
 	// commands being run without exiting the shell; see [Runner.scriptStmts].
