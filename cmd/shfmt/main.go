@@ -282,21 +282,20 @@ For more information and to report bugs, see https://github.com/mvdan/sh.
 			}
 			// If the path is not an explicit arg, or if --apply-ignore is set,
 			// we find and apply EditorConfig ignore rules.
-			if !explicit || applyIgnore.val {
+			obeyIgnore := !explicit || applyIgnore.val
+			if obeyIgnore {
 				// We don't know the language variant at this point yet, as we are walking directories
 				// and we first want to tell if we should skip a path entirely.
-				//
-				// TODO: Should the call to Find with the language name check "ignore" too, then?
-				// Otherwise, a [[bash]] section with ignore=true is effectively never used.
+				// formatPath checks again with sections like [[bash]] once it knows the variant.
 				//
 				// TODO: Should there be a way to explicitly turn off ignore rules when walking?
 				// Perhaps swapping the default to --apply-ignore=auto and allowing --apply-ignore=false?
 				// I don't imagine it's a particularly useful scenario for now.
-				props, err := ecFind(path, []string{"shell"})
+				ignore, err := ecIgnore(path, syntax.LangAuto)
 				if err != nil {
 					return err
 				}
-				if props.Get("ignore") == "true" {
+				if ignore {
 					if entry.IsDir() {
 						return filepath.SkipDir
 					} else {
@@ -338,7 +337,7 @@ For more information and to report bugs, see https://github.com/mvdan/sh.
 					return nil
 				}
 			}
-			err = formatPath(path, conf == fileutil.ConfIfShebang)
+			err = formatPath(path, conf == fileutil.ConfIfShebang, obeyIgnore)
 			if err == errFormattingDiffers {
 				status = 1
 				err = nil
@@ -363,16 +362,6 @@ func formatStdin(name string) error {
 	if write.val {
 		return fmt.Errorf("-w cannot be used on standard input")
 	}
-	if applyIgnore.val {
-		// Mimic the logic from walkPath to apply the ignore rules.
-		props, err := ecFind(name, []string{"shell"})
-		if err != nil {
-			return err
-		}
-		if props.Get("ignore") == "true" {
-			return nil
-		}
-	}
 	src, err := io.ReadAll(os.Stdin)
 	if err != nil {
 		return err
@@ -380,6 +369,15 @@ func formatStdin(name string) error {
 	l := fileLang(name)
 	if l == syntax.LangAuto {
 		l = langFromShebang(fileutil.Shebang(src))
+	}
+	if applyIgnore.val {
+		ignore, err := ecIgnore(name, l)
+		if err != nil {
+			return err
+		}
+		if ignore {
+			return nil
+		}
 	}
 	return formatBytes(src, name, l)
 }
@@ -454,6 +452,16 @@ var fallbackEditorConfig = sync.OnceValues(func() (*editorconfig.File, error) {
 	return file, nil
 })
 
+// ecIgnore reports whether EditorConfig sets ignore=true for path in language l,
+// matching the same sections as [formatBytes].
+func ecIgnore(path string, l syntax.LangVariant) (bool, error) {
+	props, err := ecFind(path, editorConfigLangs(l))
+	if err != nil {
+		return false, err
+	}
+	return props.Get("ignore") == "true", nil
+}
+
 // ecFind is like [editorconfig.Query.Find] with [ecQuery],
 // but properties left unset are taken from [fallbackEditorConfig],
 // even past an EditorConfig file with root=true.
@@ -517,7 +525,7 @@ func propGet(props editorconfig.Section, names ...string) string {
 	return ""
 }
 
-func formatPath(path string, checkShebang bool) error {
+func formatPath(path string, checkShebang, obeyIgnore bool) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -546,6 +554,15 @@ func formatPath(path string, checkShebang bool) error {
 			l = langFromShebang(shebangLang)
 		}
 		readBuf.Write(copyBuf[:n])
+	}
+	if obeyIgnore {
+		ignore, err := ecIgnore(path, l)
+		if err != nil {
+			return err
+		}
+		if ignore {
+			return nil
+		}
 	}
 	switch find.val {
 	case "true":
