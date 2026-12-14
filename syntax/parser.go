@@ -3699,18 +3699,35 @@ func (p *Parser) funcDecl(s *Stmt, pos Pos, long, withParens bool, names ...*Lit
 		}
 		p.checkLang(p.pos, langs, "negated function bodies")
 	}
-	// TODO: with LangBash, reject any body which isn't a compound command,
-	// like a quoted word; other shells accept simple commands such as "f() echo hi".
+	compound := p.atCompoundCmd()
 	if fd.Body = p.getStmt(false, false); fd.Body == nil {
 		p.followErr(fd.Pos(), "foo()", noQuote("a statement"))
 	} else if tc, ok := fd.Body.Cmd.(*TryClause); ok {
 		// Zsh only allows `always` after a block which is a statement by itself.
 		p.posErr(tc.AlwaysPos, "`always` cannot follow a function body")
+	} else if !compound {
+		// Bash requires a compound command; other shells accept `f() echo hi`.
+		p.checkLang(fd.Body.Pos(), LangPOSIX|LangMirBSDKorn|LangZsh, "non-compound function bodies")
 	}
 	if len(names) == 0 && p.lang.in(LangZsh) {
 		p.anonFuncArgs(s, fd)
 	}
 	s.Cmd = fd
+}
+
+// atCompoundCmd reports whether the current token starts a compound command
+// as Bash defines them.
+func (p *Parser) atCompoundCmd() bool {
+	switch p.tok {
+	case leftParen, dblLeftParen:
+		return true
+	case _LitWord:
+		switch p.val {
+		case "{", "if", "for", "while", "until", "case", "select", "[[":
+			return true
+		}
+	}
+	return false
 }
 
 // anonFuncArgs parses the words following a zsh anonymous function body,

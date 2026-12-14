@@ -1503,8 +1503,8 @@ var fileTests = []fileTestCase{
 			Parens: true,
 			Name:   lit("foo"),
 			Body:   litStmt("echo", "hi"),
-		}, LangPOSIX|langBashLike|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangBash), // bash rejects it
+		}, LangPOSIX|LangMirBSDKorn|LangZsh),
+		langErr2("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", langBashLike),
 	),
 	fileTest(
 		[]string{`foo() "bar"`},
@@ -1512,8 +1512,8 @@ var fileTests = []fileTestCase{
 			Parens: true,
 			Name:   lit("foo"),
 			Body:   stmt(call(word(dblQuoted(lit("bar"))))),
-		}, LangPOSIX|langBashLike|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangBash), // bash rejects it
+		}, LangPOSIX|LangMirBSDKorn|LangZsh),
+		langErr2("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", langBashLike),
 	),
 	fileTest(
 		[]string{"foo() bar=1"},
@@ -1521,8 +1521,8 @@ var fileTests = []fileTestCase{
 			Parens: true,
 			Name:   lit("foo"),
 			Body:   stmt(&CallExpr{Assigns: litAssigns("bar=1")}),
-		}, LangPOSIX|langBashLike|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangBash), // bash rejects it
+		}, LangPOSIX|LangMirBSDKorn|LangZsh),
+		langErr2("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", langBashLike),
 	),
 	fileTest(
 		[]string{"foo() >f"},
@@ -1530,8 +1530,8 @@ var fileTests = []fileTestCase{
 			Parens: true,
 			Name:   lit("foo"),
 			Body:   &Stmt{Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}}},
-		}, LangPOSIX|langBashLike|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangBash), // bash rejects it
+		}, LangPOSIX|LangMirBSDKorn|LangZsh),
+		langErr2("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", langBashLike),
 	),
 	fileTest(
 		[]string{"foo() time { :; }"},
@@ -1539,8 +1539,8 @@ var fileTests = []fileTestCase{
 			Parens: true,
 			Name:   lit("foo"),
 			Body:   stmt(&TimeClause{Stmt: stmt(block(litStmt(":")))}),
-		}, langBashLike|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangBash), // bash rejects it
+		}, LangMirBSDKorn|LangZsh),
+		langErr2("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", langBashLike),
 	),
 	fileTest(
 		[]string{"foo() coproc x"},
@@ -1549,12 +1549,7 @@ var fileTests = []fileTestCase{
 			Name:   lit("foo"),
 			Body:   litStmt("coproc", "x"),
 		}, LangPOSIX|LangMirBSDKorn),
-		langFile(&FuncDecl{
-			Parens: true,
-			Name:   lit("foo"),
-			Body:   stmt(&CoprocClause{Stmt: litStmt("x")}),
-		}, langBashLike),
-		flipConfirm2(LangBash), // bash rejects it
+		langErr2("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", langBashLike),
 	),
 	fileTest(
 		[]string{"function foo() echo hi"},
@@ -1563,8 +1558,8 @@ var fileTests = []fileTestCase{
 			Parens:   true,
 			Name:     lit("foo"),
 			Body:     litStmt("echo", "hi"),
-		}, langBashLike|LangZsh),
-		flipConfirm2(LangBash), // bash rejects it
+		}, LangZsh),
+		langErr2("1:16: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", langBashLike),
 	),
 	// Only mksh accepts a negated body after `foo()`, and only zsh after
 	// `function foo()`.
