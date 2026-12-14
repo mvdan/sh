@@ -642,6 +642,11 @@ var errorCases = []errorCase{
 		langErr("1:1: `!` cannot form a statement alone"),
 	),
 	errCase(
+		"coproc select i in a; do break; done",
+		langErr("1:23: `do` can only be used in a loop", LangPOSIX|LangBash|LangMirBSDKorn),
+		flipConfirm(LangBash), // bash takes select as a compound command here
+	),
+	errCase(
 		"! !",
 		langErr("1:1: cannot negate a command multiple times"),
 		flipConfirm(LangBash), // bash negates a lone `!`; we reject it like zsh
