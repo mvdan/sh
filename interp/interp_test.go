@@ -4193,8 +4193,8 @@ done <<< 2`,
 	{"set -E; trap 'echo e' ERR; { false; true; } & wait; echo s", "e\ns\n"},
 	{"set -E; trap 'echo e' ERR; x=$(false; echo in); echo $x", "e in\n"},
 	// The ERR trap only runs after a command if it was set before it.
-	{"f() { trap 'echo t' ERR; (exit 4); }; f; echo r$?", "t\nt\nr4\n #IGNORE bash skips a trap set by the command"},
-	{"f() { trap 'echo t' ERR; false; }; f; f", "t\nt\nt\nt\nexit status 1 #IGNORE bash skips a trap set by the command"},
+	{"f() { trap 'echo t' ERR; (exit 4); }; f; echo r$?", "t\nr4\n"},
+	{"f() { trap 'echo t' ERR; false; }; f; f", "t\nt\nt\nexit status 1"},
 
 	// eval
 	{"eval", ""},

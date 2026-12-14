@@ -633,9 +633,9 @@ func isCompound(cm syntax.Command) bool {
 func (r *Runner) stmtSync(ctx context.Context, st *syntax.Stmt) {
 	job := r.jobStmt
 	r.jobStmt = 0
-	// Like Bash, skip the ERR trap for a background job's or pipeline
-	// element's own status.
-	errTrap := job == 0
+	// Like Bash, only run the ERR trap if it was set before the command ran,
+	// and skip it for a background job's or pipeline element's own status.
+	errTrap := r.callbackErr != "" && job == 0
 	oldIn, oldOut, oldErr := r.stdin, r.stdout, r.stderr
 	n := len(r.holds)
 	defer func() { r.releaseHolds(n) }()
