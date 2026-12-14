@@ -386,6 +386,17 @@ func (r *Runner) errf(format string, a ...any) {
 func (r *Runner) unsupported() {
 	r.errf("unsupported\n")
 	r.exit.code = 1
+	if r.opts[optErrExit] && !r.noErrExit {
+		r.exit.exiting = true // as compound commands skip errexit
+	}
+}
+
+// loopVarErr fails a for or select loop which could not assign its variable.
+func (r *Runner) loopVarErr(err error) {
+	r.exit.code = 1
+	if errors.Is(err, errReadOnly) && r.opts[optErrExit] {
+		r.exit.exiting = true // like Bash, even where errexit is ignored
+	}
 }
 
 func (r *Runner) stop(ctx context.Context) bool {
@@ -606,6 +617,19 @@ func (r *Runner) reportBgStart(pid int) {
 	}
 }
 
+// isCompound reports whether cm is a compound command other than a subshell,
+// `[[`, or `((`, or an `&&` or `||` list. Its status comes from the commands within it.
+func isCompound(cm syntax.Command) bool {
+	switch cm := cm.(type) {
+	case *syntax.Block, *syntax.IfClause, *syntax.WhileClause,
+		*syntax.ForClause, *syntax.CaseClause, *syntax.TimeClause:
+		return true
+	case *syntax.BinaryCmd:
+		return cm.Op == syntax.AndStmt || cm.Op == syntax.OrStmt
+	}
+	return false
+}
+
 func (r *Runner) stmtSync(ctx context.Context, st *syntax.Stmt) {
 	oldIn, oldOut, oldErr := r.stdin, r.stdout, r.stderr
 	n := len(r.holds)
@@ -633,7 +657,8 @@ func (r *Runner) stmtSync(ctx context.Context, st *syntax.Stmt) {
 		r.bgDropHolds = false
 		n = r.dropUnusedHolds(n)
 	}
-	if r.exit.ok() && st.Cmd != nil {
+	ran := r.exit.ok() && st.Cmd != nil
+	if ran {
 		if _, ok := st.Cmd.(*syntax.CallExpr); ok {
 			for _, h := range files {
 				// Rather than copied by goroutines while the program runs.
@@ -651,15 +676,17 @@ func (r *Runner) stmtSync(ctx context.Context, st *syntax.Stmt) {
 		} else {
 			r.exit.clear()
 		}
-	} else if b, ok := st.Cmd.(*syntax.BinaryCmd); ok && (b.Op == syntax.AndStmt || b.Op == syntax.OrStmt) {
 	} else if r.exit.discarding {
 		// Abandoning the current commands skips the ERR trap.
+	} else if ran && isCompound(st.Cmd) {
+		// Like in Bash, a failed command within already ran the ERR trap
+		// and errexit, unless it was exempt from them.
 	} else if !r.exit.ok() && !r.noErrExit {
 		r.trapCallback(ctx, r.callbackErr, "error")
 		// If the "errexit" option is set and a command failed, exit the shell. Exceptions:
 		//
 		//   conditions (if <cond>, while <cond>, etc)
-		//   part of && or || lists; excluded via "else" above
+		//   part of && or || lists; excluded via isCompound above
 		//   preceded by !; excluded via "else" above
 		if r.opts[optErrExit] {
 			r.exit.exiting = true
@@ -935,8 +962,8 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 					if c, _ := strconv.Atoi(reply); c > 0 && c <= len(items) {
 						value = items[c-1]
 					}
-					if r.setVarString(name, value) != nil {
-						r.exit.code = 1
+					if err := r.setVarString(name, value); err != nil {
+						r.loopVarErr(err)
 						break
 					}
 
@@ -957,7 +984,7 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 					err = r.setNameRef(name, vr, field, false)
 				}
 				if err != nil {
-					r.exit.code = 1
+					r.loopVarErr(err)
 					break
 				}
 				trace.stringf("for %s in", y.Name.Value)
