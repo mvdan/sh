@@ -1767,28 +1767,28 @@ var runTests = []runTest{
 	},
 	{
 		`p='a\'; case 'a\' in $p) echo match ;; *) echo miss ;; esac`,
-		"miss\n #IGNORE bash treats a trailing backslash as a literal",
+		"match\n",
 	},
 	{
 		`p='[\'; case '[\' in $p) echo match ;; *) echo miss ;; esac; [[ '[\' == $p ]] && echo match`,
-		"miss\nexit status 1 #IGNORE bash treats a trailing backslash as a literal",
+		"match\nmatch\n",
 	},
 	{
 		`shopt -s extglob; p='@(a|b\'; case '@(a|b\' in $p) echo match ;; *) echo miss ;; esac`,
-		"miss\n #IGNORE bash treats a trailing backslash as a literal",
+		"match\n",
 	},
 	{
 		`x='xa\' p='a\'; echo "${x#x$p}|${x%$p}|${x/%$p/R}"`,
-		"xa\\|xa\\|xa\\\n #IGNORE bash treats a trailing backslash as a literal",
+		"|x|xR\n",
 	},
 	// Bash fails to match a trailing backslash in a few places.
 	{
 		`x='xa\' p='a\'; echo "${x/$p/R}"`,
-		"xa\\\n",
+		"xR\n #IGNORE bash does not match a trailing backslash with ${x/pat}",
 	},
 	{
 		`p='*\'; case 'a\' in $p) echo match ;; *) echo miss ;; esac`,
-		"miss\n",
+		"match\n #IGNORE bash does not match a trailing backslash after *",
 	},
 	{
 		`for c in '[' : ']'; do case $c in [[\::]) echo "$c match" ;; *) echo "$c miss" ;; esac; done`,
@@ -6043,7 +6043,7 @@ touch go; until [[ -e done ]]; do :; done; cat st; echo "$x"`,
 	},
 	{
 		`mkdir 'ab\'; touch 'ab\/c' 'ab\d'; x='a?\'; echo $x; x='a?\/c'; echo $x`,
-		"a?\\\na?\\/c\n #IGNORE bash treats a trailing backslash as a literal",
+		"ab\\\nab\\/c\n",
 	},
 	{
 		`shopt -s globstar; mkdir 'a*'; touch 'a*/b'; echo "**"/* "a*"/**`,

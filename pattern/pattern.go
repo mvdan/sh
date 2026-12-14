@@ -309,9 +309,9 @@ func regexpNext(sb *strings.Builder, sl *stringLexer, mode Mode) error {
 			sb.WriteString(`[^/]`)
 		}
 	case '\\':
-		c = sl.next()
-		if c == '\x00' {
-			return &SyntaxError{msg: `\ at end of pattern`}
+		// Like Bash, a trailing backslash matches itself.
+		if c = sl.next(); c == '\x00' {
+			c = '\\'
 		}
 		sb.WriteString(regexp.QuoteMeta(string(c)))
 	case '[':

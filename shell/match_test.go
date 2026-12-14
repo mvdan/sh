@@ -30,6 +30,8 @@ var matchTests = []struct {
 	{"[a", "[a", true},
 	{"@(a|b", "@(a|b", true},
 	{"@(a|b", "a", false},
+	{`foo\`, `foo\`, true},
+	{`foo\`, "foo", false},
 	{"", "", true},
 	{"", "a", false},
 
@@ -68,7 +70,6 @@ func TestMatchError(t *testing.T) {
 	t.Parallel()
 	deep := strings.Repeat("@(", 1100) + "x" + strings.Repeat(")", 1100)
 	for _, pat := range []string{
-		`foo\`,
 		// Negation is only supported with a fixed prefix and suffix.
 		"src/!(test)/*",
 		"!(a)!(b)",

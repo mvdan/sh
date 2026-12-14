@@ -117,9 +117,12 @@ var regexpTests = []struct {
 		mustNotMatch: []string{"/prefix-foo", "/foo/sub"},
 	},
 	{pat: `\*`, want: `(?s)\*`},
-	// TODO: like Bash, treat a trailing backslash as a literal one rather than an error,
-	// here and in the bracket expressions below.
-	{pat: `\`, wantErr: `^\\ at end of pattern$`},
+	// A trailing backslash matches itself, like in Bash.
+	{
+		pat: `\`, mode: pattern.EntireString, want: `(?s)^\\$`,
+		mustMatch:    []string{`\`},
+		mustNotMatch: []string{"", `\\`},
+	},
 	{pat: `?`, want: `(?s).`},
 	{
 		pat: `?`, mode: pattern.EntireString, want: `(?s)^.$`,
@@ -180,7 +183,11 @@ var regexpTests = []struct {
 		mustMatch:    []string{"[a/", "[a/file"},
 		mustNotMatch: []string{"[a/.file", "a/file"},
 	},
-	{pat: `[a/\`, mode: pattern.Filenames, wantErr: `^\\ at end of pattern$`},
+	{
+		pat: `[a/\`, mode: pattern.EntireString | pattern.Filenames, want: `(?s)^\[a/\\$`,
+		mustMatch:    []string{`[a/\`},
+		mustNotMatch: []string{"[a/", "a"},
+	},
 	{
 		pat: `[\]/]`, mode: pattern.EntireString | pattern.Filenames, want: `(?s)^\[\\\]/\]$`,
 		mustMatch:    []string{`[\]/]`},
@@ -202,7 +209,11 @@ var regexpTests = []struct {
 		mustMatch:    []string{"["},
 		mustNotMatch: []string{"", "[]"},
 	},
-	{pat: `[\`, wantErr: `^\\ at end of pattern$`},
+	{
+		pat: `[\`, mode: pattern.EntireString, want: `(?s)^\[\\$`,
+		mustMatch:    []string{`[\`},
+		mustNotMatch: []string{"[", `\`},
+	},
 	{pat: `[^`, want: `(?s)\[\^`},
 	{pat: `[!`, want: `(?s)\[!`},
 	{pat: `[!bc]`, want: `(?s)[^bc]`},
@@ -295,8 +306,9 @@ var regexpTests = []struct {
 		mustNotMatch: []string{"a", "b"},
 	},
 	{
-		pat: `@(a|b\`, mode: pattern.ExtendedOperators | pattern.EntireString,
-		wantErr: `^\\ at end of pattern$`,
+		pat: `@(a|b\`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^@\(a\|b\\$`,
+		mustMatch:    []string{`@(a|b\`},
+		mustNotMatch: []string{"a", `b\`},
 	},
 	{
 		pat: `*(a`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^.*\(a$`,
