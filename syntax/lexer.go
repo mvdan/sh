@@ -103,10 +103,12 @@ retry:
 		case '\x00':
 			// Ignore null bytes while parsing, like bash.
 			p.col++
+			p.litSkip(1)
 			goto retry
 		case '\r':
 			if p.peek() == '\n' { // \r\n turns into \n
 				p.col++
+				p.litSkip(1)
 				goto retry
 			}
 		case '\\':
@@ -130,15 +132,13 @@ retry:
 				// so we remove the extra backslashes needed by the backquotes.
 				bquotes++
 				p.col++
+				p.litSkip(1)
 				goto retry
 			}
 			p.bsEscapes, p.rawBsEscapes = !escaped, !rawEscaped
 		}
 		if b == '`' {
 			p.lastBquoteEsc = bquotes
-		}
-		if p.litBs != nil {
-			p.litBs = append(p.litBs, b)
 		}
 		p.w, p.r = 1, rune(b)
 		return p.r
@@ -151,9 +151,6 @@ decodeRune:
 		if p.fill() > 0 {
 			goto decodeRune
 		}
-	}
-	if p.litBs != nil {
-		p.litBs = append(p.litBs, p.bs[p.bsp:p.bsp+w]...)
 	}
 	p.bsp += w
 	p.w = w
@@ -175,9 +172,6 @@ func (p *Parser) runeSkipName() rune {
 			n++
 		}
 		if n > 0 {
-			if p.litBs != nil {
-				p.litBs = append(p.litBs, rest[:n]...)
-			}
 			p.col += int64(p.w) + int64(n-1) // all of width 1, like p.r
 			p.bsp += n
 			p.r, p.w = rune(rest[n-1]), 1
@@ -192,6 +186,7 @@ func (p *Parser) runeSkipName() rune {
 func (p *Parser) escapedNewline(w, bquotes int) rune {
 	first := p.r != escNewl
 	p.bsp += w
+	p.litSkip(1 + w) // the backslash and newline
 	// Its width and position cover the backslashes too.
 	p.col -= int64(bquotes)
 	p.w, p.r = bquotes+1+w, escNewl
@@ -222,6 +217,11 @@ func (p *Parser) fill() (n int) {
 		return 0
 	}
 	p.offs += int64(p.bsp)
+	if p.litSpan >= 0 {
+		// The bytes before bsp are about to be dropped.
+		p.litBs = append(p.litBs, p.bs[p.litSpan:p.bsp]...)
+		p.litSpan = p.bsp
+	}
 	left := len(p.bs) - p.bsp
 	copy(p.readBuf[:left], p.readBuf[p.bsp:])
 	err := p.readErr
@@ -234,6 +234,10 @@ func (p *Parser) fill() (n int) {
 		p.err = err
 	}
 	p.bs, p.bsp = p.readBuf[:left+n], 0
+	p.bsStr = ""
+	if p.litSpan >= 0 {
+		p.litSpan = 0
+	}
 	return n
 }
 
@@ -550,7 +554,7 @@ runeLoop:
 			}
 			// A backslash has no meaning in a comment, so treat the
 			// escaped newline as a backslash and a plain newline.
-			p.litBs = append(p.litBs, '\\', '\n')
+			p.litKeepEscNewl()
 			p.plainNewline()
 			break runeLoop
 		case '`':
@@ -566,7 +570,7 @@ runeLoop:
 			Text: p.endLit(),
 		})
 	} else {
-		p.litBs = nil
+		p.litSpan = -1
 	}
 	hash, trailing := p.pos, p.tok != _Newl
 	p.next()
@@ -1113,33 +1117,82 @@ func (p *Parser) arithmToken(r rune) token {
 	panic("unreachable")
 }
 
+// newLit starts a literal at r.
 func (p *Parser) newLit(r rune) {
-	if r == runeEOF || r == escNewl {
-		// sentinel runes not present in the input as-is
-		p.litBs = p.litBuf[:0]
-	} else {
-		// Not sliced from the read buffer, as peeking may have refilled it.
-		p.litBs = utf8.AppendRune(p.litBuf[:0], r)
+	p.litBs, p.litSpan = p.litBuf[:0], p.bsp
+	if r != runeEOF && r != escNewl { // sentinel runes not present in the input as-is
+		if p.bsp >= p.w {
+			p.litSpan -= p.w
+		} else {
+			// Peeking may have refilled the read buffer, dropping r.
+			p.litBs = utf8.AppendRune(p.litBs, r)
+		}
 	}
 }
 
-func (p *Parser) endLit() (s string) {
-	s = string(p.litBs[:p.litLen()])
-	p.litBs = nil
-	return s
+// litSkip leaves the last n bytes read out of the current literal, if any.
+func (p *Parser) litSkip(n int) {
+	if p.litSpan < 0 {
+		return
+	}
+	if end := p.bsp - n; end >= p.litSpan {
+		p.litBs = append(p.litBs, p.bs[p.litSpan:end]...)
+	} else {
+		// A refill while peeking already moved some of them to litBs.
+		p.litBs = p.litBs[:len(p.litBs)-(p.litSpan-end)]
+	}
+	p.litSpan = p.bsp
 }
 
-// litLen returns the length of [Parser.litBs] without [Parser.r],
+// litKeepEscNewl adds the escaped newline just read to the current literal.
+func (p *Parser) litKeepEscNewl() {
+	p.litBs = append(p.litBs, p.bs[p.litSpan:p.bsp]...)
+	p.litBs = append(p.litBs, '\\', '\n')
+	p.litSpan = p.bsp
+}
+
+// litBytes returns the bytes of the current literal, including [Parser.r].
+func (p *Parser) litBytes() []byte {
+	if len(p.litBs) == 0 {
+		return p.bs[p.litSpan:p.bsp]
+	}
+	p.litBs = append(p.litBs, p.bs[p.litSpan:p.bsp]...)
+	p.litSpan = p.bsp
+	return p.litBs
+}
+
+// litSize returns the length of [Parser.litBytes].
+func (p *Parser) litSize() int {
+	return len(p.litBs) + p.bsp - p.litSpan
+}
+
+func (p *Parser) endLit() string {
+	n, start := p.litLen(), p.litSpan
+	p.litSpan = -1
+	if len(p.litBs) > 0 {
+		return string(append(p.litBs, p.bs[start:p.bsp]...)[:n])
+	}
+	if n < 2 {
+		return string(p.bs[start : start+n]) // no allocation for len < 2
+	}
+	if p.bsStr == "" {
+		p.bsStr = string(p.bs)
+	}
+	return p.bsStr[start : start+n]
+}
+
+// litLen returns the length of [Parser.litBytes] without [Parser.r],
 // whose bytes are not in it when it is [escNewl].
 func (p *Parser) litLen() int {
 	if p.r == escNewl {
-		return len(p.litBs)
+		return p.litSize()
 	}
-	return len(p.litBs) - p.w
+	return p.litSize() - p.w
 }
 
 func (p *Parser) isLitRedir() bool {
-	lit := p.litBs[:len(p.litBs)-1]
+	lit := p.litBytes()
+	lit = lit[:len(lit)-1]
 	if lit[0] == '{' && lit[len(lit)-1] == '}' {
 		name := lit[1 : len(lit)-1]
 		// Bash also allows an array element such as {name[idx]}.
@@ -1192,7 +1245,7 @@ loop:
 				break loop
 			}
 			if p.quote == arithmExprLet {
-				rbraceEnd, rbrace = len(p.litBs), p.nextPos()
+				rbraceEnd, rbrace = p.litSize(), p.nextPos()
 			}
 		case '/':
 			if p.quote&allParamExpExp == 0 {
@@ -1334,10 +1387,10 @@ loop:
 			}
 		case '=':
 			if p.eqlOffs < 0 {
-				p.eqlOffs = len(p.litBs) - 1
+				p.eqlOffs = p.litSize() - 1
 			}
 		case '}':
-			if p.quote == subCmdBraces && len(p.litBs) == 1 {
+			if p.quote == subCmdBraces && p.litSize() == 1 {
 				// A word-initial `}` closes the substitution even if
 				// more characters follow, as in `${ foo;}bar`.
 				p.rune()
@@ -1348,7 +1401,7 @@ loop:
 			case p.zshBraceDepth > 0:
 				p.zshBraceDepth--
 			default:
-				prevEnd, rbraceEnd, rbrace = rbraceEnd, len(p.litBs), p.nextPos()
+				prevEnd, rbraceEnd, rbrace = rbraceEnd, p.litSize(), p.nextPos()
 			}
 		case '{':
 			if p.zshBraces() {
@@ -1360,7 +1413,7 @@ loop:
 			// Words like `{a[i]}` are kept whole to prefix a redirect operator.
 			// Only the first '[' can follow a name.
 			if !sawBrack && p.lang.in(langBashLike|LangMirBSDKorn|LangZsh) &&
-				validName(p.litBs[:len(p.litBs)-1]) &&
+				validName(p.litBytes()[:p.litSize()-1]) &&
 				(p.nakedIndex || p.indexAssign()) {
 				tok = _Lit
 				break loop
@@ -1557,7 +1610,7 @@ func (p *Parser) quotedHdocWord() *Word {
 				if !p.litEscNewl {
 					break // removed, so the line goes on
 				}
-				p.litBs = append(p.litBs, '\\', '\n')
+				p.litKeepEscNewl()
 				p.escNewlEnd = -1 // part of the literal, not removed
 				break runeLoop
 			}
@@ -1587,11 +1640,11 @@ func (p *Parser) quotedHdocWord() *Word {
 	return nil
 }
 
-// closesHdoc reports whether the line in [Parser.litBs] from lStart,
+// closesHdoc reports whether the line in [Parser.litBytes] from lStart,
 // ending at r, is the stop word of the innermost heredoc.
 // If so, it closes the heredoc, whose closing word is at lPos.
 func (p *Parser) closesHdoc(lStart int, r rune, lPos Pos) bool {
-	line := p.litBs[lStart:]
+	line := p.litBytes()[lStart:]
 	if r != runeEOF && len(line) > 0 {
 		line = line[:len(line)-1] // minus the trailing newline or backquote
 	}

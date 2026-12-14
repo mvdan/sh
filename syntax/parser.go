@@ -624,7 +624,14 @@ type Parser struct {
 
 	readBuf [bufSize]byte
 	litBuf  [bufSize]byte
+	// The current literal is litBs followed by bs[litSpan:bsp], as most are
+	// verbatim input; litBs only holds bytes where a literal diverges from
+	// the input or a refill drops them. litSpan is negative outside literals.
 	litBs   []byte
+	litSpan int
+
+	// bsStr is a copy of bs, made lazily when it is first needed.
+	bsStr string
 }
 
 // Incomplete reports whether the parser needs more input bytes
@@ -635,7 +642,7 @@ type Parser struct {
 func (p *Parser) Incomplete() bool {
 	// If there are any open nodes, we need to finish them.
 	// If we're constructing a literal, we need to finish it.
-	return p.openNodes > 0 || len(p.litBs) > 0
+	return p.openNodes > 0 || (p.litSpan >= 0 && p.litSize() > 0)
 }
 
 const bufSize = 1 << 10
@@ -661,7 +668,7 @@ func (p *Parser) leaveNode() { p.openNodes-- }
 func (p *Parser) reset(r io.Reader, name string) {
 	p.src, p.name = r, name
 	p.tok, p.val = illegalTok, ""
-	p.bs, p.bsp = nil, 0
+	p.bs, p.bsp, p.bsStr = nil, 0, ""
 	p.offs, p.line, p.col = 0, 1, 1
 	p.escNewlPos, p.escNewlEnd = Pos{}, -1
 	p.r, p.w = 0, 0
@@ -677,7 +684,7 @@ func (p *Parser) reset(r io.Reader, name string) {
 	p.accComs, p.curComs = nil, &p.accComs
 	p.litBatch = nil
 	p.wordBatch = nil
-	p.litBs = nil
+	p.litBs, p.litSpan = nil, -1
 }
 
 // nextPos returns the position of the next rune, [Parser.r].
@@ -1521,7 +1528,7 @@ func (p *Parser) wordPart() WordPart {
 				return sq
 			case escNewl:
 				if p.litEscNewl {
-					p.litBs = append(p.litBs, '\\', '\n')
+					p.litKeepEscNewl()
 				}
 			case runeEOF:
 				p.tok = _EOF
