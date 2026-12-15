@@ -16,14 +16,11 @@ func (p *Parser) arithmExprAssign(compact bool) ArithmExpr {
 	// Assign is different from the other binary operators because it's
 	// right-associative and needs to check that it's placed after a name
 	value := p.arithmExprTernary(compact)
-	switch BinAritOperator(p.tok) {
-	case AddAssgn, SubAssgn, MulAssgn, QuoAssgn, RemAssgn, AndAssgn,
-		OrAssgn, XorAssgn, ShlAssgn, ShrAssgn, Assgn,
-		AndBoolAssgn, OrBoolAssgn, XorBoolAssgn, PowAssgn:
+	if isArithAssgnOp(BinAritOperator(p.tok)) {
 		if compact && p.spaced {
 			return value
 		}
-		if !isArithName(value) {
+		if !isArithName(value, p.quote == arithmExprLet) {
 			p.posErr(p.pos, "%#q must follow a name", p.tok)
 		}
 		pos := p.pos
@@ -236,7 +233,7 @@ func (p *Parser) arithmExprValue(compact bool) ArithmExpr {
 	// we want real nil, not (*Word)(nil) as that
 	// sets the type to non-nil and then x != nil
 	if p.tok == addAdd || p.tok == subSub {
-		if !isArithName(x) {
+		if !isArithName(x, false) {
 			p.curErr("%#q must follow a name", p.tok)
 		}
 		u := &UnaryArithm{
@@ -330,19 +327,53 @@ func (p *Parser) arithmExprBinary(compact bool, nextOp func(bool) ArithmExpr, op
 	}
 }
 
-func isArithName(left ArithmExpr) bool {
+func isArithAssgnOp(op BinAritOperator) bool {
+	switch op {
+	case AddAssgn, SubAssgn, MulAssgn, QuoAssgn, RemAssgn, AndAssgn,
+		OrAssgn, XorAssgn, ShlAssgn, ShrAssgn, Assgn,
+		AndBoolAssgn, OrBoolAssgn, XorBoolAssgn, PowAssgn:
+		return true
+	}
+	return false
+}
+
+func isArithName(left ArithmExpr, allowParamExp bool) bool {
 	w, ok := left.(*Word)
-	if !ok || len(w.Parts) != 1 {
+	if !ok || len(w.Parts) == 0 {
 		return false
 	}
-	switch wp := w.Parts[0].(type) {
-	case *Lit:
-		return ValidName(wp.Value)
-	case *ParamExp:
-		return wp.nakedIndex()
-	default:
+	if len(w.Parts) == 1 {
+		switch wp := w.Parts[0].(type) {
+		case *Lit:
+			return ValidName(wp.Value)
+		case *ParamExp:
+			return wp.nakedIndex() || allowParamExp
+		default:
+			return false
+		}
+	}
+	if !allowParamExp {
 		return false
 	}
+	// In `let`, words combining literals and parameter expansions (such as
+	// `let foo_$1=1` or `let $a$b=1`) expand before arithmetic evaluation.
+	hasParamExp := false
+	for i, part := range w.Parts {
+		switch wp := part.(type) {
+		case *ParamExp:
+			hasParamExp = true
+		case *Lit:
+			if i == 0 && !ValidName(wp.Value) {
+				return false
+			}
+			if i > 0 && !ValidName("_"+wp.Value) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return hasParamExp
 }
 
 func (p *Parser) followArithm(ftok token, fpos Pos) ArithmExpr {

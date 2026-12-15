@@ -1796,6 +1796,18 @@ var errorCases = []errorCase{
 		langErr("1:8: `=` must follow a name", LangBash|LangMirBSDKorn|LangZsh),
 	),
 	errCase(
+		"let 1=2",
+		langErr("1:6: `=` must follow a name", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	errCase(
+		"let =1",
+		langErr("1:1: `let` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	errCase(
+		"let 1$a=2",
+		langErr("1:8: `=` must follow a name", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	errCase(
 		"`let` { foo; }",
 		langErr("1:2: `let` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
 	),

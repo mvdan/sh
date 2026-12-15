@@ -7247,6 +7247,63 @@ var fileTests = []fileTestCase{
 		), LangBash),
 	),
 	fileTest(
+		[]string{`let $1=$1+1`},
+		langFile(letClause(
+			&BinaryArithm{
+				Op: Assgn,
+				X:  word(litParamExp("1")),
+				Y: &BinaryArithm{
+					Op: Add,
+					X:  word(litParamExp("1")),
+					Y:  litWord("1"),
+				},
+			},
+		), LangBash|LangMirBSDKorn|LangZsh),
+		langFile(call(
+			litWord("let"),
+			word(litParamExp("1"), lit("="), litParamExp("1"), lit("+1")),
+		), LangPOSIX),
+	),
+	fileTest(
+		[]string{`let ${1}=${1}+1`},
+		langFile(letClause(
+			&BinaryArithm{
+				Op: Assgn,
+				X:  word(&ParamExp{Param: lit("1")}),
+				Y: &BinaryArithm{
+					Op: Add,
+					X:  word(&ParamExp{Param: lit("1")}),
+					Y:  litWord("1"),
+				},
+			},
+		), LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{`let $var=1 ${var}=1 $a+=2 foo_$1=1`},
+		langFile(letClause(
+			&BinaryArithm{
+				Op: Assgn,
+				X:  word(litParamExp("var")),
+				Y:  litWord("1"),
+			},
+			&BinaryArithm{
+				Op: Assgn,
+				X:  word(&ParamExp{Param: lit("var")}),
+				Y:  litWord("1"),
+			},
+			&BinaryArithm{
+				Op: AddAssgn,
+				X:  word(litParamExp("a")),
+				Y:  litWord("2"),
+			},
+			&BinaryArithm{
+				Op: Assgn,
+				X:  word(lit("foo_"), litParamExp("1")),
+				Y:  litWord("1"),
+			},
+		), LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
 		[]string{"(foo-bar)"},
 		langFile(subshell(litStmt("foo-bar"))),
 	),

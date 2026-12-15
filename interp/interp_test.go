@@ -3356,6 +3356,8 @@ read -r l <err; echo "$l"`,
 	{"a=; echo $((a+1)); unset u; echo $((u+1))", "1\n1\n"},
 	{"x='2#101'; echo $((x)); x='0x1f'; echo $((x+1)); x=-3; echo $((x)) $((-x))", "5\n32\n-3 3\n"},
 	{"let 'a = 5 + 4'; echo $a", "9\n"},
+	{`f() { let $1=$1+1; echo "$1=$total"; }; total=1; f total; v=total; let ${v}+=3; echo $total; p=tot; let ${p}al=10; echo $total`, "total=2\n5\n10\n"},
+	{`exec 2>/dev/null; f() { let $1=1; echo $?; }; f 123`, "1\n"},
 	// Arithmetic follows double-quote rules, so a single quote is literal,
 	// unlike in the arguments of let.
 	{`echo $(( "1" + 1 ))`, "2\n"},

@@ -44,6 +44,10 @@ var simplifyTests = [...]simplifyTest{
 	noSimple("((${a[*]}))"),
 	noSimple("((${a[0]}))"),
 	noSimple("(($3 == $#))"),
+	noSimple("let $var=1"),
+	noSimple("let ${var}=1"),
+	noSimple("let $a+=2"),
+	noSimple("let $1=$1+1"),
 
 	// test exprs
 	{`[[ "$foo" == "bar" ]]`, `[[ $foo == "bar" ]]`},

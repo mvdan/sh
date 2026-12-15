@@ -339,17 +339,27 @@ func (e *expander) arithmVar(expr syntax.ArithmExpr) (string, syntax.ArithmExpr,
 		pe, _ = word.Parts[0].(*syntax.ParamExp)
 	}
 	name := word.Lit()
-	if pe != nil && pe.Index != nil {
+	nakedIdx := pe != nil && !pe.Dollar.IsValid() && pe.Index != nil
+	if nakedIdx {
 		name = pe.Param.Value
-	} else if !syntax.ValidName(name) {
-		return "", nil, "", errNotVariable
+	} else {
+		if name == "" {
+			var err error
+			if name, err = e.literal(word); err != nil {
+				return "", nil, "", internal.ArithmExpandError{Err: err}
+			}
+			name = strings.TrimSpace(name)
+		}
+		if !syntax.ValidName(name) {
+			return "", nil, "", errNotVariable
+		}
 	}
 	vr := e.Env.Get(name)
 	if n, v := vr.Resolve(e.Env); n != "" {
 		name, vr = n, v
 	}
 	var idx syntax.ArithmExpr
-	if pe != nil && pe.Index != nil {
+	if nakedIdx {
 		switch lit := nodeLit(pe.Index); lit {
 		case "@", "*":
 			return "", nil, "", fmt.Errorf("%s[%s]: bad array subscript", name, lit)

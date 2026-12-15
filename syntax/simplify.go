@@ -90,7 +90,9 @@ func (s *simplifier) visit(node Node) {
 		}
 	case *BinaryArithm:
 		if !s.inIndex[node] {
-			node.X = s.inlineSimpleParams(node.X)
+			if !isArithAssgnOp(node.Op) {
+				node.X = s.inlineSimpleParams(node.X)
+			}
 			node.Y = s.inlineSimpleParams(node.Y)
 		}
 	case *CmdSubst:
