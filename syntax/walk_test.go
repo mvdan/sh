@@ -145,7 +145,7 @@ var nodeType = reflect.TypeFor[Node]()
 func eachFileTestInput(fn func(p *Parser, lang LangVariant, in string)) {
 	for lang := range langResolvedVariants.bits() {
 		p := NewParser(Variant(lang), KeepComments(true))
-		for _, c := range slices.Concat(fileTests, fileTestsNoPrint, fileTestsKeepComments) {
+		for _, c := range slices.Concat(fileTests, fileTestsKeepComments) {
 			if _, ok := c.byLangIndex[lang.index()].(*File); !ok {
 				continue
 			}

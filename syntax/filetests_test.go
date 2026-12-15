@@ -6,7 +6,6 @@ package syntax
 import (
 	"fmt"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -138,6 +137,10 @@ type fileTestCase struct {
 
 	// The real shells where testing the input succeeds or fails in the opposite way.
 	flipConfirmSet LangVariant
+
+	// printFile is the syntax tree which inputs[0] or printedAs is the canonical formatting of,
+	// which is the first one given via [langFile].
+	printFile *File
 }
 
 // flipConfirm marks the real shells which accept the input when we expect an error,
@@ -184,13 +187,21 @@ func printsAs(s string) func(*fileTestCase) {
 	return func(c *fileTestCase) { c.printedAs = s }
 }
 
-func langSkip(langSets ...LangVariant) func(*fileTestCase) {
+// langSkip leaves the languages without an expectation, with the reason why.
+func langSkip(reason string, langSets ...LangVariant) func(*fileTestCase) {
+	if reason == "" {
+		panic("langSkip requires a reason")
+	}
 	return func(c *fileTestCase) { c.setForLangs(nil, langSets...) }
 }
 
 func langFile(wantNode any, langSets ...LangVariant) func(*fileTestCase) {
 	return func(c *fileTestCase) {
-		c.setForLangs(fullProg(wantNode), langSets...)
+		f := fullProg(wantNode)
+		if c.printFile == nil {
+			c.printFile = f
+		}
+		c.setForLangs(f, langSets...)
 	}
 }
 
@@ -201,7 +212,7 @@ func langErr(wantErr string, langSets ...LangVariant) func(*fileTestCase) {
 func init() {
 	// Each input should only be tested once per dialect.
 	seen := make(map[string]LangVariant)
-	for _, c := range slices.Concat(fileTests, fileTestsNoPrint) {
+	for _, c := range fileTests {
 		for lang := range langResolvedVariants.bits() {
 			if c.byLangIndex[lang.index()] == nil {
 				continue
@@ -894,7 +905,8 @@ var fileTests = []fileTestCase{
 		}, LangZsh),
 	),
 	fileTest(
-		[]string{"for ((i = 0; ; )); do foo; done", "for ((i = 0;;)) foo", "for ((i = 0;;)) { foo }"},
+		[]string{"for ((i = 0;;)) foo", "for ((i = 0;;)) { foo }"},
+		printsAs("for ((i = 0; ; )); do foo; done"),
 		langFile(&ForClause{
 			Loop: &CStyleLoop{
 				Init: &BinaryArithm{
@@ -975,7 +987,7 @@ var fileTests = []fileTestCase{
 		// Only a reserved word with zsh.
 		[]string{"foreach i x"},
 		langFile(litCall("foreach", "i", "x")),
-		langSkip(LangZsh),
+		langErr("1:1: `foreach foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -989,7 +1001,6 @@ var fileTests = []fileTestCase{
 			"repeat 3; { foo; }",
 			"repeat 3\n{ foo; }",
 			"repeat 3 ; ;\n;do foo; done",
-			"repeat 3 foo",
 			"repeat 3; foo",
 			"repeat 3\nfoo",
 		},
@@ -1107,7 +1118,7 @@ var fileTests = []fileTestCase{
 		// Only a reserved word with zsh.
 		[]string{"repeat 3 foo"},
 		langFile(litCall("repeat", "3", "foo")),
-		langSkip(LangZsh),
+		langFile(&RepeatClause{Count: litWord("3"), Do: litStmts("foo")}, LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -1165,7 +1176,7 @@ var fileTests = []fileTestCase{
 				},
 			},
 			Do: litStmts("foo"),
-		}, LangBash),
+		}, LangBash|LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -1273,7 +1284,6 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"=a s{s s=s"},
 		langFile(litCall("=a", "s{s", "s=s")),
-		langSkip(LangZsh),
 	),
 	fileTest(
 		[]string{"foo && bar", "foo&&bar", "foo &&\nbar"},
@@ -1422,7 +1432,6 @@ var fileTests = []fileTestCase{
 		[]string{
 			"foo() {\n\ta\n\tb\n}",
 			"foo() { a; b; }",
-			"foo ( ) {\na\nb\n}",
 			"foo()\n{\na\nb\n}",
 		},
 		langFile(&FuncDecl{
@@ -1430,7 +1439,16 @@ var fileTests = []fileTestCase{
 			Name:   lit("foo"),
 			Body:   stmt(block(litStmt("a"), litStmt("b"))),
 		}),
-		langSkip(LangZsh), // fails on foo ( )
+	),
+	fileTest(
+		[]string{"foo ( ) {\na\nb\n}"},
+		printsAs("foo() {\n\ta\n\tb\n}"),
+		langFile(&FuncDecl{
+			Parens: true,
+			Name:   lit("foo"),
+			Body:   stmt(block(litStmt("a"), litStmt("b"))),
+		}, LangBash|LangPOSIX|LangMirBSDKorn|LangBats),
+		langErr("4:1: `}` can only be used to close a block", LangZsh),
 	),
 	fileTest(
 		[]string{"foo() { a; }\nbar", "foo() {\na\n}; bar"},
@@ -2168,7 +2186,6 @@ var fileTests = []fileTestCase{
 				Word: litWord("foo"),
 			}},
 		})),
-		langSkip(LangZsh), // actually tries to read foo when confirming
 	),
 	fileTest(
 		[]string{"foo <<EOF >f\nbar\nEOF"},
@@ -3038,8 +3055,8 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"time !"},
-		langFile(litStmt("time", "!"), LangPOSIX),
 		langFile(&TimeClause{Stmt: &Stmt{Negated: true}}, LangBash|LangZsh),
+		langFile(litStmt("time", "!"), LangPOSIX),
 		langErr("1:6: `!` cannot form a statement alone", LangMirBSDKorn),
 	),
 	fileTest(
@@ -3179,8 +3196,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"{ foo } }; }"},
 		langFile(block(litStmt("foo", "}", "}"))),
-		// TODO: turn these nil files into error tests
-		langSkip(LangZsh),
+		langErr("1:9: `}` can only be used to close a block", LangZsh),
 	),
 	fileTest(
 		[]string{"foo {"},
@@ -3520,25 +3536,31 @@ var fileTests = []fileTestCase{
 		[]string{"if; then; fi"},
 		langErr("1:1: `if` must be followed by a statement list"),
 		langFile(&IfClause{}, LangZsh|LangMirBSDKorn),
-		langSkip(LangMirBSDKorn), // only allows empty lists with newlines?
+		flipConfirm(LangMirBSDKorn, "mksh does not allow `;` as an empty list"),
 	),
 	fileTest(
 		[]string{"if foo; then; fi"},
 		langErr("1:9: `then` must be followed by a statement list"),
 		langFile(&IfClause{Cond: litStmts("foo")}, LangZsh|LangMirBSDKorn),
-		langSkip(LangMirBSDKorn), // only allows empty lists with newlines?
+		flipConfirm(LangMirBSDKorn, "mksh does not allow `;` as an empty list"),
 	),
 	fileTest(
-		[]string{"while; do exit; done", "while\ndo exit\ndone"},
+		[]string{"while; do exit; done"},
 		langErr("1:1: `while` must be followed by a statement list"),
 		langFile(&WhileClause{Do: litStmts("exit")}, LangZsh|LangMirBSDKorn),
-		langSkip(LangMirBSDKorn), // only allows empty lists with newlines?
+		flipConfirm(LangMirBSDKorn, "mksh does not allow `;` as an empty list"),
+	),
+	fileTest(
+		[]string{"while\ndo exit\ndone"},
+		printsAs("while; do\n\texit\ndone"),
+		langErr("1:1: `while` must be followed by a statement list"),
+		langFile(&WhileClause{Do: litStmts("exit")}, LangZsh|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"while false; do; done"},
 		langErr("1:14: `do` must be followed by a statement list"),
 		langFile(&WhileClause{Cond: litStmts("false")}, LangZsh|LangMirBSDKorn),
-		langSkip(LangMirBSDKorn), // only allows empty lists with newlines?
+		flipConfirm(LangMirBSDKorn, "mksh does not allow `;` as an empty list"),
 	),
 	fileTest(
 		[]string{"$({ foo; })"},
@@ -3747,7 +3769,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{`{"foo"`},
 		langFile(word(lit("{"), dblQuoted(lit("foo")))),
-		langSkip(LangZsh),
+		langErr("1:1: reached EOF without matching `{` with `}`", LangZsh),
 	),
 	fileTest(
 		[]string{`foo"bar"`, "fo\\\no\"bar\"", "fo\\\r\no\"bar\""},
@@ -3907,7 +3929,19 @@ var fileTests = []fileTestCase{
 			word(litParamExp("3"), lit("0a")),
 			word(litParamExp("_a")),
 		)),
-		langSkip(LangZsh), // zsh reads $#a as the length of a, and $30 as one parameter
+		// zsh reads $#a as the length of a, and $30 as one parameter, unlike the parser.
+		langFile(call(
+			word(litParamExp("@"), lit("a")),
+			word(litParamExp("*"), lit("a")),
+			word(&ParamExp{Short: true, Length: true, Param: lit("a")}),
+			word(litParamExp("$"), lit("a")),
+			word(litParamExp("?"), lit("a")),
+			word(litParamExp("!"), lit("a")),
+			word(litParamExp("-"), lit("a")),
+			word(litParamExp("0"), lit("a")),
+			word(litParamExp("3"), lit("0a")),
+			word(litParamExp("_a")),
+		), LangZsh),
 	),
 	fileTest(
 		[]string{`"$!"`},
@@ -4307,9 +4341,6 @@ var fileTests = []fileTestCase{
 			Param: lit("foo"),
 			Index: litWord("1"),
 		}, LangBash|LangMirBSDKorn),
-	),
-	fileTest(
-		[]string{`${foo[ 1 ]}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Index: litWord(" 1 "),
@@ -5095,7 +5126,7 @@ var fileTests = []fileTestCase{
 				},
 			}),
 		)),
-		langSkip(LangZsh),
+		flipConfirm(LangZsh, "zsh reads `${#-` and `${#?` as the length of `$-` and `$?`"),
 	),
 	fileTest(
 		[]string{`"${foo}"`},
@@ -5154,6 +5185,28 @@ var fileTests = []fileTestCase{
 		langFile(dblQuoted(arithmExp(
 			litWord("foo"),
 		))),
+	),
+	fileTest(
+		[]string{`$[foo]`},
+		langFile(word(lit("$"), lit("[foo]")), LangPOSIX),
+	),
+	fileTest(
+		[]string{`"$[foo]"`},
+		langFile(dblQuoted(lit("$"), lit("[foo]")), LangPOSIX),
+	),
+	fileTest(
+		[]string{`"$[1 + 3]"`},
+		printsAs(`"$((1 + 3))"`),
+		langFile(dblQuoted(arithmExpBr(&BinaryArithm{
+			Op: Add,
+			X:  litWord("1"),
+			Y:  litWord("3"),
+		})), LangBash),
+	),
+	fileTest(
+		[]string{`$[ ]`, `$[]`},
+		printsAs("$(())"),
+		langFile(arithmExpBr(nil), LangBash),
 	),
 	fileTest(
 		[]string{`$((a)) b`},
@@ -6674,7 +6727,6 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"declare -f func"},
-		langFile(litStmt("declare", "-f", "func")),
 		langFile(&DeclClause{
 			Variant: lit("declare"),
 			Args: []*Assign{
@@ -6682,6 +6734,7 @@ var fileTests = []fileTestCase{
 				{Naked: true, Name: lit("func")},
 			},
 		}, langBashLike|LangZsh),
+		langFile(litStmt("declare", "-f", "func"), LangPOSIX|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"(local bar)"},
@@ -6916,31 +6969,31 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"time", "time\n"},
-		langFile(litStmt("time"), LangPOSIX),
 		langFile(&TimeClause{}, LangBash|LangMirBSDKorn|LangZsh),
+		langFile(litStmt("time"), LangPOSIX),
 	),
 	fileTest(
 		[]string{"time -p"},
-		langFile(litStmt("time", "-p"), LangPOSIX),
 		langFile(&TimeClause{PosixFormat: true}, LangBash|LangMirBSDKorn|LangZsh),
+		langFile(litStmt("time", "-p"), LangPOSIX),
 	),
 	fileTest(
 		[]string{"time -a"},
-		langFile(litStmt("time", "-a"), LangPOSIX),
 		langFile(&TimeClause{Stmt: litStmt("-a")}, LangBash|LangMirBSDKorn|LangZsh),
+		langFile(litStmt("time", "-a"), LangPOSIX),
 	),
 	// Bash takes `--` after `time` or `time -p` as part of the keyword, while
 	// mksh and zsh take it as a word.
 	fileTest(
 		[]string{"time --", "time  --", "time \\\n--"},
-		langFile(litStmt("time", "--"), LangPOSIX),
 		langFile(&TimeClause{}, LangBash),
+		langFile(litStmt("time", "--"), LangPOSIX),
 		langFile(&TimeClause{Stmt: litStmt("--")}, LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
 		[]string{"time -p --", "time -p\t--", "time  -p \\\n --"},
-		langFile(litStmt("time", "-p", "--"), LangPOSIX),
 		langFile(&TimeClause{PosixFormat: true}, LangBash),
+		langFile(litStmt("time", "-p", "--"), LangPOSIX),
 		langFile(&TimeClause{PosixFormat: true, Stmt: litStmt("--")}, LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
@@ -6971,19 +7024,14 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"time ! foo"},
-		langFile(litStmt("time", "!", "foo"), LangPOSIX),
 		langFile(&TimeClause{Stmt: &Stmt{
 			Negated: true,
 			Cmd:     litCall("foo"),
 		}}, LangBash|LangMirBSDKorn|LangZsh),
+		langFile(litStmt("time", "!", "foo"), LangPOSIX),
 	),
 	fileTest(
 		[]string{"time ! foo | bar"},
-		langFile(&BinaryCmd{
-			Op: Pipe,
-			X:  litStmt("time", "!", "foo"),
-			Y:  litStmt("bar"),
-		}, LangPOSIX),
 		langFile(&TimeClause{Stmt: &Stmt{
 			Negated: true,
 			Cmd: &BinaryCmd{
@@ -6992,6 +7040,11 @@ var fileTests = []fileTestCase{
 				Y:  litStmt("bar"),
 			},
 		}}, LangBash|LangMirBSDKorn|LangZsh),
+		langFile(&BinaryCmd{
+			Op: Pipe,
+			X:  litStmt("time", "!", "foo"),
+			Y:  litStmt("bar"),
+		}, LangPOSIX),
 	),
 	// mksh and zsh time the rest of the pipeline after `|`, while Bash runs
 	// `time` as a command name there.
@@ -7044,8 +7097,8 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"coproc foo bar"},
-		langFile(litStmt("coproc", "foo", "bar")),
 		langFile(&CoprocClause{Stmt: litStmt("foo", "bar")}, langBashLike|LangZsh),
+		langFile(litStmt("coproc", "foo", "bar"), LangPOSIX|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"coproc name { foo; }"},
@@ -7385,7 +7438,6 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"a[2]=b c[3]= d[x]+=e"},
-		langFile(litStmt("a[2]=b", "c[3]=", "d[x]+=e"), LangPOSIX),
 		langFile(&CallExpr{Assigns: []*Assign{
 			{
 				Name:  lit("a"),
@@ -7403,15 +7455,16 @@ var fileTests = []fileTestCase{
 				Value:  litWord("e"),
 			},
 		}}, LangBash|LangMirBSDKorn|LangZsh),
+		langFile(litStmt("a[2]=b", "c[3]=", "d[x]+=e"), LangPOSIX),
 	),
 	fileTest(
 		[]string{"a[foo-bar]=b"},
-		langFile(litStmt("a[foo-bar]=b"), LangPOSIX),
 		langFile(&CallExpr{Assigns: []*Assign{{
 			Name:  lit("a"),
 			Index: litWord("foo-bar"),
 			Value: litWord("b"),
 		}}}, LangZsh),
+		langFile(litStmt("a[foo-bar]=b"), LangPOSIX),
 	),
 	fileTest(
 		[]string{"typeset -A a=([foo-bar]=b)"},
@@ -7617,11 +7670,11 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"echo a[b c[de]f"},
-		langFile(litStmt("echo", "a[b", "c[de]f"), LangPOSIX),
 		langFile(call(litWord("echo"),
 			word(lit("a"), lit("[b")),
 			litWord("c[de]f"),
 		), LangBash|LangMirBSDKorn|LangZsh),
+		langFile(litStmt("echo", "a[b", "c[de]f"), LangPOSIX),
 	),
 	fileTest(
 		[]string{"<<EOF | b\nfoo\nEOF"},
@@ -7950,13 +8003,13 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"${foo:u}"},
 		langFile(&ParamExp{
-			Param:     lit("foo"),
-			Modifiers: lits("u"),
-		}, LangZsh),
-		langFile(&ParamExp{
 			Param: lit("foo"),
 			Slice: &Slice{Offset: litWord("u")},
 		}, LangBash|LangMirBSDKorn),
+		langFile(&ParamExp{
+			Param:     lit("foo"),
+			Modifiers: lits("u"),
+		}, LangZsh),
 	),
 	fileTest(
 		[]string{"${foo:t5:h2:l}"},
@@ -8288,17 +8341,33 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{">f { foo; }"},
 		langErr("1:1: redirects before compound commands are a zsh feature; tried parsing as LANG"),
-		langSkip(LangZsh),
+		printsAs("{ foo; } >f"),
+		langFile(&Stmt{
+			Cmd:    block(litStmt("foo")),
+			Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}},
+		}, LangZsh),
 	),
 	fileTest(
 		[]string{">f foo() { bar; }"},
 		langErr("1:1: redirects before compound commands are a zsh feature; tried parsing as LANG"),
-		langSkip(LangZsh),
+		printsAs("foo() { bar; } >f"),
+		langFile(&Stmt{
+			Cmd: &FuncDecl{
+				Parens: true,
+				Name:   lit("foo"),
+				Body:   stmt(block(litStmt("bar"))),
+			},
+			Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}},
+		}, LangZsh),
 	),
 	fileTest(
 		[]string{">f if foo; then bar; fi"},
 		langErr("1:1: redirects before compound commands are a zsh feature; tried parsing as LANG"),
-		langSkip(LangZsh),
+		printsAs("if foo; then bar; fi >f"),
+		langFile(&Stmt{
+			Cmd:    &IfClause{Cond: litStmts("foo"), Then: litStmts("bar")},
+			Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}},
+		}, LangZsh),
 	),
 	fileTest(
 		[]string{"if done; then b; fi"},
@@ -8324,7 +8393,9 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"{ ; }"},
 		langErr("1:1: `{` must be followed by a statement list"),
-		langSkip(LangZsh|LangMirBSDKorn),
+		printsAs("{ }"),
+		langFile(block(), LangMirBSDKorn|LangZsh),
+		flipConfirm(LangMirBSDKorn, "mksh does not allow `;` as an empty list"),
 	),
 	fileTest(
 		[]string{`"foo"(){ :; }`},
@@ -9884,30 +9955,6 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"`\"`\\"},
 		langErr("1:2: reached \"`\" without closing quote `\"`"),
-	),
-}
-
-// these don't have a canonical format with the same syntax tree
-var fileTestsNoPrint = []fileTestCase{
-	fileTest(
-		[]string{`$[foo]`},
-		langFile(word(lit("$"), lit("[foo]")), LangPOSIX),
-	),
-	fileTest(
-		[]string{`"$[foo]"`},
-		langFile(dblQuoted(lit("$"), lit("[foo]")), LangPOSIX),
-	),
-	fileTest(
-		[]string{`"$[1 + 3]"`},
-		langFile(dblQuoted(arithmExpBr(&BinaryArithm{
-			Op: Add,
-			X:  litWord("1"),
-			Y:  litWord("3"),
-		})), LangBash),
-	),
-	fileTest(
-		[]string{`$[ ]`, `$[]`},
-		langFile(arithmExpBr(nil), LangBash),
 	),
 }
 

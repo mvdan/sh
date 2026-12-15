@@ -29,7 +29,7 @@ func TestParseFiles(t *testing.T) {
 	for lang := range langResolvedVariants.bits() {
 		t.Run(lang.String(), func(t *testing.T) {
 			p := NewParser(Variant(lang))
-			for i, c := range append(fileTests, fileTestsNoPrint...) {
+			for i, c := range fileTests {
 				want := c.byLangIndex[lang.index()]
 				switch want := want.(type) {
 				case nil:
@@ -62,7 +62,7 @@ func TestParseConfirm(t *testing.T) {
 			if external.require != nil {
 				external.require(t)
 			}
-			for i, c := range append(fileTests, fileTestsNoPrint...) {
+			for i, c := range fileTests {
 				want := c.byLangIndex[lang.index()]
 				if want == nil {
 					continue
@@ -322,8 +322,9 @@ var externalShells = map[LangVariant]externalShell{
 
 var extGlobRe = regexp.MustCompile(`[@?*+!]\(`)
 
-// notFoundRe matches the errors of bash, dash, mksh, and zsh for a missing command.
-var notFoundRe = regexp.MustCompile(`command not found|: (inaccessible or )?not found$`)
+// notFoundRe matches the errors of bash, dash, mksh, and zsh for a missing command,
+// including zsh's for `=cmd`, which it expands even with -n.
+var notFoundRe = regexp.MustCompile(`command not found|: (inaccessible or )?not found$|^zsh: \S+ not found$`)
 
 func confirmParse(in, cmd string, wantErr bool) func(*testing.T) {
 	return func(t *testing.T) {
@@ -377,7 +378,7 @@ func confirmParse(in, cmd string, wantErr bool) func(*testing.T) {
 		stderrLines = slices.DeleteFunc(stderrLines, func(line string) bool {
 			return line == "" || strings.Contains(line, "warning:") ||
 				// Without -n, the shells run the commands; missing ones are not parse errors.
-				(wantErr && notFoundRe.MatchString(line))
+				notFoundRe.MatchString(line)
 		})
 		stderr := strings.Join(stderrLines, "\n")
 

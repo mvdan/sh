@@ -23,12 +23,8 @@ func TestPrintFiles(t *testing.T) {
 			printer := NewPrinter()
 			for _, c := range append(fileTests, fileTestsKeepComments...) {
 				want, _ := c.byLangIndex[lang.index()].(*File)
-				if want == nil {
-					continue
-				}
-				if wantBash, _ := c.byLangIndex[LangBash.index()].(*File); wantBash != nil &&
-					lang != LangBash && want != wantBash {
-					// Skip cases where a non-Bash language parses differently than Bash.
+				if want == nil || want != c.printFile {
+					// Skip languages which parse the input differently.
 					// For example, `((foo))` prints as `( (foo))` only when in POSIX.
 					continue
 				}
@@ -2184,7 +2180,7 @@ func TestPrintOptionsNotBroken(t *testing.T) {
 		printer := NewPrinter(opts.list...)
 		for lang := range langResolvedVariants.bits() {
 			parser := NewParser(Variant(lang), KeepComments(true))
-			for _, tc := range append(fileTests, fileTestsNoPrint...) {
+			for _, tc := range fileTests {
 				want, _ := tc.byLangIndex[lang.index()].(*File)
 				if want == nil {
 					continue
