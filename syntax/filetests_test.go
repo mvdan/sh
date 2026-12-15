@@ -4369,7 +4369,7 @@ var fileTests = []fileTestCase{
 			word(litParamExp("3"), lit("0a")),
 			word(litParamExp("_a")),
 		)),
-		// zsh reads $#a as the length of a, and $30 as one parameter, unlike the parser.
+		// zsh reads $#a as the length of a, and $30 as one parameter.
 		langFile(call(
 			word(litParamExp("@"), lit("a")),
 			word(litParamExp("*"), lit("a")),
@@ -4379,9 +4379,41 @@ var fileTests = []fileTestCase{
 			word(litParamExp("!"), lit("a")),
 			word(litParamExp("-"), lit("a")),
 			word(litParamExp("0"), lit("a")),
-			word(litParamExp("3"), lit("0a")),
+			word(litParamExp("30"), lit("a")),
 			word(litParamExp("_a")),
 		), LangZsh),
+	),
+	fileTest(
+		[]string{`$1[2] $01[2] $30[2] $0[2] 1 $@[2]`},
+		langFile(call(
+			word(litParamExp("1"), lit("[2]")),
+			word(litParamExp("0"), lit("1[2]")),
+			word(litParamExp("3"), lit("0[2]")),
+			word(litParamExp("0"), lit("[2]")),
+			litWord("1"),
+			word(litParamExp("@"), lit("[2]")),
+		)),
+		// zsh does not index positional parameters in the short form,
+		// but it does index $0 and special parameters.
+		langFile(call(
+			word(litParamExp("1"), lit("[2]")),
+			word(litParamExp("01"), lit("[2]")),
+			word(litParamExp("30"), lit("[2]")),
+			word(&ParamExp{Short: true, Param: lit("0"), Index: litWord("2")}),
+			litWord("1"),
+			word(&ParamExp{Short: true, Param: lit("@"), Index: litWord("2")}),
+		), LangZsh),
+	),
+	fileTest(
+		[]string{"$1\\\n0"},
+		printsAs("$10"),
+		langFile(word(litParamExp("1"), lit("0"))),
+		langFile(word(litParamExp("10")), LangZsh),
+	),
+	fileTest(
+		[]string{"\"$1\\\n0\""},
+		langFile(dblQuoted(litParamExp("1"), lit("0"))),
+		langFile(dblQuoted(litParamExp("10")), LangZsh),
 	),
 	fileTest(
 		[]string{`"$!"`},
@@ -6382,9 +6414,8 @@ var fileTests = []fileTestCase{
 			Items: []*CaseItem{
 				{Op: Break, Patterns: litWords("1"), Stmts: litStmts("a")},
 			},
-		}, LangMirBSDKorn),
-		langErr("1:1: `case i {` is a mksh feature; tried parsing as LANG", LangBash|LangPOSIX|LangZsh),
-		flipConfirm(LangZsh, "zsh also supports `case i {`"),
+		}, LangMirBSDKorn|LangZsh),
+		langErr("1:1: `case i {` is a mksh/zsh feature; tried parsing as LANG", LangBash|LangPOSIX),
 	),
 	fileTest(
 		[]string{"case i in 1) a ;;& 2) b ;; esac"},
@@ -10733,13 +10764,13 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"case i {"},
-		langErr("1:1: `case i {` is a mksh feature; tried parsing as LANG"),
-		langErr("1:1: `case` statement must end with `}`", LangMirBSDKorn),
+		langErr("1:1: `case i {` is a mksh/zsh feature; tried parsing as LANG"),
+		langErr("1:1: `case` statement must end with `}`", LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
 		[]string{"case i { x) y ;;"},
-		langErr("1:1: `case` statement must end with `}`", LangMirBSDKorn),
-		langErr("1:1: `case i {` is a mksh feature; tried parsing as LANG", LangBash|LangPOSIX|LangZsh),
+		langErr("1:1: `case` statement must end with `}`", LangMirBSDKorn|LangZsh),
+		langErr("1:1: `case i {` is a mksh/zsh feature; tried parsing as LANG", LangBash|LangPOSIX),
 	),
 	fileTest(
 		[]string{"\"`\""},

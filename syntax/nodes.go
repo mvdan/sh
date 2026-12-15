@@ -981,7 +981,7 @@ func (c *CallArithm) End() Pos { return posAddCol(c.Rparen, 1) }
 type CaseClause struct {
 	Case, In, Esac Pos
 	EsacEnd        Pos  // end of the closing "esac" or "}"
-	Braces         bool // deprecated mksh form with braces instead of in/esac
+	Braces         bool // mksh and zsh form with braces instead of in/esac
 
 	Word  *Word
 	Items []*CaseItem

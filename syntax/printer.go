@@ -1029,6 +1029,7 @@ func (p *Printer) wordPart(wp, next WordPart) {
 			name := wp.Param.Value
 			switch {
 			case len(name) > 1 && !ValidName(name): // ${10}
+			case numberLiteral(name) && asciiDigit(litCont[0]): // ${1}0, which zsh would read as $10
 			case ValidName(name + litCont): // ${var}cont
 			default:
 				x2 := *wp

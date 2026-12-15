@@ -1785,9 +1785,10 @@ zshPrefixLoop:
 		return nil // just "$"
 	}
 	// In short mode, any indexing or suffixes is not allowed, and we don't require '}'.
-	// Zsh is an exception: $foo[1] and $foo[1,3] are valid. Note that $1[x] does not qualify.
+	// Zsh is an exception: $foo[1] and $foo[1,3] are valid,
+	// but positional parameters like $1[x] are not indexed.
 	if pe.Short {
-		if p.lang.in(LangZsh) && p.r == '[' && (len(p.val) != 1 || !asciiDigit(p.val[0])) {
+		if name := pe.Param.Value; p.lang.in(LangZsh) && p.r == '[' && !(numberLiteral(name) && name != "0") {
 			p.pos = p.nextPos()
 			p.rune()
 			pe.Index = p.eitherIndex()
@@ -2020,7 +2021,12 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
 		// Note that $1a is equivalent to ${1}a, but ${1a} is not.
 		// POSIX Shell says the latter is unspecified behavior, so match Bash's behavior.
 		pos := p.nextPos()
-		if pe.Short && singleRuneParam(p.r) {
+		if pe.Short && asciiDigit(p.r) && p.lang.in(LangZsh) {
+			// Unlike other shells, zsh reads $10 as the tenth parameter.
+			for p.newLit(p.r); asciiDigit(p.r) || p.r == escNewl; p.rune() {
+			}
+			p.val = p.endLit()
+		} else if pe.Short && singleRuneParam(p.r) {
 			p.val = string(p.r)
 			p.rune()
 		} else {
@@ -3157,7 +3163,7 @@ func (p *Parser) caseClause(s *Stmt) {
 	if pos, ok := p.gotRsrv("{"); ok {
 		cc.In = pos
 		cc.Braces = true
-		p.checkLang(cc.Pos(), LangMirBSDKorn, "`case i {`")
+		p.checkLang(cc.Pos(), LangMirBSDKorn|LangZsh, "`case i {`")
 		end = "}"
 	} else {
 		cc.In = p.followRsrv(cc.Case, "case x", "in")
