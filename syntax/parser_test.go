@@ -436,7 +436,7 @@ func singleParse(p *Parser, in string, want *File) func(t *testing.T) {
 			got = f
 		}
 		// The sanity checker modifies the nodes, so it must run last.
-		Walk(got, sanityChecker{tb: t, src: in, lang: p.lang}.visit)
+		Walk(got, sanityChecker{tb: t, src: in, file: got, lang: p.lang}.visit)
 		qt.Assert(t, qt.CmpEquals(got, want, cmpOpt))
 	}
 }
@@ -2837,10 +2837,6 @@ var stopAtTests = []struct {
 		litCall("echo", "foo"),
 	},
 	{
-		"echo foo; $$", "$$",
-		litCall("echo", "foo"),
-	},
-	{
 		"echo foo;$$", "$$",
 		litCall("echo", "foo"),
 	},
@@ -3047,7 +3043,7 @@ func TestLitEndEscapedNewline(t *testing.T) {
 			for _, r := range readersFor(tc.in) {
 				f, err := NewParser(Variant(tc.lang)).Parse(r, "")
 				qt.Assert(t, qt.IsNil(err))
-				Walk(f, sanityChecker{tb: t, src: tc.in, lang: tc.lang}.visit)
+				Walk(f, sanityChecker{tb: t, src: tc.in, file: f, lang: tc.lang}.visit)
 				var lit *Lit
 				Walk(f, func(node Node) bool {
 					if l, ok := node.(*Lit); ok && l.Value == tc.lit {

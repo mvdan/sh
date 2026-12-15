@@ -187,15 +187,11 @@ func langErr2(wantErr string, langSets ...LangVariant) func(*fileTestCase) {
 
 var fileTests = []fileTestCase{
 	fileTest(
-		[]string{"", " ", "\t", "\n \n", "\r \r\n"},
+		[]string{"", " ", "\t", "\n \n", "\r \r\n", "# foo", "# foo ( bar", "# foo'bar"},
 		langFile(&File{}),
 	),
 	fileTest(
-		[]string{"", "# foo", "# foo ( bar", "# foo'bar"},
-		langFile(&File{}),
-	),
-	fileTest(
-		[]string{"foo", "foo ", " foo", "foo # bar"},
+		[]string{"foo", "foo ", " foo", "foo # bar", "foo \\\n", "foo \\\r\n", "foo\\\n", "foo\\\r\n"},
 		langFile(litWord("foo")),
 	),
 	fileTest(
@@ -243,10 +239,6 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"foobar", "foo\\\nbar", "foo\\\nba\\\nr"},
 		langFile(litWord("foobar")),
-	),
-	fileTest(
-		[]string{"foo", "foo \\\n", "foo \\\r\n", "foo\\\n", "foo\\\r\n"},
-		langFile(litWord("foo")),
 	),
 	fileTest(
 		[]string{"foo'bar'"},
@@ -677,20 +669,16 @@ var fileTests = []fileTestCase{
 		}),
 	),
 	fileTest(
-		[]string{
-			"for i; do foo; done",
-			"for i; { foo; }",
-		},
+		[]string{"for i; { foo; }"},
+		printsAs("for i; do foo; done"),
 		langFile(&ForClause{
 			Loop: &WordIter{Name: lit("i")},
 			Do:   litStmts("foo"),
 		}, LangBash|LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
-		[]string{
-			"for i in 1 2 3; do echo $i; done",
-			"for i in 1 2 3; { echo $i; }",
-		},
+		[]string{"for i in 1 2 3; { echo $i; }"},
+		printsAs("for i in 1 2 3; do echo $i; done"),
 		langFile(&ForClause{
 			Loop: &WordIter{
 				Name:  lit("i"),
@@ -892,14 +880,16 @@ var fileTests = []fileTestCase{
 		}, LangZsh),
 	),
 	fileTest(
-		[]string{"while (a); do b; done", "while (a) { b }", "while (a) b"},
+		[]string{"while (a) { b }", "while (a) b"},
+		printsAs("while (a); do b; done"),
 		langFile(&WhileClause{
 			Cond: stmts(subshell(litStmt("a"))),
 			Do:   litStmts("b"),
 		}, LangZsh),
 	),
 	fileTest(
-		[]string{"while { a; }; do b; done", "while { a } b"},
+		[]string{"while { a } b"},
+		printsAs("while { a; }; do b; done"),
 		langFile(&WhileClause{
 			Cond: stmts(block(litStmt("a"))),
 			Do:   litStmts("b"),
@@ -1485,15 +1475,6 @@ var fileTests = []fileTestCase{
 			Body:     stmt(subshell(litStmt("a"))),
 		}, LangBash),
 		langErr2("1:1: `function` declarations are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-	),
-	fileTest(
-		[]string{"function f1 f2 f3() {\n\ta\n}"},
-		langFile(&FuncDecl{
-			RsrvWord: true,
-			Parens:   true,
-			Names:    lits("f1", "f2", "f3"),
-			Body:     stmt(block(litStmt("a"))),
-		}, LangZsh),
 	),
 	// Bash requires a function body to be a compound command,
 	// while other shells also accept simple commands.
@@ -2182,11 +2163,9 @@ var fileTests = []fileTestCase{
 		langErr2("1:14: reached EOF without matching `(` with `)`", LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
-		[]string{
-			"$(\n\tfoo\n) <<EOF\nbar\nEOF",
-			"<<EOF $(\n\tfoo\n)\nbar\nEOF",
-		},
-		// note that dash won't accept the second one
+		// dash does not accept this one
+		[]string{"<<EOF $(\n\tfoo\n)\nbar\nEOF"},
+		printsAs("$(\n\tfoo\n) <<EOF\nbar\nEOF"),
 		langFile(&Stmt{
 			Cmd: call(word(cmdSubst(litStmt("foo")))),
 			Redirs: []*Redirect{{
@@ -2429,17 +2408,6 @@ var fileTests = []fileTestCase{
 			Redirs: []*Redirect{{
 				Op:   DashHdoc,
 				Word: litWord("EOF"),
-			}},
-		}),
-	),
-	fileTest(
-		[]string{"foo <<-EOF\n\tbar\nEOF"},
-		langFile(&Stmt{
-			Cmd: litCall("foo"),
-			Redirs: []*Redirect{{
-				Op:   DashHdoc,
-				Word: litWord("EOF"),
-				Hdoc: litWord("\tbar\n"),
 			}},
 		}),
 	),
@@ -3165,7 +3133,8 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		// TODO: should shfmt lean towards no semicolons in Zsh mode?
-		[]string{"{ foo; }", "{ foo }"},
+		[]string{"{ foo }"},
+		printsAs("{ foo; }"),
 		langFile(block(litStmt("foo")), LangZsh),
 	),
 	fileTest(
@@ -3174,7 +3143,8 @@ var fileTests = []fileTestCase{
 		langFile(block(), LangZsh|LangMirBSDKorn),
 	),
 	fileTest(
-		[]string{"{ }", "{}"}, // Note that "{}" is a command in POSIX/Bash.
+		[]string{"{}"}, // Note that "{}" is a command in POSIX/Bash.
+		printsAs("{ }"),
 		langFile(block(), LangZsh),
 	),
 	// Zsh splits a leading `{` off a word in command position,
@@ -3760,13 +3730,6 @@ var fileTests = []fileTestCase{
 			litWord("foo"),
 			word(cmdSubst(litStmt("b1", "b2"))),
 		)))),
-	),
-	fileTest(
-		[]string{`"$(foo "bar")"`},
-		langFile(dblQuoted(cmdSubst(stmt(call(
-			litWord("foo"),
-			word(dblQuoted(lit("bar"))),
-		))))),
 	),
 	fileTest(
 		[]string{"$(foo)", "`fo\\\no`"},
@@ -5507,11 +5470,7 @@ var fileTests = []fileTestCase{
 		})),
 	),
 	fileTest(
-		[]string{"foo$", "foo$\n"},
-		langFile(word(lit("foo"), lit("$"))),
-	),
-	fileTest(
-		[]string{"foo$", "foo$\\\n", "foo$\\\r\n"},
+		[]string{"foo$", "foo$\n", "foo$\\\n", "foo$\\\r\n"},
 		langFile(word(lit("foo"), lit("$"))),
 	),
 	fileTest(
@@ -5625,13 +5584,6 @@ var fileTests = []fileTestCase{
 		langFile([]Command{
 			subshell(litStmt("foo")),
 			litCall("bar"),
-		}),
-	),
-	fileTest(
-		[]string{"foo\n(bar)", "foo; (bar)"},
-		langFile([]Command{
-			litCall("foo"),
-			subshell(litStmt("bar")),
 		}),
 	),
 	fileTest(
