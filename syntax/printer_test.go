@@ -2011,9 +2011,9 @@ var printTables = []printTable{
 			"<<EOF1\n$(\n\t<<EOF2\ninner\nEOF2\n)\nEOF1",
 			"<<EOF1\n$(<<EOF2\ninner\nEOF2\n)\nEOF1",
 		},
-		// Empty lines are kept before comments and after heredocs.
-		{"a\n\n# b\n\n# c\nd", "a;\n\n# b\n\n# c\nd"},
-		{"$(\n\tcat <<EOF\nbody\nEOF\n\n)", "$(cat <<EOF\nbody\nEOF\n\n)"},
+		// Empty lines are dropped.
+		{"a\n\n# b\n\n# c\nd", "a;\n# b\n# c\nd"},
+		{"$(\n\tcat <<EOF\nbody\nEOF\n\n)", "$(cat <<EOF\nbody\nEOF\n)"},
 	}},
 }
 

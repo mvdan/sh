@@ -630,7 +630,7 @@ func (p *Printer) breakLine(pos Pos, keepEmpty bool) {
 	p.lineBreak()
 	p.wantSpace = spaceWritten
 	p.wantNewline, p.mustNewline = false, false
-	if keepEmpty && pos.Line() > p.line+1 && !p.minify {
+	if keepEmpty && pos.Line() > p.line+1 && !p.minify && !p.singleLine {
 		p.w.WriteByte('\n') // preserve single empty lines
 	}
 	p.advanceLine(pos.Line())
@@ -933,7 +933,7 @@ func (p *Printer) flushComments() {
 		switch {
 		case p.mustNewline, i > 0, cline > p.line && p.line > 0:
 			p.lineBreak()
-			if cline > p.line+1 {
+			if cline > p.line+1 && !p.singleLine {
 				p.w.WriteByte('\n')
 			}
 			p.indent()
