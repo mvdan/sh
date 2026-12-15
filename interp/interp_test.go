@@ -58,7 +58,7 @@ func parse(tb testing.TB, parser *syntax.Parser, src string) *syntax.File {
 	}
 	file, err := parser.Parse(strings.NewReader(src), "")
 	if err != nil {
-		tb.Fatal(err)
+		tb.Fatalf("parse error in %q: %v", src, err)
 	}
 	return file
 }
@@ -7073,7 +7073,6 @@ func TestRunnerRun(t *testing.T) {
 		for i, c := range g.cases {
 			t.Run(runTestName(g, i), func(t *testing.T) {
 				skipIfUnsupported(t, c.in)
-				t.Logf("input: %q", c.in)
 
 				// Parse first, as we reuse a single parser.
 				file := parse(t, p, c.in)
@@ -7109,13 +7108,19 @@ func TestRunnerRun(t *testing.T) {
 					cb.WriteString(err.Error())
 				}
 
-				want, _, _ := parseWant(t, c.want, tdir)
+				want, marker, reason := parseWant(t, c.want, tdir)
 				if got := cb.String(); got != want {
-					if len(got) > 200 {
-						got = "…" + got[len(got)-200:]
+					// Cut very long output, such as from hitting an expansion limit,
+					// to its start and end.
+					const maxLen = 4 << 10
+					if len(got) > maxLen {
+						got = got[:maxLen/2] + "…" + got[len(got)-maxLen/2:]
 					}
-					t.Fatalf("wrong output in %q:\nwant: %q\ngot:  %q",
-						c.in, want, got)
+					comments := []qt.Comment{qt.Commentf("input: %q", c.in)}
+					if marker != "" {
+						comments = append(comments, qt.Commentf("marked as #%s", strings.TrimSpace(marker+" "+reason)))
+					}
+					qt.Assert(t, qt.Equals(got, want), comments...)
 				}
 			})
 		}
@@ -7527,10 +7532,7 @@ func TestRunnerRunConfirm(t *testing.T) {
 				}
 				switch marker {
 				case "":
-					if got != want {
-						t.Fatalf("wrong bash output in %q:\nwant: %q\ngot:  %q",
-							c.in, want, got)
-					}
+					qt.Assert(t, qt.Equals(got, want), qt.Commentf("input: %q", c.in))
 				case "IGNORE":
 					t.Skip(reason)
 				case "JUSTERR":
