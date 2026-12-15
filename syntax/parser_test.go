@@ -187,39 +187,6 @@ func TestParsePosOverflow(t *testing.T) {
 	}
 }
 
-func TestPrintPosOverflow(t *testing.T) {
-	t.Parallel()
-
-	// Both the line and the column overflow, so positions only have an offset.
-	prefix := strings.Repeat("\n", lineMax) + strings.Repeat(" ", colMax)
-	tests := []struct {
-		lang     LangVariant
-		in, want string
-	}{
-		{LangBash, "a; b", "a; b"},
-		{LangBash, "for i in a b; do foo; done", "for i in a b; do foo; done"},
-		{LangBash, "if a; then b; elif c; then d; fi", "if a; then b; elif c; then d; fi"},
-		{LangZsh, "for i (a b) foo", "for i (a b); do foo; done"},
-		{LangZsh, "while ((x)) { foo }", "while ((x)); do foo; done"},
-		{LangZsh, "foreach i (a b) foo; end", "for i (a b); do foo; done"},
-	}
-	for _, test := range tests {
-		t.Run("", func(t *testing.T) {
-			t.Parallel()
-
-			f, err := NewParser(Variant(test.lang)).Parse(strings.NewReader(prefix+test.in), "")
-			got := ""
-			if err != nil {
-				got = err.Error()
-			} else {
-				got, err = strPrint(NewPrinter(SingleLine(true)), f)
-				qt.Assert(t, qt.IsNil(err))
-			}
-			qt.Assert(t, qt.Equals(strings.TrimSpace(got), test.want))
-		})
-	}
-}
-
 func TestParseNestingLimit(t *testing.T) {
 	t.Parallel()
 

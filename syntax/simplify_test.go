@@ -4,7 +4,6 @@
 package syntax
 
 import (
-	"bytes"
 	"strings"
 	"testing"
 
@@ -102,10 +101,12 @@ func TestSimplify(t *testing.T) {
 				prog, err := parser.Parse(strings.NewReader(tc.in), "")
 				qt.Assert(t, qt.IsNil(err), comment)
 				simplified := Simplify(prog)
-				var buf bytes.Buffer
-				printer.Print(&buf, prog)
-				qt.Assert(t, qt.Equals(buf.String(), tc.want+"\n"), comment)
+				got, err := strPrint(printer, prog)
+				qt.Assert(t, qt.IsNil(err), comment)
+				qt.Assert(t, qt.Equals(got, tc.want+"\n"), comment)
 				qt.Assert(t, qt.Equals(simplified, tc.in != tc.want), qt.Commentf("Simplify return value for %q", tc.in))
+				// Simplify leaves nothing to simplify.
+				qt.Assert(t, qt.IsFalse(Simplify(prog)), comment)
 			})
 		}
 	}

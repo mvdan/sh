@@ -549,7 +549,6 @@ var printTables = []printTable{
 		samePrint("{\n\tf <<-EOF\n\t\tbody\n\tEOF\n}"),
 		samePrint("{\n\tf <<-EOF\n\t\tbody\n\tEOF\n\tf2\n}"),
 		samePrint("f <<-EOF\n\t{\n\t\tnicely indented\n\t}\nEOF"),
-		samePrint("f <<-EOF\n\t{\n\t\tnicely indented\n\t}\nEOF"),
 		{
 			"f <<-EOF\n\t{\nbadly indented\n\t}\nEOF",
 			"f <<-EOF\n\t{\n\tbadly indented\n\t}\nEOF",
@@ -1874,7 +1873,6 @@ var printTables = []printTable{
 			"#!/bin/sh\necho 1\necho 2",
 		},
 		samePrint("#!/usr/bin/env\tsh\fx\necho"),
-		samePrint("foo >bar 2>baz <etc"),
 		samePrint("<<-EOF\n$(a|b)\nEOF"),
 		// The closing line's leading tabs are dropped.
 		{
@@ -1979,7 +1977,6 @@ var printTables = []printTable{
 			"a \\\n >b",
 			"a >b",
 		},
-		samePrint("foo >bar 2>baz <etc"),
 		samePrint("<<-EOF\n\t$(a | b)\nEOF"),
 		{
 			"<<EOF\n$(a\nb)\nEOF",
@@ -2482,10 +2479,44 @@ func TestPrintManyStmts(t *testing.T) {
 			qt.Assert(t, qt.IsNil(err))
 			var buf bytes.Buffer
 			for _, stmt := range f.Stmts {
-				printer.Print(&buf, stmt)
+				err := printer.Print(&buf, stmt)
+				qt.Assert(t, qt.IsNil(err))
 				buf.WriteByte('\n')
 			}
 			qt.Assert(t, qt.Equals(buf.String(), tc.want))
+		})
+	}
+}
+
+func TestPrintPosOverflow(t *testing.T) {
+	t.Parallel()
+
+	// Both the line and the column overflow, so positions only have an offset.
+	prefix := strings.Repeat("\n", lineMax) + strings.Repeat(" ", colMax)
+	tests := []struct {
+		lang     LangVariant
+		in, want string
+	}{
+		{LangBash, "a; b", "a; b"},
+		{LangBash, "for i in a b; do foo; done", "for i in a b; do foo; done"},
+		{LangBash, "if a; then b; elif c; then d; fi", "if a; then b; elif c; then d; fi"},
+		{LangZsh, "for i (a b) foo", "for i (a b); do foo; done"},
+		{LangZsh, "while ((x)) { foo }", "while ((x)); do foo; done"},
+		{LangZsh, "foreach i (a b) foo; end", "for i (a b); do foo; done"},
+	}
+	for _, test := range tests {
+		t.Run("", func(t *testing.T) {
+			t.Parallel()
+
+			f, err := NewParser(Variant(test.lang)).Parse(strings.NewReader(prefix+test.in), "")
+			got := ""
+			if err != nil {
+				got = err.Error()
+			} else {
+				got, err = strPrint(NewPrinter(SingleLine(true)), f)
+				qt.Assert(t, qt.IsNil(err))
+			}
+			qt.Assert(t, qt.Equals(strings.TrimSpace(got), test.want))
 		})
 	}
 }
