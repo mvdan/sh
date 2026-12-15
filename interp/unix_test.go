@@ -9,13 +9,16 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -322,4 +325,236 @@ func TestExecMiddlewareInheritedFiles(t *testing.T) {
 			qt.Assert(t, qt.Equals(got, test.want))
 		})
 	}
+}
+
+type readyBuffer struct {
+	buf       bytes.Buffer
+	seenReady sync.WaitGroup
+}
+
+func (b *readyBuffer) Write(p []byte) (n int, err error) {
+	if string(p) == "ready\n" {
+		b.seenReady.Done()
+		return len(p), nil
+	}
+	return b.buf.Write(p)
+}
+
+func TestKillTimeout(t *testing.T) {
+	if testing.Short() {
+		t.Skip("sleeps and timeouts are slow")
+	}
+	t.Parallel()
+
+	tests := []struct {
+		src         string
+		want        string
+		killTimeout time.Duration
+		forcedKill  bool
+	}{
+		// killed immediately
+		{
+			`sh -c "trap 'echo trapped; exit 0' INT; echo ready; for i in \$(seq 1 100); do sleep 0.01; done"`,
+			"",
+			-1,
+			true,
+		},
+		// interrupted first, and stops itself in time
+		{
+			`sh -c "trap 'echo trapped; exit 0' INT; echo ready; for i in \$(seq 1 100); do sleep 0.01; done"`,
+			"trapped\n",
+			time.Second,
+			false,
+		},
+		// interrupted first, but does not stop itself in time
+		{
+			`sh -c "trap 'echo trapped; for i in \$(seq 1 100); do sleep 0.01; done' INT; echo ready; for i in \$(seq 1 100); do sleep 0.01; done"`,
+			"trapped\n",
+			20 * time.Millisecond,
+			true,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run("", func(t *testing.T) {
+			t.Parallel()
+			file := parse(t, nil, test.src)
+			attempt := 0
+			for {
+				var rbuf readyBuffer
+				rbuf.seenReady.Add(1)
+				ctx, cancel := context.WithCancel(t.Context())
+				r, err := interp.New(
+					interp.StdIO(nil, &rbuf, &rbuf),
+					interp.ExecHandler(interp.DefaultExecHandler(test.killTimeout)),
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				go func() {
+					rbuf.seenReady.Wait()
+					cancel()
+				}()
+				err = r.Run(ctx, file)
+				if test.forcedKill {
+					if _, ok := errors.AsType[interp.ExitStatus](err); ok || err == nil {
+						t.Error("command was not force-killed")
+					}
+				} else {
+					if err != nil && err != context.Canceled && err != context.DeadlineExceeded {
+						t.Errorf("execution errored: %v", err)
+					}
+				}
+				got := rbuf.buf.String()
+				if got != test.want {
+					if attempt < 3 && got == "" && test.killTimeout > 0 {
+						attempt++
+						test.killTimeout *= 2
+						continue
+					}
+					t.Fatalf("want:\n%s\ngot:\n%s", test.want, got)
+				}
+				break
+			}
+		})
+	}
+}
+
+func TestKillSignal(t *testing.T) {
+	tests := []struct {
+		signal os.Signal
+		want   error
+	}{
+		{syscall.SIGINT, interp.ExitStatus(130)},  // 128 + 2
+		{syscall.SIGKILL, interp.ExitStatus(137)}, // 128 + 9
+		{syscall.SIGTERM, interp.ExitStatus(143)}, // 128 + 15
+	}
+
+	// pid_and_hang is implemented in TestMain; we use it to have the
+	// interpreter spawn a process, and easily grab its PID to send it a
+	// signal directly. The program prints its PID and hangs forever.
+	file := parse(t, nil, "GOSH_CMD=pid_and_hang $GOSH_PROG")
+	for _, test := range tests {
+		t.Run(fmt.Sprintf("signal-%d", test.signal), func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+
+			outReader, outWriter := io.Pipe()
+			stderr := new(bytes.Buffer)
+			r, err := interp.New(interp.StdIO(nil, outWriter, stderr))
+			qt.Assert(t, qt.IsNil(err))
+			errch := make(chan error, 1)
+			go func() {
+				errch <- r.Run(ctx, file)
+				outWriter.Close()
+			}()
+
+			br := bufio.NewReader(outReader)
+			line, err := br.ReadString('\n')
+			if err != nil {
+				t.Fatal(err)
+			}
+			pid, err := strconv.Atoi(strings.TrimSpace(line))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			proc, err := os.FindProcess(pid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := proc.Signal(test.signal); err != nil {
+				t.Fatal(err)
+			}
+			if got := <-errch; got != test.want {
+				t.Fatalf("want error %v, got %v. stderr: %s", test.want, got, stderr)
+			}
+		})
+	}
+}
+
+// When a background statement amounts to starting one external program via
+// the default exec handler, $! expands to its real process ID, and wait
+// accepts it. Note that other tests use exec handler middleware, which keeps
+// the fake "gN" PIDs.
+func TestBackgroundRealPID(t *testing.T) {
+	t.Parallel()
+
+	file := parse(t, nil, "sh -c 'echo child=$$' & pid=$!; wait $pid; echo shell=$pid")
+	got := runOutput(t, file)
+	var child, shell int
+	if n, err := fmt.Sscanf(got, "child=%d\nshell=%d\n", &child, &shell); n != 2 || err != nil {
+		t.Fatalf("unexpected output: %q", got)
+	}
+	if child != shell {
+		t.Fatalf("child PID %d does not match $! %d", child, shell)
+	}
+}
+
+// A background statement with a redirection must not delay the parent shell:
+// here, opening the FIFO for writing blocks until the parent runs a reader.
+func TestBackgroundRedirFIFO(t *testing.T) {
+	t.Parallel()
+
+	file := parse(t, nil, "mkfifo p; echo hi >p & pid=$!; cat p; wait $pid")
+	qt.Assert(t, qt.Equals(runOutput(t, file), "hi\n"))
+}
+
+func TestCancelBlockedStdinRead(t *testing.T) {
+	t.Parallel()
+	// "read -s" reads without echoing, which must still be cancellable.
+	for _, in := range []string{"read x", "read -s x"} {
+		t.Run(in, func(t *testing.T) {
+			t.Parallel()
+			file := parse(t, nil, in)
+			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+			// Make the linter happy, even though we deliberately wait for the timeout.
+			defer cancel()
+
+			stdinRead, stdinWrite, err := os.Pipe()
+			if err != nil {
+				t.Fatalf("Error calling os.Pipe: %v", err)
+			}
+			defer func() {
+				stdinWrite.Close()
+				stdinRead.Close()
+			}()
+			r, err := interp.New(interp.StdIO(stdinRead, nil, nil))
+			qt.Assert(t, qt.IsNil(err))
+			now := time.Now()
+			errChan := make(chan error)
+			go func() {
+				errChan <- r.Run(ctx, file)
+			}()
+
+			timeout := 500 * time.Millisecond
+			select {
+			case err := <-errChan:
+				if err == nil || err.Error() != "exit status 1" || ctx.Err() != context.DeadlineExceeded {
+					t.Fatalf("'read x' did not timeout correctly; err: %v, ctx.Err(): %v; dur: %v",
+						err, ctx.Err(), time.Since(now))
+				}
+			case <-time.After(timeout):
+				t.Fatalf("program was not killed in %s", timeout)
+			}
+		})
+	}
+}
+
+// TestRunnerDirSymlink checks that Dir and globbing keep a symlink
+// to a directory rather than resolving it.
+func TestRunnerDirSymlink(t *testing.T) {
+	t.Parallel()
+
+	tdir := t.TempDir()
+	realDir := filepath.Join(tdir, "real-long-dir-name")
+	qt.Assert(t, qt.IsNil(os.Mkdir(realDir, 0o777)))
+	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(realDir, "realfile"), nil, 0o666)))
+	altDir := filepath.Join(tdir, "symlink")
+	qt.Assert(t, qt.IsNil(os.Symlink(realDir, altDir)))
+
+	got := runOutput(t, parse(t, nil, "echo $PWD $PWD/*"), interp.Dir(altDir))
+	qt.Assert(t, qt.Equals(got, altDir+" "+altDir+"/realfile\n"))
 }

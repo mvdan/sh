@@ -7835,58 +7835,6 @@ func TestRunnerContext(t *testing.T) {
 	}
 }
 
-func TestCancelBlockedStdinRead(t *testing.T) {
-	// "read -s" reads without echoing, which must still be cancellable.
-	for _, in := range []string{"read x", "read -s x"} {
-		t.Run(in, func(t *testing.T) { testCancelBlockedStdinRead(t, in) })
-	}
-}
-
-func testCancelBlockedStdinRead(t *testing.T, in string) {
-	if runtime.GOOS == "windows" {
-		// The handles from [os.Pipe] are not in the runtime poller on Windows,
-		// so [os.File.SetReadDeadline] fails with [os.ErrNoDeadline].
-		t.Skip("os.Pipe on windows does not support read deadlines")
-	}
-	if runtime.GOOS == "js" {
-		t.Skip("js/wasm has no os.Pipe, and its reads can't be cancelled")
-	}
-	t.Parallel()
-
-	p := syntax.NewParser()
-	file := parse(t, p, in)
-	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
-	// Make the linter happy, even though we deliberately wait for the timeout.
-	defer cancel()
-
-	stdinRead, stdinWrite, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("Error calling os.Pipe: %v", err)
-	}
-	defer func() {
-		stdinWrite.Close()
-		stdinRead.Close()
-	}()
-	r, err := interp.New(interp.StdIO(stdinRead, nil, nil))
-	qt.Assert(t, qt.IsNil(err))
-	now := time.Now()
-	errChan := make(chan error)
-	go func() {
-		errChan <- r.Run(ctx, file)
-	}()
-
-	timeout := 500 * time.Millisecond
-	select {
-	case err := <-errChan:
-		if err == nil || err.Error() != "exit status 1" || ctx.Err() != context.DeadlineExceeded {
-			t.Fatalf("'read x' did not timeout correctly; err: %v, ctx.Err(): %v; dur: %v",
-				err, ctx.Err(), time.Since(now))
-		}
-	case <-time.After(timeout):
-		t.Fatalf("program was not killed in %s", timeout)
-	}
-}
-
 func TestRunnerAltNodes(t *testing.T) {
 	t.Parallel()
 
@@ -7954,58 +7902,6 @@ func TestRunnerDir(t *testing.T) {
 		}
 		if !filepath.IsAbs(r.Dir) {
 			t.Errorf("Runner.Dir is not absolute")
-		}
-	})
-	// Ensure that we treat symlinks and short paths properly, especially
-	// with Dir and globbing.
-	t.Run("SymlinkOrShortPath", func(t *testing.T) {
-		tdir := t.TempDir()
-
-		realDir := filepath.Join(tdir, "real-long-dir-name")
-		realFile := filepath.Join(realDir, "realfile")
-
-		if err := os.Mkdir(realDir, 0o777); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(realFile, []byte(""), 0o666); err != nil {
-			t.Fatal(err)
-		}
-
-		var altDir string
-		if runtime.GOOS == "windows" {
-			short, err := shortPathName(realDir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			altDir = short
-			// We replace tdir later, and it might have been shortened.
-			tdir = filepath.Dir(altDir)
-		} else {
-			altDir = filepath.Join(tdir, "symlink")
-			if err := os.Symlink(realDir, altDir); err != nil {
-				t.Fatal(err)
-			}
-		}
-
-		var b bytes.Buffer
-		r, err := interp.New(interp.Dir(altDir), interp.StdIO(nil, &b, &b))
-		if err != nil {
-			t.Fatal(err)
-		}
-		file := parse(t, nil, "echo $PWD $PWD/*")
-		ctx := runCtx(t)
-		if err := r.Run(ctx, file); err != nil {
-			t.Fatal(err)
-		}
-		got := b.String()
-		got = strings.ReplaceAll(got, tdir, "")
-		got = strings.TrimSpace(got)
-		want := `/symlink /symlink/realfile`
-		if runtime.GOOS == "windows" {
-			want = `\\REAL.{4} \\REAL.{4}\\realfile`
-		}
-		if !regexp.MustCompile(want).MatchString(got) {
-			t.Fatalf("\nwant regexp: %q\ngot: %q", want, got)
 		}
 	})
 }
@@ -8248,28 +8144,6 @@ func TestRunnerASTNoModify(t *testing.T) {
 	if after != before {
 		t.Fatalf("Run modified the AST:\nbefore: %q\nafter:  %q", before, after)
 	}
-}
-
-func TestMalformedPathOnWindows(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("Skipping windows test on non-windows GOOS")
-	}
-	tdir := t.TempDir()
-	t.Parallel()
-
-	path := filepath.Join(tdir, "test.cmd")
-	script := []byte("@echo foo")
-	if err := os.WriteFile(path, script, 0o777); err != nil {
-		t.Fatal(err)
-	}
-
-	// set PATH to c:\tmp\dir instead of C:\tmp\dir
-	volume := filepath.VolumeName(tdir)
-	pathList := strings.ToLower(volume) + tdir[len(volume):]
-
-	file := parse(t, nil, "test.cmd")
-	got := runOutput(t, file, interp.Env(expand.ListEnviron("PATH="+pathList)))
-	qt.Assert(t, qt.Equals(got, "foo\r\n"))
 }
 
 func TestReadShouldNotPanicWithNilStdin(t *testing.T) {

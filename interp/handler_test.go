@@ -4,7 +4,6 @@
 package interp_test
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -13,12 +12,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
-	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -819,205 +814,6 @@ func TestExitError(t *testing.T) {
 		_, err := run(t, interp.Fatal(256, nil))
 		qt.Assert(t, qt.ErrorIs(err, interp.ExitStatus(1)))
 	})
-}
-
-type readyBuffer struct {
-	buf       bytes.Buffer
-	seenReady sync.WaitGroup
-}
-
-func (b *readyBuffer) Write(p []byte) (n int, err error) {
-	if string(p) == "ready\n" {
-		b.seenReady.Done()
-		return len(p), nil
-	}
-	return b.buf.Write(p)
-}
-
-func TestKillTimeout(t *testing.T) {
-	if testing.Short() {
-		t.Skip("sleeps and timeouts are slow")
-	}
-	if runtime.GOOS == "windows" {
-		t.Skip("skipping trap tests on windows")
-	}
-	if !canExec {
-		t.Skipf("skipping test needing subprocesses on %s", runtime.GOOS)
-	}
-	t.Parallel()
-
-	tests := []struct {
-		src         string
-		want        string
-		killTimeout time.Duration
-		forcedKill  bool
-	}{
-		// killed immediately
-		{
-			`sh -c "trap 'echo trapped; exit 0' INT; echo ready; for i in \$(seq 1 100); do sleep 0.01; done"`,
-			"",
-			-1,
-			true,
-		},
-		// interrupted first, and stops itself in time
-		{
-			`sh -c "trap 'echo trapped; exit 0' INT; echo ready; for i in \$(seq 1 100); do sleep 0.01; done"`,
-			"trapped\n",
-			time.Second,
-			false,
-		},
-		// interrupted first, but does not stop itself in time
-		{
-			`sh -c "trap 'echo trapped; for i in \$(seq 1 100); do sleep 0.01; done' INT; echo ready; for i in \$(seq 1 100); do sleep 0.01; done"`,
-			"trapped\n",
-			20 * time.Millisecond,
-			true,
-		},
-	}
-
-	for _, test := range tests {
-		t.Run("", func(t *testing.T) {
-			t.Parallel()
-			file := parse(t, nil, test.src)
-			attempt := 0
-			for {
-				var rbuf readyBuffer
-				rbuf.seenReady.Add(1)
-				ctx, cancel := context.WithCancel(t.Context())
-				r, err := interp.New(
-					interp.StdIO(nil, &rbuf, &rbuf),
-					interp.ExecHandler(interp.DefaultExecHandler(test.killTimeout)),
-				)
-				if err != nil {
-					t.Fatal(err)
-				}
-				go func() {
-					rbuf.seenReady.Wait()
-					cancel()
-				}()
-				err = r.Run(ctx, file)
-				if test.forcedKill {
-					if _, ok := errors.AsType[interp.ExitStatus](err); ok || err == nil {
-						t.Error("command was not force-killed")
-					}
-				} else {
-					if err != nil && err != context.Canceled && err != context.DeadlineExceeded {
-						t.Errorf("execution errored: %v", err)
-					}
-				}
-				got := rbuf.buf.String()
-				if got != test.want {
-					if attempt < 3 && got == "" && test.killTimeout > 0 {
-						attempt++
-						test.killTimeout *= 2
-						continue
-					}
-					t.Fatalf("want:\n%s\ngot:\n%s", test.want, got)
-				}
-				break
-			}
-		})
-	}
-}
-
-func TestKillSignal(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("skipping signal tests on windows")
-	}
-	if !canExec {
-		t.Skipf("skipping test needing subprocesses on %s", runtime.GOOS)
-	}
-	tests := []struct {
-		signal os.Signal
-		want   error
-	}{
-		{syscall.SIGINT, interp.ExitStatus(130)},  // 128 + 2
-		{syscall.SIGKILL, interp.ExitStatus(137)}, // 128 + 9
-		{syscall.SIGTERM, interp.ExitStatus(143)}, // 128 + 15
-	}
-
-	// pid_and_hang is implemented in TestMain; we use it to have the
-	// interpreter spawn a process, and easily grab its PID to send it a
-	// signal directly. The program prints its PID and hangs forever.
-	file := parse(t, nil, "GOSH_CMD=pid_and_hang $GOSH_PROG")
-	for _, test := range tests {
-		t.Run(fmt.Sprintf("signal-%d", test.signal), func(t *testing.T) {
-			t.Parallel()
-
-			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-			defer cancel()
-
-			outReader, outWriter := io.Pipe()
-			stderr := new(bytes.Buffer)
-			r, err := interp.New(interp.StdIO(nil, outWriter, stderr))
-			qt.Assert(t, qt.IsNil(err))
-			errch := make(chan error, 1)
-			go func() {
-				errch <- r.Run(ctx, file)
-				outWriter.Close()
-			}()
-
-			br := bufio.NewReader(outReader)
-			line, err := br.ReadString('\n')
-			if err != nil {
-				t.Fatal(err)
-			}
-			pid, err := strconv.Atoi(strings.TrimSpace(line))
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			proc, err := os.FindProcess(pid)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := proc.Signal(test.signal); err != nil {
-				t.Fatal(err)
-			}
-			if got := <-errch; got != test.want {
-				t.Fatalf("want error %v, got %v. stderr: %s", test.want, got, stderr)
-			}
-		})
-	}
-}
-
-// When a background statement amounts to starting one external program via
-// the default exec handler, $! expands to its real process ID, and wait
-// accepts it. Note that other tests use exec handler middleware, which keeps
-// the fake "gN" PIDs.
-func TestBackgroundRealPID(t *testing.T) {
-	t.Parallel()
-	if runtime.GOOS == "windows" {
-		t.Skip("needs a Unix shell to print the child's PID")
-	}
-	if !canExec {
-		t.Skipf("skipping test needing subprocesses on %s", runtime.GOOS)
-	}
-
-	file := parse(t, nil, "sh -c 'echo child=$$' & pid=$!; wait $pid; echo shell=$pid")
-	got := runOutput(t, file)
-	var child, shell int
-	if n, err := fmt.Sscanf(got, "child=%d\nshell=%d\n", &child, &shell); n != 2 || err != nil {
-		t.Fatalf("unexpected output: %q", got)
-	}
-	if child != shell {
-		t.Fatalf("child PID %d does not match $! %d", child, shell)
-	}
-}
-
-// A background statement with a redirection must not delay the parent shell:
-// here, opening the FIFO for writing blocks until the parent runs a reader.
-func TestBackgroundRedirFIFO(t *testing.T) {
-	t.Parallel()
-	if runtime.GOOS == "windows" {
-		t.Skip("needs mkfifo")
-	}
-	if !canExec {
-		t.Skipf("skipping test needing subprocesses on %s", runtime.GOOS)
-	}
-
-	file := parse(t, nil, "mkfifo p; echo hi >p & pid=$!; cat p; wait $pid")
-	qt.Assert(t, qt.Equals(runOutput(t, file), "hi\n"))
 }
 
 // execStall returns an exec handler which blocks until the context is
