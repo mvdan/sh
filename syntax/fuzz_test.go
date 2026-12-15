@@ -83,8 +83,10 @@ func FuzzParsePrint(f *testing.F) {
 			uint8(0), false, false, false, false, false, false, false, false)
 	}
 
-	for _, test := range printTests {
-		add(test.in, LangBash, "")
+	for _, table := range printTables {
+		for _, test := range table.cases {
+			add(test.in, table.variant(), "")
+		}
 	}
 	for _, test := range fileTests {
 		for _, in := range test.inputs {
