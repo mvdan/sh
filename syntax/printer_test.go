@@ -260,6 +260,7 @@ var printTables = []printTable{
 		},
 		{"`\nfoo $bar#baz\n`", "$(\n\tfoo $bar#baz\n)"},
 		samePrint(`$("foo"#bar)#bar`),
+		samePrint("${ } ${| }"),
 	}},
 	{name: "Quotes", cases: []printCase{
 		samePrint("a 'b\nb' c"),
@@ -1346,6 +1347,7 @@ var printTables = []printTable{
 		// An empty block must not become the command `{}`.
 		samePrint("{ }"),
 		{"f() { }", "f(){ }"},
+		samePrint("${ } ${| }"),
 	}},
 	// Formatting which only arises with Bats syntax.
 	{name: "Bats", lang: LangBats, cases: []printCase{

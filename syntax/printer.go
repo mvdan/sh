@@ -1240,6 +1240,11 @@ func (p *Printer) cmdSubst(cs *CmdSubst) {
 		}
 		p.nestedStmts(cs.Stmts, cs.Last, cs.Right)
 		p.wantSpace = spaceNotRequired
+		if len(cs.Stmts) == 0 && !p.wantsNewline(cs.Right, false) {
+			// Bash and mksh reject `${;}`.
+			p.space()
+			p.wroteSemi = true
+		}
 		p.semiRsrv("}", cs.Right)
 	// Special case: `# inline comment`
 	case cs.Backquotes && len(cs.Stmts) == 0 &&
