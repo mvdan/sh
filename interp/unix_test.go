@@ -9,7 +9,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -25,6 +24,7 @@ import (
 	"github.com/creack/pty"
 	"github.com/go-quicktest/qt"
 	"mvdan.cc/sh/v3/expand"
+	"mvdan.cc/sh/v3/internal/testenv"
 	"mvdan.cc/sh/v3/interp"
 )
 
@@ -64,12 +64,9 @@ func TestRunnerTerminalStdIO(t *testing.T) {
 
 			r, err := interp.New(interp.StdIO(secondaryReader, secondary, secondary))
 			qt.Assert(t, qt.IsNil(err))
-			go func() {
-				// To mimic [os/exec.Cmd.Start], use a goroutine.
-				if err := r.Run(context.Background(), file); err != nil {
-					t.Error(err)
-				}
-			}()
+			// To mimic [os/exec.Cmd.Start], use a goroutine.
+			errc := make(chan error, 1)
+			go func() { errc <- r.Run(runCtx(t), file) }()
 
 			got, err := bufio.NewReader(primary).ReadString('\n')
 			if err != nil {
@@ -78,6 +75,7 @@ func TestRunnerTerminalStdIO(t *testing.T) {
 			if got != test.want {
 				t.Fatalf("\nwant: %q\ngot:  %q", test.want, got)
 			}
+			qt.Assert(t, qt.IsNil(<-errc))
 			if closer, ok := secondary.(io.Closer); ok {
 				if err := closer.Close(); err != nil {
 					t.Fatal(err)
@@ -138,7 +136,7 @@ func TestRunnerTerminalExec(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
-			cmd := exec.Command(os.Getenv("GOSH_PROG"),
+			cmd := testenv.Command(runCtx(t), os.Getenv("GOSH_PROG"),
 				"for n in 0 1 2 3; do if [[ -t $n ]]; then echo -n $n; fi; done; echo end")
 			primary := test.start(t, cmd)
 
@@ -176,7 +174,7 @@ func TestExecETXTBSY(t *testing.T) {
 	// mimicking a concurrent fork inheriting the fd before its exec;
 	// see https://go.dev/issue/22315. Executing the script fails with ETXTBSY
 	// until the child exits, which happens once we close its stdin.
-	holder := exec.Command("cat")
+	holder := testenv.Command(runCtx(t), "cat")
 	holderStdin, err := holder.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -191,17 +189,7 @@ func TestExecETXTBSY(t *testing.T) {
 	}
 
 	time.AfterFunc(100*time.Millisecond, func() { holderStdin.Close() })
-	var buf bytes.Buffer
-	r, err := interp.New(interp.StdIO(nil, &buf, &buf))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := r.Run(context.Background(), parse(t, nil, path)); err != nil {
-		t.Fatal(err)
-	}
-	if got := buf.String(); got != "foo\n" {
-		t.Fatalf("want %q, got %q", "foo\n", got)
-	}
+	qt.Assert(t, qt.Equals(runOutput(t, parse(t, nil, path)), "foo\n"))
 }
 
 func TestRunnerCommandProcSubst(t *testing.T) {
@@ -327,100 +315,57 @@ func TestExecMiddlewareInheritedFiles(t *testing.T) {
 	}
 }
 
+// readyBuffer calls onReady when the program writes "ready".
 type readyBuffer struct {
-	buf       bytes.Buffer
-	seenReady sync.WaitGroup
+	buf     bytes.Buffer
+	onReady func()
 }
 
 func (b *readyBuffer) Write(p []byte) (n int, err error) {
 	if string(p) == "ready\n" {
-		b.seenReady.Done()
+		b.onReady()
 		return len(p), nil
 	}
 	return b.buf.Write(p)
 }
 
 func TestKillTimeout(t *testing.T) {
-	if testing.Short() {
-		t.Skip("sleeps and timeouts are slow")
-	}
 	t.Parallel()
 
+	// The programs are implemented in TestMain.
 	tests := []struct {
-		src         string
-		want        string
+		name        string
+		prog        string
 		killTimeout time.Duration
-		forcedKill  bool
+		want        string
 	}{
-		// killed immediately
-		{
-			`sh -c "trap 'echo trapped; exit 0' INT; echo ready; for i in \$(seq 1 100); do sleep 0.01; done"`,
-			"",
-			-1,
-			true,
-		},
-		// interrupted first, and stops itself in time
-		{
-			`sh -c "trap 'echo trapped; exit 0' INT; echo ready; for i in \$(seq 1 100); do sleep 0.01; done"`,
-			"trapped\n",
-			time.Second,
-			false,
-		},
-		// interrupted first, but does not stop itself in time
-		{
-			`sh -c "trap 'echo trapped; for i in \$(seq 1 100); do sleep 0.01; done' INT; echo ready; for i in \$(seq 1 100); do sleep 0.01; done"`,
-			"trapped\n",
-			20 * time.Millisecond,
-			true,
-		},
+		{"KilledRightAway", "interrupt_exit", -1, ""},
+		{"InterruptedAndExits", "interrupt_exit", runnerRunTimeout, "trapped\n"},
+		{"InterruptIgnored", "interrupt_ignore", time.Millisecond, ""},
 	}
-
 	for _, test := range tests {
-		t.Run("", func(t *testing.T) {
+		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			file := parse(t, nil, test.src)
-			attempt := 0
-			for {
-				var rbuf readyBuffer
-				rbuf.seenReady.Add(1)
-				ctx, cancel := context.WithCancel(t.Context())
-				r, err := interp.New(
-					interp.StdIO(nil, &rbuf, &rbuf),
-					interp.ExecHandler(interp.DefaultExecHandler(test.killTimeout)),
-				)
-				if err != nil {
-					t.Fatal(err)
-				}
-				go func() {
-					rbuf.seenReady.Wait()
-					cancel()
-				}()
-				err = r.Run(ctx, file)
-				if test.forcedKill {
-					if _, ok := errors.AsType[interp.ExitStatus](err); ok || err == nil {
-						t.Error("command was not force-killed")
-					}
-				} else {
-					if err != nil && err != context.Canceled && err != context.DeadlineExceeded {
-						t.Errorf("execution errored: %v", err)
-					}
-				}
-				got := rbuf.buf.String()
-				if got != test.want {
-					if attempt < 3 && got == "" && test.killTimeout > 0 {
-						attempt++
-						test.killTimeout *= 2
-						continue
-					}
-					t.Fatalf("want:\n%s\ngot:\n%s", test.want, got)
-				}
-				break
-			}
+			file := parse(t, nil, "GOSH_CMD="+test.prog+" $GOSH_PROG")
+			ctx, cancel := context.WithCancel(runCtx(t))
+			rbuf := readyBuffer{onReady: cancel}
+			r, err := interp.New(
+				interp.StdIO(nil, &rbuf, &rbuf),
+				interp.ExecHandlers(func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+					return interp.DefaultExecHandler(test.killTimeout)
+				}),
+			)
+			qt.Assert(t, qt.IsNil(err))
+			// Run returning at all means that a hanging program was killed.
+			qt.Assert(t, qt.ErrorIs(r.Run(ctx, file), context.Canceled))
+			qt.Assert(t, qt.Equals(rbuf.buf.String(), test.want))
 		})
 	}
 }
 
 func TestKillSignal(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		signal os.Signal
 		want   error
@@ -438,9 +383,7 @@ func TestKillSignal(t *testing.T) {
 		t.Run(fmt.Sprintf("signal-%d", test.signal), func(t *testing.T) {
 			t.Parallel()
 
-			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-			defer cancel()
-
+			ctx := runCtx(t)
 			outReader, outWriter := io.Pipe()
 			stderr := new(bytes.Buffer)
 			r, err := interp.New(interp.StdIO(nil, outWriter, stderr))
@@ -453,24 +396,14 @@ func TestKillSignal(t *testing.T) {
 
 			br := bufio.NewReader(outReader)
 			line, err := br.ReadString('\n')
-			if err != nil {
-				t.Fatal(err)
-			}
+			qt.Assert(t, qt.IsNil(err))
 			pid, err := strconv.Atoi(strings.TrimSpace(line))
-			if err != nil {
-				t.Fatal(err)
-			}
+			qt.Assert(t, qt.IsNil(err))
 
 			proc, err := os.FindProcess(pid)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := proc.Signal(test.signal); err != nil {
-				t.Fatal(err)
-			}
-			if got := <-errch; got != test.want {
-				t.Fatalf("want error %v, got %v. stderr: %s", test.want, got, stderr)
-			}
+			qt.Assert(t, qt.IsNil(err))
+			qt.Assert(t, qt.IsNil(proc.Signal(test.signal)))
+			qt.Assert(t, qt.Equals(<-errch, test.want), qt.Commentf("stderr: %s", stderr))
 		})
 	}
 }
@@ -510,35 +443,17 @@ func TestCancelBlockedStdinRead(t *testing.T) {
 			t.Parallel()
 			file := parse(t, nil, in)
 			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
-			// Make the linter happy, even though we deliberately wait for the timeout.
 			defer cancel()
 
 			stdinRead, stdinWrite, err := os.Pipe()
-			if err != nil {
-				t.Fatalf("Error calling os.Pipe: %v", err)
-			}
-			defer func() {
-				stdinWrite.Close()
-				stdinRead.Close()
-			}()
+			qt.Assert(t, qt.IsNil(err))
+			defer stdinRead.Close()
+			defer stdinWrite.Close()
 			r, err := interp.New(interp.StdIO(stdinRead, nil, nil))
 			qt.Assert(t, qt.IsNil(err))
-			now := time.Now()
-			errChan := make(chan error)
-			go func() {
-				errChan <- r.Run(ctx, file)
-			}()
-
-			timeout := 500 * time.Millisecond
-			select {
-			case err := <-errChan:
-				if err == nil || err.Error() != "exit status 1" || ctx.Err() != context.DeadlineExceeded {
-					t.Fatalf("'read x' did not timeout correctly; err: %v, ctx.Err(): %v; dur: %v",
-						err, ctx.Err(), time.Since(now))
-				}
-			case <-time.After(timeout):
-				t.Fatalf("program was not killed in %s", timeout)
-			}
+			// Run returning at all means that the read was cancelled.
+			qt.Assert(t, qt.ErrorMatches(r.Run(ctx, file), "exit status 1"))
+			qt.Assert(t, qt.ErrorIs(ctx.Err(), context.DeadlineExceeded))
 		})
 	}
 }

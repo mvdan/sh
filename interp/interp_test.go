@@ -12,6 +12,7 @@ import (
 	"math/bits"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -98,7 +99,7 @@ let i=(2 + 3)
 
 func TestMain(m *testing.M) {
 	if os.Getenv("GOSH_PROG") != "" {
-		switch os.Getenv("GOSH_CMD") {
+		switch cmd := os.Getenv("GOSH_CMD"); cmd {
 		case "exit_0":
 			os.Exit(0)
 		case "exit_5":
@@ -111,6 +112,19 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		case "pid_and_hang":
 			fmt.Println(os.Getpid())
+			time.Sleep(time.Hour)
+			os.Exit(0)
+		case "interrupt_exit":
+			// Print "ready" once interrupts are handled, and "trapped" on one.
+			sigs := make(chan os.Signal, 1)
+			signal.Notify(sigs, os.Interrupt)
+			fmt.Println("ready")
+			<-sigs
+			fmt.Println("trapped")
+			os.Exit(0)
+		case "interrupt_ignore":
+			signal.Ignore(os.Interrupt)
+			fmt.Println("ready")
 			time.Sleep(time.Hour)
 			os.Exit(0)
 		case "foo_null_bar":
@@ -7817,19 +7831,9 @@ func TestRunnerContext(t *testing.T) {
 			cancel()
 			r, err := interp.New()
 			qt.Assert(t, qt.IsNil(err))
-			errChan := make(chan error)
-			go func() {
-				errChan <- r.Run(ctx, file)
-			}()
-
-			timeout := 500 * time.Millisecond
-			select {
-			case err := <-errChan:
-				if err != nil && err != ctx.Err() {
-					t.Fatal("Runner did not use ctx.Err()")
-				}
-			case <-time.After(timeout):
-				t.Fatalf("program was not killed in %s", timeout)
+			// Run returning at all means that the program was stopped.
+			if err := r.Run(ctx, file); err != nil {
+				qt.Assert(t, qt.Equals(err, ctx.Err()))
 			}
 		})
 	}

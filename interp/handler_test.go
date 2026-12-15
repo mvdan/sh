@@ -16,7 +16,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
-	"time"
 
 	"github.com/go-quicktest/qt"
 	"mvdan.cc/sh/v3/interp"
@@ -899,11 +898,12 @@ func TestBackgroundContext(t *testing.T) {
 			jobsCtx, stopJobs := context.WithCancel(t.Context())
 			defer stopJobs()
 			started := make(chan struct{})
-			var finished, sawValue atomic.Bool
+			var finished atomic.Bool
+			var jobCtx context.Context // set before started is closed
 			runner, err := interp.New(
 				interp.ExecHandlers(func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 					return func(ctx context.Context, args []string) error {
-						sawValue.Store(ctx.Value(ctxKey{}) == "run")
+						jobCtx = ctx
 						return next(ctx, args)
 					}
 				}, execStall(started, &finished)),
@@ -928,9 +928,8 @@ func TestBackgroundContext(t *testing.T) {
 			if test.reset {
 				runner.Reset()
 			}
-			time.Sleep(10 * time.Millisecond) // give a wrongly cancelled job time to finish
-			qt.Assert(t, qt.IsFalse(finished.Load()))
-			qt.Assert(t, qt.IsTrue(sawValue.Load()))
+			qt.Assert(t, qt.IsNil(jobCtx.Err()))
+			qt.Assert(t, qt.Equals(jobCtx.Value(ctxKey{}), any("run")))
 
 			stopJobs()
 			runner.WaitBackground()
