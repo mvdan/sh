@@ -67,6 +67,10 @@ func extNegatedMatcher(pat string, mode pattern.Mode, groups []pattern.NegExtGlo
 	if err != nil {
 		return nil, err
 	}
+	// Only a closed group adds a capture; an unclosed one is literal.
+	if outer.NumSubexp() != 1 {
+		return nil, errNotFixed
+	}
 
 	// Use @(inner) to compile the pattern list, then negate the match.
 	inner := pat[g.Start+len("!(") : g.End-len(")")]
@@ -92,20 +96,11 @@ func extNegatedMatcher(pat string, mode pattern.Mode, groups []pattern.NegExtGlo
 
 var errNotFixed = errors.New("extglob !(...) is only supported with a fixed prefix and suffix")
 
-// fixedRegexp is like [pattern.Regexp] with only the case sensitivity of mode,
-// failing if pat has any wildcards or extended operator groups.
+// fixedRegexp is like [pattern.Regexp] with extended operators and only the
+// case sensitivity of mode, failing if pat has any wildcards.
 func fixedRegexp(pat string, mode pattern.Mode) (string, error) {
-	mode &= pattern.NoGlobCase
 	if pattern.HasMeta(pat, 0) {
 		return "", errNotFixed
 	}
-	expr, err := pattern.Regexp(pat, mode)
-	if err != nil {
-		return "", err
-	}
-	// Only a closed group changes the expression; an unclosed one is literal.
-	if extExpr, err := pattern.Regexp(pat, mode|pattern.ExtendedOperators); err != nil || extExpr != expr {
-		return "", errNotFixed
-	}
-	return expr, nil
+	return pattern.Regexp(pat, mode&pattern.NoGlobCase|pattern.ExtendedOperators)
 }

@@ -107,8 +107,10 @@ func Regexp(pat string, mode Mode) (string, error) {
 		if err := regexpNext(&sb, &sl, mode); err == io.EOF {
 			break
 		} else if err == errUnclosed {
-			// The group is now marked as unclosed; reparse it as literal text.
-			sl.i = start
+			// Like Bash, an unclosed group and the rest of the pattern
+			// are literal text, with invalid UTF-8 as U+FFFD.
+			sb.WriteString(regexp.QuoteMeta(string([]rune(pat[start:]))))
+			break
 		} else if err != nil {
 			negErr, ok := err.(*NegExtGlobError)
 			if !ok {
@@ -139,16 +141,14 @@ type stringLexer struct {
 
 	depth int // nested extended operator groups
 
-	// unclosed holds the positions of extended operator groups and bracket
-	// expressions which reach the end of the pattern, so that reparsing
-	// them as literal text does not scan the rest of the pattern again
-	// for each one.
+	// unclosed holds the positions of bracket expressions which reach
+	// the end of the pattern, so that reparsing them as literal text
+	// does not scan the rest of the pattern again for each one.
 	unclosed map[int]bool
 }
 
 // errUnclosed is returned by an extended operator group which reaches the end
-// of the pattern, so that the groups enclosing it know that they will as well,
-// as reparsing it as literal text would scan the same tokens to the end.
+// of the pattern, so that the groups enclosing it are unclosed as well.
 var errUnclosed = errors.New("unclosed group")
 
 // errNestedNegation is returned for a !(...) group within another group,
@@ -204,15 +204,11 @@ func regexpNext(sb *strings.Builder, sl *stringLexer, mode Mode) error {
 				break
 			}
 			start := sl.i - 1 // position of the operator
-			if sl.unclosed[start] {
-				break
-			}
 			if sl.depth >= maxGroupNesting {
 				return &SyntaxError{msg: fmt.Sprintf("extended pattern nesting is deeper than %d levels", maxGroupNesting)}
 			}
 			sl.depth++
-			// Build the group separately; like Bash, an unclosed group
-			// is not an extended operator, so it is reparsed as literal text.
+			// Build the group separately, as an unclosed group is literal text.
 			var gsb strings.Builder
 			gsb.WriteRune(sl.next()) // (
 			nestedNeg := false
@@ -237,10 +233,6 @@ func regexpNext(sb *strings.Builder, sl *stringLexer, mode Mode) error {
 					continue
 				}
 				if err != nil {
-					sl.depth--
-					if err == errUnclosed {
-						sl.markUnclosed(start)
-					}
 					return err
 				}
 			}

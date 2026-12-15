@@ -302,8 +302,8 @@ var regexpTests = []struct {
 	{pat: `[!a[:space:]0-9]`, want: `(?s)[^a[:space:]0-9]`},
 	{pat: `[a[:digit]]`, wantErr: `^invalid bracket expression: \[\[: was not matched with a closing :\]$`},
 	{pat: `[[:`, wantErr: `^invalid bracket expression: \[\[: was not matched with a closing :\]$`},
-	// Like Bash, an unclosed extended operator group is literal text,
-	// and the operator is parsed as a regular character.
+	// Like Bash, an unclosed extended operator group and the rest of the
+	// pattern are literal text.
 	{
 		pat: `@(a`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^@\(a$`,
 		mustMatch:    []string{"@(a"},
@@ -320,31 +320,29 @@ var regexpTests = []struct {
 		mustNotMatch: []string{"a", `b\`},
 	},
 	{
-		pat: `@(a|*`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^@\(a\|.*$`,
-		mustMatch: []string{"@(a|*", "@(a|xyz"},
-		bashDiff:  "bash matches an unclosed group and the rest of the pattern literally",
+		pat: `@(a|*`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^@\(a\|\*$`,
+		mustMatch:    []string{"@(a|*"},
+		mustNotMatch: []string{"@(a|xyz"},
 	},
 	{
-		pat: `@(a|b\*`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^@\(a\|b\*$`,
-		mustMatch:    []string{"@(a|b*"},
-		mustNotMatch: []string{`@(a|b\*`},
-		bashDiff:     "bash matches an unclosed group and the rest of the pattern literally",
+		pat: `@(a|b\*`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^@\(a\|b\\\*$`,
+		mustMatch:    []string{`@(a|b\*`},
+		mustNotMatch: []string{"@(a|b*"},
 	},
 	{
-		pat: `x*(a)y*(b`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^x(a)*y.*\(b$`,
-		mustMatch: []string{"xaay*(b", "xy*(b", "xyz(b"},
-		bashDiff:  "bash matches an unclosed group and the rest of the pattern literally",
+		pat: `x*(a)y*(b`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^x(a)*y\*\(b$`,
+		mustMatch:    []string{"xaay*(b", "xy*(b"},
+		mustNotMatch: []string{"xyz(b"},
 	},
 	{
 		pat: `x@(A`, mode: pattern.ExtendedOperators | pattern.EntireString | pattern.NoGlobCase, want: `(?si)^x@\(A$`,
 		mustMatch: []string{"X@(A", "x@(a"},
-		bashDiff:  "bash matches an unclosed group and the rest of the pattern literally",
+		bashDiff:  "bash matches an unclosed group case-sensitively",
 	},
 	{
-		pat: `*(a`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^.*\(a$`,
-		mustMatch:    []string{"(a", "foo(a"},
-		mustNotMatch: []string{"a"},
-		bashDiff:     "bash matches an unclosed group and the rest of the pattern literally",
+		pat: `*(a`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^\*\(a$`,
+		mustMatch:    []string{"*(a"},
+		mustNotMatch: []string{"(a", "foo(a", "a"},
 	},
 	{pat: `+(`, mode: pattern.ExtendedOperators, want: `(?s)\+\(`},
 	{pat: `!(a`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^!\(a$`},
@@ -353,8 +351,9 @@ var regexpTests = []struct {
 		wantErr: `^extglob !\(\.\.\.\) is not supported in this scenario$`,
 	},
 	{
-		pat: `@(!(a)`, mode: pattern.ExtendedOperators | pattern.EntireString,
-		wantErr: `^extglob !\(\.\.\.\) is not supported in this scenario$`,
+		pat: `@(!(a)`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^@\(!\(a\)$`,
+		mustMatch:    []string{"@(!(a)"},
+		mustNotMatch: []string{"b"},
 	},
 	{
 		pat: `@(!(a))`, mode: pattern.ExtendedOperators | pattern.EntireString,
@@ -365,10 +364,9 @@ var regexpTests = []struct {
 		wantErr: `^extglob !\(\.\.\.\) within another group is not supported$`,
 	},
 	{
-		pat: `@(a|@(b)`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^@\(a\|(b)$`,
-		mustMatch:    []string{"@(a|b"},
-		mustNotMatch: []string{"a", "b"},
-		bashDiff:     "bash matches an unclosed group and the rest of the pattern literally",
+		pat: `@(a|@(b)`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^@\(a\|@\(b\)$`,
+		mustMatch:    []string{"@(a|@(b)"},
+		mustNotMatch: []string{"@(a|b", "a", "b"},
 	},
 	{
 		pat: strings.Repeat("@(", 100) + strings.Repeat(")", 100), mode: pattern.ExtendedOperators,
@@ -383,14 +381,14 @@ var regexpTests = []struct {
 		wantErr: `^extended pattern nesting is deeper than 1000 levels$`,
 	},
 	{
-		pat: `@(a|@(b|@(c)`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^@\(a\|@\(b\|(c)$`,
-		mustMatch: []string{"@(a|@(b|c"},
-		bashDiff:  "bash matches an unclosed group and the rest of the pattern literally",
+		pat: `@(a|@(b|@(c)`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^@\(a\|@\(b\|@\(c\)$`,
+		mustMatch:    []string{"@(a|@(b|@(c)"},
+		mustNotMatch: []string{"@(a|@(b|c"},
 	},
 	{
-		pat: `@(@(a)|@(b`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^@\((a)\|@\(b$`,
-		mustMatch: []string{"@(a|@(b"},
-		bashDiff:  "bash matches an unclosed group and the rest of the pattern literally",
+		pat: `@(@(a)|@(b`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^@\(@\(a\)\|@\(b$`,
+		mustMatch:    []string{"@(@(a)|@(b"},
+		mustNotMatch: []string{"@(a|@(b"},
 	},
 	{
 		pat: `@(@(a)|@(b))`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^((a)|(b))$`,
