@@ -1545,6 +1545,13 @@ var printTables = []printTable{
 		samePrint("a \\\n\tb \\\n\tc \\\n\t# EOC"),
 		samePrint("a \\\n\t| b \\\n\t| c \\\n\t# EOC"),
 	}},
+	// Continuation lines are indented by the indentation width.
+	{name: "BinaryNextLineIndent2", opts: []PrinterOption{BinaryNextLine(true), Indent(2)}, cases: []printCase{
+		{"{\nfoo &&\nbar |\nbaz\n}", "{\n  foo \\\n    && bar \\\n    | baz\n}"},
+		{"if a \\\n&& b; then\nc \\\n|| d\nfi", "if a \\\n  && b; then\n  c \\\n    || d\nfi"},
+		samePrint("f() {\n  x=$(a \\\n    && b)\n}"),
+		{"{\n[[ a &&\nb ]]\n}", "{\n  [[ a\n    && b ]]\n}"},
+	}},
 	{name: "SwitchCaseIndent", opts: []PrinterOption{SwitchCaseIndent(true)}, cases: []printCase{
 		{
 			"case $i in\n1)\nfoo\n;;\nesac",
@@ -1567,6 +1574,13 @@ var printTables = []printTable{
 		{
 			"case a in\nb) foo;; #c1\nesac #c2",
 			"case a in\n\tb) foo ;; #c1\nesac #c2",
+		},
+	}},
+	{name: "SwitchCaseIndentIndent2", opts: []PrinterOption{SwitchCaseIndent(true), Indent(2)}, cases: []printCase{
+		{"case $i in\n1)\nfoo\n;;\n2) bar;;\nesac", "case $i in\n  1)\n    foo\n    ;;\n  2) bar ;;\nesac"},
+		{
+			"{\ncase a in\nb) case c in d) e ;;\nesac ;;\nesac\n}",
+			"{\n  case a in\n    b) case c in d) e ;;\n    esac ;;\n  esac\n}",
 		},
 	}},
 	{name: "FunctionNextLine", opts: []PrinterOption{FunctionNextLine(true)}, cases: []printCase{
@@ -1690,6 +1704,11 @@ var printTables = []printTable{
 			"a=$(foo() {\n\tbar\n})",
 			"a=$(foo()\n{\n\tbar\n})",
 		},
+	}},
+	{name: "BlockNextLineIndent2", opts: []PrinterOption{BlockNextLine(true), Indent(2)}, cases: []printCase{
+		{"f() { a; b; }", "f()\n{\n  a\n  b\n}"},
+		{"if a; then\nb\nelif c; then\nd\nfi", "if a\nthen\n  b\nelif c\nthen\n  d\nfi"},
+		{"{\nfor i in 1 2; do\nb\ndone\n}", "{\n  for i in 1 2\n  do\n    b\n  done\n}"},
 	}},
 	{name: "SpaceRedirects", opts: []PrinterOption{SpaceRedirects(true)}, cases: []printCase{
 		samePrint("echo foo bar > f"),
