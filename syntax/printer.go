@@ -405,6 +405,10 @@ type Printer struct {
 
 	// pendingHdocs is the list of pending heredocs to write.
 	pendingHdocs []*Redirect
+
+	// inSubst is set within a command or process substitution,
+	// whose heredoc bodies must end before its closing token.
+	inSubst bool
 }
 
 func (p *Printer) reset() {
@@ -424,6 +428,7 @@ func (p *Printer) reset() {
 	p.escapeArithmNewlines = false
 	p.letArithm = false
 	p.pendingHdocs = p.pendingHdocs[:0]
+	p.inSubst = false
 }
 
 func (p *Printer) spaces(n uint) {
@@ -464,7 +469,8 @@ func (p *Printer) wantsNewline(pos Pos, escapingNewline bool) bool {
 		// The newline is optional, and singleLine skips it.
 		// Don't skip if there are any pending comments,
 		// as that might move them further down to the wrong place.
-		return false
+		// A substitution's heredoc bodies must end before it does.
+		return !escapingNewline && p.inSubst && len(p.pendingHdocs) > 0
 	}
 	if escapingNewline && p.minify {
 		return false
@@ -734,10 +740,10 @@ func (p *Printer) flushHeredocs() {
 // heredocs as its newlines cannot start their bodies, as in
 // `cat <<EOF | tee $(a; b)`.
 func (p *Printer) holdHeredocs(f func()) {
-	outer := p.pendingHdocs
-	p.pendingHdocs = nil
+	outer, outerSubst := p.pendingHdocs, p.inSubst
+	p.pendingHdocs, p.inSubst = nil, true
 	f()
-	p.pendingHdocs = append(outer, p.pendingHdocs...)
+	p.pendingHdocs, p.inSubst = append(outer, p.pendingHdocs...), outerSubst
 }
 
 // hasUnclosedHdoc reports whether s has a heredoc without its closing word.

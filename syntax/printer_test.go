@@ -2150,19 +2150,31 @@ func TestPrintSingleLine(t *testing.T) {
 			"<<-EOF\n\t$(a\n\tb)\nEOF",
 			"<<-EOF\n\t$(a; b)\nEOF",
 		},
-		// The bodies of heredocs within a substitution
-		// are dropped or moved after it.
+		// The bodies of heredocs within a substitution end before it does.
 		{
 			"f <<-A\n\ta $(\n\t\tg <<-B\n\t\t\tb1\n\t\t\tb2\n\t\tB\n\t)\nA",
-			"f <<-A\n\ta $(g <<-B)\nA",
+			"f <<-A\n\ta $(g <<-B\n\t\tb1\n\t\tb2\n\tB\n\t)\nA",
 		},
 		{
 			"x <<-A\n\t$(cat <<-B\n\tfoo\n\tB\n\t)\nA\nfoo",
-			"x <<-A; foo\n\t$(cat <<-B)\nA",
+			"x <<-A; foo\n\t$(cat <<-B\n\t\tfoo\n\tB\n\t)\nA",
 		},
 		{
 			"echo $(cat <<EOF\nfoo\nEOF\n); bar",
-			"echo $(cat <<EOF); bar\nfoo\nEOF",
+			"echo $(cat <<EOF\nfoo\nEOF\n); bar",
+		},
+		// Redirects after a heredoc stay on its line.
+		{
+			"echo $(cat <<EOF >out\nfoo\nEOF\n)",
+			"echo $(cat <<EOF >out\nfoo\nEOF\n)",
+		},
+		{
+			"echo $(cat <<A <<B\na\nA\nb\nB\n)",
+			"echo $(cat <<A <<B\na\nA\nb\nB\n)",
+		},
+		{
+			"<<EOF1\n$(\n\t<<EOF2\ninner\nEOF2\n)\nEOF1",
+			"<<EOF1\n$(<<EOF2\ninner\nEOF2\n)\nEOF1",
 		},
 	}
 	parser := NewParser(KeepComments(true))
