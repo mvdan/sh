@@ -1380,15 +1380,15 @@ var runTests = []runTest{
 	// A count which is not positive fails and breaks out of all loops.
 	{
 		"for i in 1 2; do for j in a b; do break 0; echo no; done; echo no; done; echo $?",
-		"no\nno\nno\nno\nno\nno\n0\n #IGNORE the count is not checked",
+		"break: 0: loop count out of range\n1\n #JUSTERR",
 	},
 	{
 		"for i in 1 2; do for j in a b; do continue -3; echo no; done; echo no; done; echo $?",
-		"no\nno\nno\nno\nno\nno\n0\n #IGNORE the count is not checked",
+		"continue: -3: loop count out of range\n1\n #JUSTERR",
 	},
 	{
 		"f() { for j in a b; do break 0; done; echo $?; }; for i in 1 2; do f; done",
-		"0\n0\n #IGNORE the count is not checked",
+		"break: 0: loop count out of range\n1\nbreak: 0: loop count out of range\n1\n #JUSTERR",
 	},
 	{
 		"for ((i=0; i<3; i++)); do echo $i; done",

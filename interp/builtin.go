@@ -413,6 +413,11 @@ dispatch:
 				return failf(2, "usage: %s [n]\n", name)
 			}
 		}
+		if n <= 0 {
+			// Like Bash, break out of all enclosing loops.
+			r.breakEnclosing = r.loopDepth
+			return failf(1, "%s: %s: loop count out of range\n", name, args[0])
+		}
 		// Like Bash, a count beyond the enclosing loops
 		// stops at the outermost one.
 		*enclosing = min(n, r.loopDepth)
