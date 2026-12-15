@@ -110,9 +110,9 @@ func TestPrintMksh(t *testing.T) {
 	}
 	minifier := NewPrinter(Minify(true))
 	for _, tc := range []printCase{
-		// An empty block becomes the command `{}`.
-		{"{ }", "{}"},
-		{"f() { }", "f(){}"},
+		// An empty block must not become the command `{}`.
+		samePrint("{ }"),
+		{"f() { }", "f(){ }"},
 	} {
 		t.Run("", func(t *testing.T) {
 			printTest(t, parser, minifier, tc.in, tc.want)

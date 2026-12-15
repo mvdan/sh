@@ -1759,6 +1759,10 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		// Forbid "foo()\n{ bar; }"
 		p.wantNewline = p.wantNewline || p.funcNextLine
 		p.nestedStmts(cmd.Stmts, cmd.Last, cmd.Rbrace)
+		if len(cmd.Stmts) == 0 && p.minify && !p.wantsNewline(cmd.Rbrace, false) {
+			// Keep an empty block like `{ }` from becoming the word `{}`.
+			p.space()
+		}
 		p.semiRsrv("}", cmd.Rbrace)
 	case *TryClause:
 		p.command(cmd.Try, nil)
