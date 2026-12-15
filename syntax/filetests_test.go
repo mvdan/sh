@@ -4,7 +4,9 @@
 package syntax
 
 import (
+	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -138,7 +140,7 @@ type fileTestCase struct {
 	flipConfirmSet LangVariant
 }
 
-func flipConfirm2(langSet LangVariant) func(*fileTestCase) {
+func flipConfirm(langSet LangVariant) func(*fileTestCase) {
 	return func(c *fileTestCase) { c.flipConfirmSet = langSet }
 }
 
@@ -181,8 +183,26 @@ func langFile(wantNode any, langSets ...LangVariant) func(*fileTestCase) {
 	}
 }
 
-func langErr2(wantErr string, langSets ...LangVariant) func(*fileTestCase) {
+func langErr(wantErr string, langSets ...LangVariant) func(*fileTestCase) {
 	return func(c *fileTestCase) { c.setForLangs(wantErr, langSets...) }
+}
+
+func init() {
+	// Each input should only be tested once per dialect.
+	seen := make(map[string]LangVariant)
+	for _, c := range slices.Concat(fileTests, fileTestsNoPrint) {
+		for lang := range langResolvedVariants.bits() {
+			if c.byLangIndex[lang.index()] == nil {
+				continue
+			}
+			for _, in := range c.inputs {
+				if lang.in(seen[in]) {
+					panic(fmt.Sprintf("duplicate input for %s: %q", lang, in))
+				}
+				seen[in] |= lang
+			}
+		}
+	}
 }
 
 var fileTests = []fileTestCase{
@@ -320,8 +340,8 @@ var fileTests = []fileTestCase{
 		[]string{"((foo" + strings.Repeat(" ", 2*bufSize) + ") )"},
 		printsAs("( (foo) )"),
 		langFile(subshell(stmt(subshell(litStmt("foo")))), LangPOSIX),
-		langErr2("1:1: reached `)` without matching `((` with `))`", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: reached `)` without matching `((` with `))`", LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm(LangBash|LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
 		[]string{"( ((foo)) )", "( ((foo)))"},
@@ -370,7 +390,7 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"else"},
-		langErr2("1:1: `else` can only be used in an `if`"),
+		langErr("1:1: `else` can only be used in an `if`"),
 	),
 	fileTest(
 		[]string{
@@ -495,7 +515,7 @@ var fileTests = []fileTestCase{
 			},
 			Unsigned: true,
 		}, LangMirBSDKorn),
-		langErr2("1:1: unsigned expressions are a mksh feature; tried parsing as LANG", LangBash),
+		langErr("1:1: unsigned expressions are a mksh feature; tried parsing as LANG", LangBash),
 	),
 	fileTest(
 		[]string{"$((# 1 + 2))", "$(( # 1 + 2 ))"},
@@ -507,7 +527,7 @@ var fileTests = []fileTestCase{
 			},
 			Unsigned: true,
 		}, LangMirBSDKorn),
-		langErr2("1:1: unsigned expressions are a mksh feature; tried parsing as LANG", LangBash),
+		langErr("1:1: unsigned expressions are a mksh feature; tried parsing as LANG", LangBash),
 	),
 	fileTest(
 		[]string{"((3#20))"},
@@ -520,7 +540,7 @@ var fileTests = []fileTestCase{
 			X:  litWord("1.2"),
 			Y:  litWord("0.3"),
 		}), LangZsh),
-		langErr2("1:4: floating point arithmetic is a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
+		langErr("1:4: floating point arithmetic is a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"$((abs(-5)))"},
@@ -528,7 +548,7 @@ var fileTests = []fileTestCase{
 			Name: lit("abs"),
 			Args: []ArithmExpr{&UnaryArithm{Op: Minus, X: litWord("5")}},
 		}), LangZsh),
-		langErr2("1:7: math function calls are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+		langErr("1:7: math function calls are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"$((atan(1.0, x) * 4))", "$(( atan( 1.0 ,x )*4 ))", "$((atan(\n1.0,\nx\n)*4))"},
@@ -701,7 +721,7 @@ var fileTests = []fileTestCase{
 			Loop: &WordIter{Names: lits("a", "b", "c")},
 			Do:   litStmts("foo"),
 		}, LangZsh),
-		langErr2("1:1: multi-name for loops are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+		langErr("1:1: multi-name for loops are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{
@@ -719,7 +739,7 @@ var fileTests = []fileTestCase{
 				word(litParamExp("b")),
 			)),
 		}, LangZsh),
-		langErr2("1:1: multi-name for loops are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+		langErr("1:1: multi-name for loops are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"for a b \\\n\tc in x; do foo; done"},
@@ -730,7 +750,7 @@ var fileTests = []fileTestCase{
 			},
 			Do: litStmts("foo"),
 		}, LangZsh),
-		langErr2("1:1: multi-name for loops are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+		langErr("1:1: multi-name for loops are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{
@@ -740,14 +760,25 @@ var fileTests = []fileTestCase{
 			"for i (a;b); do foo; done",
 			"for i (a b) { foo }",
 			"for i (a b) foo",
-			"foreach i (a b) foo; end",
-			"foreach i (a b) foo; e\\\nnd",
-			"foreach i (a b); do foo; done",
 		},
 		langFile(&ForClause{
 			Loop: &WordIter{Name: lit("i"), Items: litWords("a", "b")},
 			Do:   litStmts("foo"),
 		}, LangZsh),
+		langErr("1:1: `for foo` must be followed by `in`, `do`, `;`, or a newline", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+	),
+	fileTest(
+		[]string{
+			"foreach i (a b) foo; end",
+			"foreach i (a b) foo; e\\\nnd",
+			"foreach i (a b); do foo; done",
+		},
+		printsAs("for i (a b); do foo; done"),
+		langFile(&ForClause{
+			Loop: &WordIter{Name: lit("i"), Items: litWords("a", "b")},
+			Do:   litStmts("foo"),
+		}, LangZsh),
+		langErr("1:11: a command can only contain words and redirects; encountered `(`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
 	),
 	fileTest(
 		[]string{
@@ -886,6 +917,7 @@ var fileTests = []fileTestCase{
 			Cond: stmts(subshell(litStmt("a"))),
 			Do:   litStmts("b"),
 		}, LangZsh),
+		langErr("1:11: statements must be separated by &, ; or a newline", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
 	),
 	fileTest(
 		[]string{"while { a } b"},
@@ -1025,15 +1057,15 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"repeat 3 & foo"},
-		langErr2("1:10: `&` can only immediately follow a statement", LangZsh),
+		langErr("1:10: `&` can only immediately follow a statement", LangZsh),
 	),
 	fileTest(
 		[]string{"repeat 3 &| foo"},
-		langErr2("1:10: `&|` can only immediately follow a statement", LangZsh),
+		langErr("1:10: `&|` can only immediately follow a statement", LangZsh),
 	),
 	fileTest(
 		[]string{"repeat 3 &! foo"},
-		langErr2("1:10: `&!` can only immediately follow a statement", LangZsh),
+		langErr("1:10: `&!` can only immediately follow a statement", LangZsh),
 	),
 	fileTest(
 		[]string{"{ repeat 3; do; done; }", "{ repeat 3 }", "{ repeat 3; }"},
@@ -1096,7 +1128,7 @@ var fileTests = []fileTestCase{
 				word(litParamExp("i")),
 			)),
 		}, LangBash|LangZsh),
-		langErr2("1:5: c-style fors are a bash/zsh feature; tried parsing as LANG", LangPOSIX|LangMirBSDKorn),
+		langErr("1:5: c-style fors are a bash/zsh feature; tried parsing as LANG", LangPOSIX|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{
@@ -1170,12 +1202,12 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"select foo bar"},
-		langErr2("1:1: `select` loops are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirm2(LangPOSIX), // dash runs it as a command
+		langErr("1:1: `select` loops are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		flipConfirm(LangPOSIX), // dash runs it as a command
 	),
 	fileTest(
 		[]string{"select i in a; do b; done"},
-		langErr2("1:1: `select` loops are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:1: `select` loops are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
 		[]string{"echo select"},
@@ -1338,16 +1370,31 @@ var fileTests = []fileTestCase{
 		langFile(&Stmt{Cmd: litCall("foo"), Coprocess: true}, LangMirBSDKorn),
 	),
 	fileTest(
-		[]string{"foo |& bar", "foo|&bar"},
+		[]string{"foo |& bar"},
 		langFile(&BinaryCmd{
 			Op: PipeAll,
 			X:  litStmt("foo"),
 			Y:  litStmt("bar"),
-		}, LangBash|LangZsh),
+		}, LangBash|LangBats|LangZsh),
 		langFile([]*Stmt{
 			{Cmd: litCall("foo"), Coprocess: true},
 			litStmt("bar"),
 		}, LangMirBSDKorn),
+		langErr("1:5: `|` must be followed by a statement", LangPOSIX),
+	),
+	fileTest(
+		[]string{"foo|&bar"},
+		printsAs("foo |& bar"),
+		langFile(&BinaryCmd{
+			Op: PipeAll,
+			X:  litStmt("foo"),
+			Y:  litStmt("bar"),
+		}, LangBash|LangBats|LangZsh),
+		langFile([]*Stmt{
+			{Cmd: litCall("foo"), Coprocess: true},
+			litStmt("bar"),
+		}, LangMirBSDKorn),
+		langErr("1:4: `|` must be followed by a statement", LangPOSIX),
 	),
 	fileTest(
 		[]string{"foo &|", "foo &!"},
@@ -1408,7 +1455,7 @@ var fileTests = []fileTestCase{
 			Name:   lit("a[b]"),
 			Body:   stmt(block(litStmt("x"))),
 		}, LangBash|LangZsh),
-		langErr2("1:1: invalid func name", LangMirBSDKorn),
+		langErr("1:1: invalid func name", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"function a[b] { x; }"},
@@ -1417,7 +1464,7 @@ var fileTests = []fileTestCase{
 			Name:     lit("a[b]"),
 			Body:     stmt(block(litStmt("x"))),
 		}, LangBash|LangZsh),
-		langErr2("1:10: invalid func name", LangMirBSDKorn),
+		langErr("1:10: invalid func name", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"function a[b]c() { x; }"},
@@ -1427,7 +1474,7 @@ var fileTests = []fileTestCase{
 			Name:     lit("a[b]c"),
 			Body:     stmt(block(litStmt("x"))),
 		}, LangBash|LangZsh),
-		langErr2("1:10: invalid func name", LangMirBSDKorn),
+		langErr("1:10: invalid func name", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{
@@ -1440,7 +1487,7 @@ var fileTests = []fileTestCase{
 			Name:     lit("foo"),
 			Body:     stmt(block(litStmt("a"), litStmt("b"))),
 		}, LangBash|LangMirBSDKorn|LangZsh),
-		langErr2("1:1: `function` declarations are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:1: `function` declarations are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
 		[]string{
@@ -1455,8 +1502,8 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"function foo\n{\n\ta\n}"},
-		langErr2("1:1: `function` declarations are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirm2(LangPOSIX), // dash runs it as a command and a block
+		langErr("1:1: `function` declarations are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		flipConfirm(LangPOSIX), // dash runs it as a command and a block
 	),
 	fileTest(
 		[]string{"function() { a; }"},
@@ -1474,7 +1521,7 @@ var fileTests = []fileTestCase{
 			Name:     lit("foo"),
 			Body:     stmt(subshell(litStmt("a"))),
 		}, LangBash),
-		langErr2("1:1: `function` declarations are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:1: `function` declarations are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
 	// Bash requires a function body to be a compound command,
 	// while other shells also accept simple commands.
@@ -1485,7 +1532,7 @@ var fileTests = []fileTestCase{
 			Name:   lit("foo"),
 			Body:   litStmt("echo", "hi"),
 		}, LangPOSIX|LangMirBSDKorn|LangZsh),
-		langErr2("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", langBashLike),
+		langErr("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", langBashLike),
 	),
 	fileTest(
 		[]string{`foo() "bar"`},
@@ -1494,7 +1541,7 @@ var fileTests = []fileTestCase{
 			Name:   lit("foo"),
 			Body:   stmt(call(word(dblQuoted(lit("bar"))))),
 		}, LangPOSIX|LangMirBSDKorn|LangZsh),
-		langErr2("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", langBashLike),
+		langErr("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", langBashLike),
 	),
 	fileTest(
 		[]string{"foo() bar=1"},
@@ -1503,7 +1550,7 @@ var fileTests = []fileTestCase{
 			Name:   lit("foo"),
 			Body:   stmt(&CallExpr{Assigns: litAssigns("bar=1")}),
 		}, LangPOSIX|LangMirBSDKorn|LangZsh),
-		langErr2("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", langBashLike),
+		langErr("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", langBashLike),
 	),
 	fileTest(
 		[]string{"foo() >f"},
@@ -1512,7 +1559,7 @@ var fileTests = []fileTestCase{
 			Name:   lit("foo"),
 			Body:   &Stmt{Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}}},
 		}, LangPOSIX|LangMirBSDKorn|LangZsh),
-		langErr2("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", langBashLike),
+		langErr("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", langBashLike),
 	),
 	fileTest(
 		[]string{"foo() time { :; }"},
@@ -1521,7 +1568,7 @@ var fileTests = []fileTestCase{
 			Name:   lit("foo"),
 			Body:   stmt(&TimeClause{Stmt: stmt(block(litStmt(":")))}),
 		}, LangMirBSDKorn|LangZsh),
-		langErr2("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", langBashLike),
+		langErr("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", langBashLike),
 	),
 	fileTest(
 		[]string{"foo() coproc x"},
@@ -1530,7 +1577,7 @@ var fileTests = []fileTestCase{
 			Name:   lit("foo"),
 			Body:   litStmt("coproc", "x"),
 		}, LangPOSIX|LangMirBSDKorn),
-		langErr2("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", langBashLike),
+		langErr("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", langBashLike),
 	),
 	fileTest(
 		[]string{"function foo() echo hi"},
@@ -1540,7 +1587,7 @@ var fileTests = []fileTestCase{
 			Name:     lit("foo"),
 			Body:     litStmt("echo", "hi"),
 		}, LangZsh),
-		langErr2("1:16: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", langBashLike),
+		langErr("1:16: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", langBashLike),
 	),
 	// Only mksh accepts a negated body after `foo()`, and only zsh after
 	// `function foo()`.
@@ -1551,7 +1598,7 @@ var fileTests = []fileTestCase{
 			Name:   lit("foo"),
 			Body:   &Stmt{Negated: true, Cmd: litCall("bar")},
 		}, LangMirBSDKorn),
-		langErr2("1:7: negated function bodies are a mksh feature; tried parsing as LANG", LangPOSIX|LangBash|LangZsh),
+		langErr("1:7: negated function bodies are a mksh feature; tried parsing as LANG", LangPOSIX|LangBash|LangZsh),
 	),
 	fileTest(
 		[]string{"function foo() ! bar"},
@@ -1561,7 +1608,7 @@ var fileTests = []fileTestCase{
 			Name:     lit("foo"),
 			Body:     &Stmt{Negated: true, Cmd: litCall("bar")},
 		}, LangZsh),
-		langErr2("1:16: negated function bodies are a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
+		langErr("1:16: negated function bodies are a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
 	),
 	// The same applies to a body which is a list with `&&` or `||`.
 	fileTest(
@@ -1575,7 +1622,7 @@ var fileTests = []fileTestCase{
 				Y:  litStmt("baz"),
 			}),
 		}, LangMirBSDKorn),
-		langErr2("1:7: negated function bodies are a mksh feature; tried parsing as LANG", LangPOSIX|LangBash|LangZsh),
+		langErr("1:7: negated function bodies are a mksh feature; tried parsing as LANG", LangPOSIX|LangBash|LangZsh),
 	),
 	fileTest(
 		[]string{"function foo() ! bar || baz"},
@@ -1589,7 +1636,7 @@ var fileTests = []fileTestCase{
 				Y:  litStmt("baz"),
 			}),
 		}, LangZsh),
-		langErr2("1:16: negated function bodies are a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
+		langErr("1:16: negated function bodies are a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"function f1 f2 f3() {\n\ta\n}"},
@@ -1599,7 +1646,7 @@ var fileTests = []fileTestCase{
 			Names:    lits("f1", "f2", "f3"),
 			Body:     stmt(block(litStmt("a"))),
 		}, LangZsh),
-		langErr2("1:1: multi-name functions are a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
+		langErr("1:1: multi-name functions are a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"function {\n\ta\n}"},
@@ -1607,7 +1654,7 @@ var fileTests = []fileTestCase{
 			RsrvWord: true,
 			Body:     stmt(block(litStmt("a"))),
 		}, LangZsh),
-		langErr2("1:1: anonymous functions are a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
+		langErr("1:1: anonymous functions are a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
 	),
 	// Note that zsh also supports `f1 f2 f3 () { body; }`,
 	// but it seems rare and hard to implement well,
@@ -1618,8 +1665,8 @@ var fileTests = []fileTestCase{
 			Parens: true,
 			Body:   stmt(block(litStmt("a"))),
 		}, LangZsh),
-		langErr2("1:1: anonymous functions are a zsh feature; tried parsing as LANG", LangBash),
-		langErr2("1:4: statements must be separated by &, ; or a newline", LangMirBSDKorn),
+		langErr("1:1: anonymous functions are a zsh feature; tried parsing as LANG", LangBash),
+		langErr("1:4: statements must be separated by &, ; or a newline", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"() a"},
@@ -1627,8 +1674,8 @@ var fileTests = []fileTestCase{
 			Parens: true,
 			Body:   litStmt("a"),
 		}, LangZsh),
-		langErr2("1:1: anonymous functions are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash),
-		langErr2("1:4: statements must be separated by &, ; or a newline", LangMirBSDKorn),
+		langErr("1:1: anonymous functions are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash),
+		langErr("1:4: statements must be separated by &, ; or a newline", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"() { a; } b c", "() { a } b c", "() {\na\n} b c"},
@@ -2159,8 +2206,8 @@ var fileTests = []fileTestCase{
 	fileTest(
 		// The heredoc body starts at the first newline, inside the subshell.
 		[]string{"foo <<EOF && (\n\tetc\n)\nbar\nEOF"},
-		langErr2("1:14: `(` must be followed by a statement list", LangPOSIX|LangBash|LangBats),
-		langErr2("1:14: reached EOF without matching `(` with `)`", LangMirBSDKorn|LangZsh),
+		langErr("1:14: `(` must be followed by a statement list", LangPOSIX|LangBash|LangBats),
+		langErr("1:14: reached EOF without matching `(` with `)`", LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
 		// dash does not accept this one
@@ -2470,7 +2517,7 @@ var fileTests = []fileTestCase{
 				Word: litWord("EOF"),
 			}},
 		}),
-		langErr2("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"foo <<EOF\nbar", "foo <<EOF\nbar\\\n"},
@@ -2483,7 +2530,7 @@ var fileTests = []fileTestCase{
 				Hdoc: litWord("bar"),
 			}},
 		}),
-		langErr2("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"foo <<EOF\nbar\n"},
@@ -2496,7 +2543,7 @@ var fileTests = []fileTestCase{
 				Hdoc: litWord("bar\n"),
 			}},
 		}),
-		langErr2("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"foo <<EOF\n$bar"},
@@ -2509,7 +2556,7 @@ var fileTests = []fileTestCase{
 				Hdoc: word(litParamExp("bar")),
 			}},
 		}),
-		langErr2("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"foo <<EOF\nbar\\"},
@@ -2522,7 +2569,7 @@ var fileTests = []fileTestCase{
 				Hdoc: litWord(`bar\`),
 			}},
 		}),
-		langErr2("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"foo <<'EOF'\nbar\\"},
@@ -2535,7 +2582,7 @@ var fileTests = []fileTestCase{
 				Hdoc: litWord(`bar\`),
 			}},
 		}),
-		langErr2("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"foo <<-EOF\n\tbar"},
@@ -2548,7 +2595,7 @@ var fileTests = []fileTestCase{
 				Hdoc: litWord("\tbar"),
 			}},
 		}),
-		langErr2("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"foo <<-EOF\n\tbar\n\t"},
@@ -2561,7 +2608,7 @@ var fileTests = []fileTestCase{
 				Hdoc: litWord("\tbar\n\t"),
 			}},
 		}),
-		langErr2("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"foo <<-EOF\n$bar\t"},
@@ -2574,7 +2621,7 @@ var fileTests = []fileTestCase{
 				Hdoc: word(litParamExp("bar"), lit("\t")),
 			}},
 		}),
-		langErr2("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"foo <<EOF || bar <<EOF\nbaz\nEOF"},
@@ -2597,7 +2644,7 @@ var fileTests = []fileTestCase{
 				}},
 			},
 		}),
-		langErr2("1:18: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:18: unclosed here-document `EOF`", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"`foo <<EOF\nbar`"},
@@ -2610,7 +2657,7 @@ var fileTests = []fileTestCase{
 				Hdoc: litWord("bar"),
 			}},
 		})),
-		langErr2("1:6: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:6: unclosed here-document `EOF`", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"`foo <<'EOF'\nbar`"},
@@ -2623,7 +2670,7 @@ var fileTests = []fileTestCase{
 				Hdoc: litWord("bar"),
 			}},
 		})),
-		langErr2("1:6: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:6: unclosed here-document `EOF`", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"`foo <<EOF`"},
@@ -2635,7 +2682,7 @@ var fileTests = []fileTestCase{
 				Word: litWord("EOF"),
 			}},
 		})),
-		langErr2("1:6: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:6: unclosed here-document `EOF`", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"`foo <<EOF`\nbar\nEOF"},
@@ -2651,7 +2698,7 @@ var fileTests = []fileTestCase{
 			litStmt("bar"),
 			litStmt("EOF"),
 		}),
-		langErr2("1:6: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:6: unclosed here-document `EOF`", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{
@@ -2746,8 +2793,8 @@ var fileTests = []fileTestCase{
 				{Op: RdrAll, Word: litWord("a")},
 			},
 		}, LangBash|LangMirBSDKorn|LangZsh),
-		langErr2("1:6: `&>` redirects are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirm2(LangPOSIX), // POSIX shells tend to parse &> as & > hence it runs as two commands
+		langErr("1:6: `&>` redirects are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		flipConfirm(LangPOSIX), // POSIX shells tend to parse &> as & > hence it runs as two commands
 	),
 	fileTest(
 		[]string{"true &>>b"},
@@ -2757,8 +2804,8 @@ var fileTests = []fileTestCase{
 				{Op: AppAll, Word: litWord("b")},
 			},
 		}, LangBash|LangMirBSDKorn|LangZsh),
-		langErr2("1:6: `&>>` redirects are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirm2(LangPOSIX), // POSIX shells tend to parse &> as & > hence it runs as two commands
+		langErr("1:6: `&>>` redirects are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		flipConfirm(LangPOSIX), // POSIX shells tend to parse &> as & > hence it runs as two commands
 	),
 	fileTest(
 		[]string{"foo 2>file bar", "2>file foo bar"},
@@ -2793,7 +2840,7 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"foo >>|a &>|b &>>|c"},
-		langErr2("1:5: `>>|` redirects are a zsh feature; tried parsing as LANG"),
+		langErr("1:5: `>>|` redirects are a zsh feature; tried parsing as LANG"),
 		langFile(&Stmt{
 			Cmd: litCall("foo"),
 			Redirs: []*Redirect{
@@ -2846,7 +2893,7 @@ var fileTests = []fileTestCase{
 				Word: litWord("input"),
 			}},
 		}, LangBash|LangMirBSDKorn|LangZsh),
-		langErr2("1:5: herestrings are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:5: herestrings are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
 		[]string{
@@ -2913,7 +2960,7 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"foo =(bar)"},
-		langErr2("1:5: `=(` process substitutions are a zsh feature; tried parsing as LANG"),
+		langErr("1:5: `=(` process substitutions are a zsh feature; tried parsing as LANG"),
 		langFile(call(
 			litWord("foo"), word(&ProcSubst{
 				Op:    CmdInTemp,
@@ -2950,23 +2997,24 @@ var fileTests = []fileTestCase{
 	// A lone `!` negates nothing, so it exits with status 1.
 	fileTest(
 		[]string{"!", "!;", "!\n"},
-		langFile(&Stmt{Negated: true}, LangBash),
+		langFile(&Stmt{Negated: true}, LangBash|LangBats|LangZsh),
+		langErr("1:1: `!` cannot form a statement alone", LangPOSIX|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"{ !; }", "{ ! ; }", "{ !\n}"},
 		langFile(block(&Stmt{Negated: true}), LangBash|LangZsh),
-		langErr2("1:3: `!` cannot form a statement alone", LangPOSIX|LangMirBSDKorn),
+		langErr("1:3: `!` cannot form a statement alone", LangPOSIX|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"! &"},
 		langFile(&Stmt{Negated: true, Background: true}, LangBash),
-		langErr2("1:1: `!` cannot form a statement alone", LangPOSIX|LangMirBSDKorn|LangZsh),
+		langErr("1:1: `!` cannot form a statement alone", LangPOSIX|LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
 		[]string{"(!)"},
 		printsAs("(!;)"),
 		langFile(subshell(&Stmt{Negated: true}), LangZsh),
-		langErr2("1:2: `!` cannot form a statement alone", LangPOSIX|LangBash|LangMirBSDKorn),
+		langErr("1:2: `!` cannot form a statement alone", LangPOSIX|LangBash|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"{ ! && foo; }"},
@@ -2975,13 +3023,13 @@ var fileTests = []fileTestCase{
 			X:  &Stmt{Negated: true},
 			Y:  litStmt("foo"),
 		})), LangZsh),
-		langErr2("1:3: `!` cannot form a statement alone", LangPOSIX|LangBash|LangMirBSDKorn),
+		langErr("1:3: `!` cannot form a statement alone", LangPOSIX|LangBash|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"time !"},
 		langFile(litStmt("time", "!"), LangPOSIX),
 		langFile(&TimeClause{Stmt: &Stmt{Negated: true}}, LangBash|LangZsh),
-		langErr2("1:6: `!` cannot form a statement alone", LangMirBSDKorn),
+		langErr("1:6: `!` cannot form a statement alone", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"foo &\nbar", "foo & bar", "foo&bar"},
@@ -3129,7 +3177,8 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"foo }"},
-		langFile(litStmt("foo", "}"), LangBash),
+		langFile(litStmt("foo", "}")),
+		langErr("1:5: `}` can only be used to close a block", LangZsh),
 	),
 	fileTest(
 		// TODO: should shfmt lean towards no semicolons in Zsh mode?
@@ -3139,7 +3188,7 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"{ }"},
-		langErr2("1:1: `{` must be followed by a statement list"),
+		langErr("1:1: `{` must be followed by a statement list"),
 		langFile(block(), LangZsh|LangMirBSDKorn),
 	),
 	fileTest(
@@ -3157,7 +3206,7 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"{foo bar;}"},
-		langErr2("1:10: `}` can only be used to close a block"),
+		langErr("1:10: `}` can only be used to close a block"),
 		langFile(block(litStmt("foo", "bar")), LangZsh),
 		printsAs("{ foo bar; }"),
 	),
@@ -3168,13 +3217,13 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"{ foo bar}"},
-		langErr2("1:1: reached EOF without matching `{` with `}`"),
+		langErr("1:1: reached EOF without matching `{` with `}`"),
 		langFile(block(litStmt("foo", "bar")), LangZsh),
 		printsAs("{ foo bar; }"),
 	),
 	fileTest(
 		[]string{"{ foo $bar \"baz\"}"},
-		langErr2("1:1: reached EOF without matching `{` with `}`"),
+		langErr("1:1: reached EOF without matching `{` with `}`"),
 		langFile(block(stmt(call(
 			litWord("foo"),
 			word(litParamExp("bar")),
@@ -3184,7 +3233,7 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"{ foo {a,b} {$c,d} x{$(e),f}}"},
-		langErr2("1:1: reached EOF without matching `{` with `}`"),
+		langErr("1:1: reached EOF without matching `{` with `}`"),
 		langFile(block(stmt(call(
 			litWord("foo"),
 			litWord("{a,b}"),
@@ -3202,12 +3251,12 @@ var fileTests = []fileTestCase{
 		// In zsh, this is a block followed by a word, not a brace expansion.
 		[]string{"{true,x} y"},
 		langFile(litStmt("{true,x}", "y")),
-		langErr2("1:10: statements must be separated by &, ; or a newline", LangZsh),
+		langErr("1:10: statements must be separated by &, ; or a newline", LangZsh),
 	),
 	fileTest(
 		[]string{"echo a}"},
 		langFile(litStmt("echo", "a}")),
-		langErr2("1:7: `}` can only be used to close a block", LangZsh),
+		langErr("1:7: `}` can only be used to close a block", LangZsh),
 	),
 	fileTest(
 		[]string{"echo {a} a}b }a"},
@@ -3216,19 +3265,19 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"{foo bar}}"},
 		langFile(litStmt("{foo", "bar}}")),
-		langErr2("1:9: `}` ending a word before a closing `}` must be quoted or escaped", LangZsh),
-		flipConfirm2(LangZsh), // valid zsh, but `bar}` cannot be formatted
+		langErr("1:9: `}` ending a word before a closing `}` must be quoted or escaped", LangZsh),
+		flipConfirm(LangZsh), // valid zsh, but `bar}` cannot be formatted
 	),
 	fileTest(
 		// zsh only splits one `}` off the word, closing the inner block.
 		[]string{"{{true}}"},
 		langFile(litWord("{{true}}")),
-		langErr2("1:7: `}` ending a word before a closing `}` must be quoted or escaped", LangZsh),
+		langErr("1:7: `}` ending a word before a closing `}` must be quoted or escaped", LangZsh),
 	),
 	fileTest(
 		[]string{"{{true}} }"},
-		langErr2("1:7: `}` ending a word before a closing `}` must be quoted or escaped", LangZsh),
-		flipConfirm2(LangZsh), // valid zsh, but `true}` cannot be formatted
+		langErr("1:7: `}` ending a word before a closing `}` must be quoted or escaped", LangZsh),
+		flipConfirm(LangZsh), // valid zsh, but `true}` cannot be formatted
 	),
 	fileTest(
 		[]string{"{{true} }"},
@@ -3257,7 +3306,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		// Braces are counted separately within a command substitution.
 		[]string{"{ a{$(b})}"},
-		langErr2("1:8: `}` can only be used to close a block", LangZsh),
+		langErr("1:8: `}` can only be used to close a block", LangZsh),
 	),
 	fileTest(
 		[]string{"`{foo bar}`"},
@@ -3267,7 +3316,7 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"{ foo {a>f}"},
-		langErr2("1:1: reached EOF without matching `{` with `}`"),
+		langErr("1:1: reached EOF without matching `{` with `}`"),
 		langFile(block(&Stmt{
 			Cmd:    litCall("foo", "{a"),
 			Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}},
@@ -3276,7 +3325,7 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"{ local a b=c }"},
-		langErr2("1:1: reached EOF without matching `{` with `}`"),
+		langErr("1:1: reached EOF without matching `{` with `}`"),
 		langFile(block(stmt(&DeclClause{
 			Variant: lit("local"),
 			Args:    litAssigns("a", "b=c"),
@@ -3285,7 +3334,7 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"{ local a}"},
-		langErr2("1:1: reached EOF without matching `{` with `}`"),
+		langErr("1:1: reached EOF without matching `{` with `}`"),
 		langFile(block(stmt(&DeclClause{
 			Variant: lit("local"),
 			Args:    litAssigns("a"),
@@ -3304,7 +3353,7 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"{ local a=b}"},
-		langErr2("1:1: reached EOF without matching `{` with `}`"),
+		langErr("1:1: reached EOF without matching `{` with `}`"),
 	),
 	fileTest(
 		[]string{"for i in a}; do true; done"},
@@ -3312,7 +3361,7 @@ var fileTests = []fileTestCase{
 			Loop: &WordIter{Name: lit("i"), Items: litWords("a}")},
 			Do:   litStmts("true"),
 		}),
-		langErr2("1:1: `for foo in words` must be followed by `;` or a newline", LangZsh),
+		langErr("1:1: `for foo in words` must be followed by `;` or a newline", LangZsh),
 	),
 	fileTest(
 		[]string{"case i in a}) true ;; esac"},
@@ -3324,7 +3373,7 @@ var fileTests = []fileTestCase{
 				Stmts:    litStmts("true"),
 			}},
 		}),
-		langErr2("1:12: case patterns must be separated with `|`", LangZsh),
+		langErr("1:12: case patterns must be separated with `|`", LangZsh),
 	),
 	fileTest(
 		[]string{"case i in a) {foo};; esac"},
@@ -3349,7 +3398,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		// Only assignments keep a trailing `}`, not arguments.
 		[]string{"{ foo a=b}"},
-		langErr2("1:1: reached EOF without matching `{` with `}`"),
+		langErr("1:1: reached EOF without matching `{` with `}`"),
 		langFile(block(litStmt("foo", "a=b")), LangZsh),
 		printsAs("{ foo a=b; }"),
 	),
@@ -3364,7 +3413,7 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"{ x[1]=a}"},
-		langErr2("1:1: reached EOF without matching `{` with `}`", LangZsh),
+		langErr("1:1: reached EOF without matching `{` with `}`", LangZsh),
 	),
 	fileTest(
 		[]string{"{ local a=b} }"},
@@ -3406,7 +3455,7 @@ var fileTests = []fileTestCase{
 			Try:    block(litStmt("foo")),
 			Always: block(litStmt("bar")),
 		}, LangZsh),
-		langErr2("1:10: `always` blocks are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+		langErr("1:10: `always` blocks are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"{foo} always {bar}"},
@@ -3446,37 +3495,37 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"( )"},
-		langErr2("1:1: `(` must be followed by a statement list"),
+		langErr("1:1: `(` must be followed by a statement list"),
 		langFile(subshell(), LangZsh|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"()"},
 		printsAs("( )"),
-		langErr2("1:1: anonymous functions are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangBats),
-		langErr2("1:1: `foo()` must be followed by a statement", LangZsh),
+		langErr("1:1: anonymous functions are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangBats),
+		langErr("1:1: `foo()` must be followed by a statement", LangZsh),
 		langFile(subshell(), LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"if; then; fi"},
-		langErr2("1:1: `if` must be followed by a statement list"),
+		langErr("1:1: `if` must be followed by a statement list"),
 		langFile(&IfClause{}, LangZsh|LangMirBSDKorn),
 		langSkip(LangMirBSDKorn), // only allows empty lists with newlines?
 	),
 	fileTest(
 		[]string{"if foo; then; fi"},
-		langErr2("1:9: `then` must be followed by a statement list"),
+		langErr("1:9: `then` must be followed by a statement list"),
 		langFile(&IfClause{Cond: litStmts("foo")}, LangZsh|LangMirBSDKorn),
 		langSkip(LangMirBSDKorn), // only allows empty lists with newlines?
 	),
 	fileTest(
 		[]string{"while; do exit; done", "while\ndo exit\ndone"},
-		langErr2("1:1: `while` must be followed by a statement list"),
+		langErr("1:1: `while` must be followed by a statement list"),
 		langFile(&WhileClause{Do: litStmts("exit")}, LangZsh|LangMirBSDKorn),
 		langSkip(LangMirBSDKorn), // only allows empty lists with newlines?
 	),
 	fileTest(
 		[]string{"while false; do; done"},
-		langErr2("1:14: `do` must be followed by a statement list"),
+		langErr("1:14: `do` must be followed by a statement list"),
 		langFile(&WhileClause{Cond: litStmts("false")}, LangZsh|LangMirBSDKorn),
 		langSkip(LangMirBSDKorn), // only allows empty lists with newlines?
 	),
@@ -3613,7 +3662,7 @@ var fileTests = []fileTestCase{
 		[]string{"$((foo) )", "$((foo)\n)", "$((foo);)"},
 		printsAs("$( (foo) )"),
 		langFile(cmdSubst(stmt(subshell(litStmt("foo"))))),
-		flipConfirm2(LangPOSIX),
+		flipConfirm(LangPOSIX),
 	),
 	fileTest(
 		[]string{"$((echo a); (echo b))", "$((echo a)\n(echo b))"},
@@ -3622,7 +3671,7 @@ var fileTests = []fileTestCase{
 			stmt(subshell(litStmt("echo", "a"))),
 			stmt(subshell(litStmt("echo", "b"))),
 		)),
-		flipConfirm2(LangPOSIX),
+		flipConfirm(LangPOSIX),
 	),
 	fileTest(
 		[]string{"$((a) | b)"},
@@ -3632,32 +3681,32 @@ var fileTests = []fileTestCase{
 			X:  stmt(subshell(litStmt("a"))),
 			Y:  litStmt("b"),
 		}))),
-		flipConfirm2(LangPOSIX),
+		flipConfirm(LangPOSIX),
 	),
 	fileTest(
 		[]string{`"$((foo) )"`},
 		printsAs(`"$( (foo) )"`),
 		langFile(dblQuoted(cmdSubst(stmt(subshell(litStmt("foo")))))),
-		flipConfirm2(LangPOSIX),
+		flipConfirm(LangPOSIX),
 	),
 	fileTest(
 		[]string{"$(((3)) )"},
 		printsAs("$( ((3)) )"),
 		langFile(cmdSubst(stmt(arithmCmd(litWord("3")))), LangBash|LangMirBSDKorn|LangZsh),
 		langFile(cmdSubst(stmt(subshell(stmt(subshell(litStmt("3")))))), LangPOSIX),
-		flipConfirm2(LangPOSIX),
+		flipConfirm(LangPOSIX),
 	),
 	fileTest(
 		[]string{"$((foo\n) )"},
 		printsAs("$( (\n\tfoo\n) )"),
 		langFile(cmdSubst(stmt(subshell(litStmt("foo"))))),
-		flipConfirm2(LangPOSIX),
+		flipConfirm(LangPOSIX),
 	),
 	// Unlike in Bash, not when that ")" is over a kilobyte ahead.
 	fileTest(
 		[]string{"$((foo" + strings.Repeat(" ", 2*bufSize) + ") )"},
-		langErr2("1:1: reached `)` without matching `$((` with `))`"),
-		flipConfirm2(LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: reached `)` without matching `$((` with `))`"),
+		flipConfirm(LangBash|LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
 		[]string{`"$( (foo) )"`},
@@ -3769,7 +3818,7 @@ var fileTests = []fileTestCase{
 			Stmts:    litStmts("foo"),
 			TempFile: true,
 		}, LangBash|LangMirBSDKorn),
-		langErr2("1:1: `${ stmts;}` is a bash/mksh feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:1: `${ stmts;}` is a bash/mksh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
 		[]string{"${\n\tfoo\n\tbar\n}", "${ foo; bar;}"},
@@ -3784,7 +3833,7 @@ var fileTests = []fileTestCase{
 			Stmts:    litStmts("foo"),
 			ReplyVar: true,
 		}, LangBash|LangMirBSDKorn),
-		langErr2("1:1: `${|stmts;}` is a bash/mksh feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:1: `${|stmts;}` is a bash/mksh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
 		[]string{"${|\n\tfoo\n\tbar\n}", "${|foo; bar;}"},
@@ -3799,7 +3848,7 @@ var fileTests = []fileTestCase{
 			Stmts:    litStmts("foo"),
 			TempFile: true,
 		}), LangBash|LangMirBSDKorn),
-		langErr2("1:2: `${ stmts;}` is a bash/mksh feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:2: `${ stmts;}` is a bash/mksh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
 		[]string{`"${|foo;}"`, `"${| foo; }"`},
@@ -3807,7 +3856,7 @@ var fileTests = []fileTestCase{
 			Stmts:    litStmts("foo"),
 			ReplyVar: true,
 		}), LangBash|LangMirBSDKorn),
-		langErr2("1:2: `${|stmts;}` is a bash/mksh feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:2: `${|stmts;}` is a bash/mksh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
 		[]string{`${ foo;}bar`},
@@ -3815,7 +3864,7 @@ var fileTests = []fileTestCase{
 			Stmts:    litStmts("foo"),
 			TempFile: true,
 		}, lit("bar")), LangBash|LangMirBSDKorn),
-		langErr2("1:1: `${ stmts;}` is a bash/mksh feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:1: `${ stmts;}` is a bash/mksh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
 		[]string{`"$foo"`},
@@ -3918,7 +3967,7 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{`${}`},
-		langErr2("1:3: invalid parameter name"),
+		langErr("1:3: invalid parameter name"),
 		langFile(&ParamExp{}, LangZsh),
 	),
 	fileTest(
@@ -4191,7 +4240,7 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"foo=force_expansion\necho ${foo:#bar}"},
-		langErr2("2:11: ${name:#arg} is a zsh feature; tried parsing as LANG"),
+		langErr("2:11: ${name:#arg} is a zsh feature; tried parsing as LANG"),
 		langFile(stmts(
 			&CallExpr{Assigns: litAssigns("foo=force_expansion")},
 			call(litWord("echo"), word(&ParamExp{
@@ -4202,11 +4251,11 @@ var fileTests = []fileTestCase{
 				},
 			})),
 		), LangZsh),
-		flipConfirm2(LangMirBSDKorn), // mksh ignores a colon before #, ##, %, and %%
+		flipConfirm(LangMirBSDKorn), // mksh ignores a colon before #, ##, %, and %%
 	),
 	fileTest(
 		[]string{"foo=force_expansion\necho ${foo:|bar}"},
-		langErr2("2:11: ${name:|arg} is a zsh feature; tried parsing as LANG"),
+		langErr("2:11: ${name:|arg} is a zsh feature; tried parsing as LANG"),
 		langFile(stmts(
 			&CallExpr{Assigns: litAssigns("foo=force_expansion")},
 			call(litWord("echo"), word(&ParamExp{
@@ -4220,7 +4269,7 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"foo=force_expansion\necho ${foo:*bar}"},
-		langErr2("2:11: ${name:*arg} is a zsh feature; tried parsing as LANG"),
+		langErr("2:11: ${name:*arg} is a zsh feature; tried parsing as LANG"),
 		langFile(stmts(
 			&CallExpr{Assigns: litAssigns("foo=force_expansion")},
 			call(litWord("echo"), word(&ParamExp{
@@ -4238,7 +4287,7 @@ var fileTests = []fileTestCase{
 			Param: lit("foo"),
 			Index: litWord("1"),
 		}, LangBash|LangMirBSDKorn|LangZsh),
-		langErr2("1:6: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:6: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
 		[]string{`${foo[ 1 ]}`},
@@ -4298,7 +4347,7 @@ var fileTests = []fileTestCase{
 				Y:  litWord("3"),
 			},
 		}, LangBash|LangMirBSDKorn),
-		langErr2("1:6: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:6: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
 		[]string{`${foo[1,3]}`},
@@ -4321,8 +4370,8 @@ var fileTests = []fileTestCase{
 			Index:      litWord("1"),
 			Subscripts: []ArithmExpr{litWord("2")},
 		}, LangZsh),
-		langErr2("1:9: multiple subscripts are a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
-		langErr2("1:6: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:9: multiple subscripts are a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
+		langErr("1:6: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
 		[]string{`${var[(r)f*][1,2][-1]:-x}`},
@@ -4354,7 +4403,7 @@ var fileTests = []fileTestCase{
 				Length: parenArit(litWord("2")),
 			},
 		}, LangBash|LangMirBSDKorn|LangZsh),
-		langErr2("1:4: slicing is a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:4: slicing is a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
 		[]string{`${args[cmd,#]}`},
@@ -4370,7 +4419,7 @@ var fileTests = []fileTestCase{
 			Param: lit("args"),
 			Index: litWord("cmd,#"),
 		}, LangZsh),
-		langErr2("1:7: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:7: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
 		[]string{`${foo[1,-1]}`},
@@ -4389,7 +4438,7 @@ var fileTests = []fileTestCase{
 			Param: lit("foo"),
 			Index: litWord("1,-1"),
 		}, LangZsh),
-		langErr2("1:6: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:6: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
 		[]string{`${@[-1]}`},
@@ -4422,7 +4471,7 @@ var fileTests = []fileTestCase{
 				X:     litWord("QUIT"),
 			},
 		}, LangZsh),
-		langErr2("1:11: subscript flags are a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
+		langErr("1:11: subscript flags are a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{`${ZSH_VERSION[(s:.:w)2]}`},
@@ -4698,7 +4747,7 @@ var fileTests = []fileTestCase{
 			Param: lit("foo"),
 			Slice: &Slice{Offset: litWord("1")},
 		}, LangBash|LangMirBSDKorn|LangZsh),
-		langErr2("1:6: slicing is a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:6: slicing is a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
 		[]string{`${foo:1:2}`, `${foo: 1 : 2 }`},
@@ -4785,7 +4834,7 @@ var fileTests = []fileTestCase{
 			Param: lit("foo"),
 			Repl:  &Replace{Orig: litWord("a"), With: litWord("b")},
 		}, LangBash|LangMirBSDKorn|LangZsh),
-		langErr2("1:6: search and replace is a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:6: search and replace is a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
 		[]string{"${foo/ /\t}"},
@@ -4992,7 +5041,7 @@ var fileTests = []fileTestCase{
 				Index: litWord("@"),
 			}),
 		), LangBash|LangMirBSDKorn),
-		langErr2("1:1: `${!foo}` is a bash/mksh feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:1: `${!foo}` is a bash/mksh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
 		[]string{`${!foo*} ${!bar@}`},
@@ -5008,8 +5057,8 @@ var fileTests = []fileTestCase{
 				Names: NamesPrefixWords,
 			}),
 		), LangBash),
-		langErr2("1:1: `${!foo}` is a bash/mksh feature; tried parsing as LANG", LangPOSIX),
-		langErr2("1:1: `${!foo*}` is a bash feature; tried parsing as LANG", LangMirBSDKorn),
+		langErr("1:1: `${!foo}` is a bash/mksh feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:1: `${!foo*}` is a bash feature; tried parsing as LANG", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{`${#?}`},
@@ -5732,8 +5781,8 @@ var fileTests = []fileTestCase{
 	fileTest(
 		// Not supported, unlike `(a)b)` or `(a))`.
 		[]string{"case i in (a)|b) foo ;; esac"},
-		langErr2("1:14: `|` can only immediately follow a statement", LangZsh),
-		flipConfirm2(LangZsh),
+		langErr("1:14: `|` can only immediately follow a statement", LangZsh),
+		flipConfirm(LangZsh),
 	),
 	fileTest(
 		[]string{"foo | while read a; do b; done"},
@@ -5865,8 +5914,8 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"[[ a ]]", "[[ a ]\\\n]"},
 		langFile(&TestClause{X: litWord("a")}, LangBash|LangMirBSDKorn|LangZsh),
-		langErr2("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirm2(LangPOSIX), // dash runs it as a command
+		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		flipConfirm(LangPOSIX), // dash runs it as a command
 	),
 	fileTest(
 		[]string{"foo | [[ a ]]"},
@@ -5875,8 +5924,8 @@ var fileTests = []fileTestCase{
 			X:  litStmt("foo"),
 			Y:  stmt(&TestClause{X: litWord("a")}),
 		}, LangBash|LangMirBSDKorn|LangZsh),
-		langErr2("1:7: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirm2(LangPOSIX), // dash runs it as a command
+		langErr("1:7: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		flipConfirm(LangPOSIX), // dash runs it as a command
 	),
 	fileTest(
 		[]string{"echo [[ a ]]"},
@@ -5884,8 +5933,8 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"]] a"},
-		langErr2("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirm2(LangPOSIX), // dash runs it as a command
+		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		flipConfirm(LangPOSIX), // dash runs it as a command
 	),
 	// Words after a prefix are never reserved.
 	fileTest(
@@ -5919,7 +5968,7 @@ var fileTests = []fileTestCase{
 			{Cmd: litCall("esac"), Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}}},
 			{Cmd: litCall("!"), Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}}},
 		}, LangPOSIX|LangBash|LangMirBSDKorn),
-		langErr2("1:4: `}` can only be used to close a block", LangZsh),
+		langErr("1:4: `}` can only be used to close a block", LangZsh),
 	),
 	fileTest(
 		[]string{"[[ a ]]\nb"},
@@ -6051,7 +6100,7 @@ var fileTests = []fileTestCase{
 			X:  litWord("a"),
 			Y:  litWord("b"),
 		}}, LangZsh),
-		langErr2("1:6: `<` must be followed by a word", LangBash|LangMirBSDKorn),
+		langErr("1:6: `<` must be followed by a word", LangBash|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"[[ a =~ b ]]", "[[ a =~ b ]];"},
@@ -6340,7 +6389,7 @@ var fileTests = []fileTestCase{
 			Op: TsNempStr,
 			X:  litWord("a"),
 		}}, LangZsh),
-		langErr2("1:4: `-n` must be followed by a word", LangBash|LangMirBSDKorn),
+		langErr("1:4: `-n` must be followed by a word", LangBash|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"[[ a -ef\nb ]]"},
@@ -6350,7 +6399,7 @@ var fileTests = []fileTestCase{
 			X:  litWord("a"),
 			Y:  litWord("b"),
 		}}, LangZsh),
-		langErr2("1:6: `-ef` must be followed by a word", LangBash|LangMirBSDKorn),
+		langErr("1:6: `-ef` must be followed by a word", LangBash|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"[[ a ==\nb ]]", "[[ a ==\n\nb ]]", "[[ a ==\n#c\nb ]]"},
@@ -6360,7 +6409,7 @@ var fileTests = []fileTestCase{
 			X:  litWord("a"),
 			Y:  litWord("b"),
 		}}, LangZsh),
-		langErr2("1:6: `==` must be followed by a word", LangBash|LangMirBSDKorn),
+		langErr("1:6: `==` must be followed by a word", LangBash|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"[[ a =~\nb ]]", "[[ a =~\n#c\nb ]]"},
@@ -6370,8 +6419,8 @@ var fileTests = []fileTestCase{
 			X:  litWord("a"),
 			Y:  litWord("b"),
 		}}, LangZsh),
-		langErr2("1:6: `=~` must be followed by a word", LangBash),
-		langErr2("1:6: regex tests are a bash/zsh feature; tried parsing as mksh", LangMirBSDKorn),
+		langErr("1:6: `=~` must be followed by a word", LangBash),
+		langErr("1:6: regex tests are a bash/zsh feature; tried parsing as mksh", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"[[ (a && b) ]]"},
@@ -6700,7 +6749,7 @@ var fileTests = []fileTestCase{
 				},
 			},
 		}, LangBash),
-		langErr2("1:16: the `declare` builtin is a bash feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:16: the `declare` builtin is a bash feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
 		[]string{"local -a foo=(b1)"},
@@ -6737,7 +6786,7 @@ var fileTests = []fileTestCase{
 			}},
 			Assigns: litAssigns("IFS=:"),
 		}, LangBash|LangZsh),
-		langErr2("1:15: the `local` builtin is a bash feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:15: the `local` builtin is a bash feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
 		[]string{"declare -A foo=([a]=b)"},
@@ -6968,19 +7017,19 @@ var fileTests = []fileTestCase{
 		[]string{"(time)"},
 		printsAs("(time;)"),
 		langFile(subshell(stmt(&TimeClause{})), LangMirBSDKorn|LangZsh),
-		langErr2("1:2: `time` cannot form a statement alone", LangBash),
+		langErr("1:2: `time` cannot form a statement alone", LangBash),
 	),
 	fileTest(
 		[]string{"(time --)"},
-		langErr2("1:2: `time` cannot form a statement alone", LangBash),
+		langErr("1:2: `time` cannot form a statement alone", LangBash),
 	),
 	fileTest(
 		[]string{"time -p && foo"},
-		langErr2("1:1: `time` cannot form a statement alone", LangBash),
+		langErr("1:1: `time` cannot form a statement alone", LangBash),
 	),
 	fileTest(
 		[]string{"case x in x) time ;; esac"},
-		langErr2("1:14: `time` cannot form a statement alone", LangBash),
+		langErr("1:14: `time` cannot form a statement alone", LangBash),
 	),
 	fileTest(
 		[]string{"coproc foo bar"},
@@ -6993,7 +7042,7 @@ var fileTests = []fileTestCase{
 			Name: litWord("name"),
 			Stmt: stmt(block(litStmt("foo"))),
 		}, LangBash),
-		langErr2("1:20: `}` can only be used to close a block", LangZsh),
+		langErr("1:20: `}` can only be used to close a block", LangZsh),
 	),
 	fileTest(
 		[]string{"coproc $namevar { foo; }"},
@@ -7020,7 +7069,8 @@ var fileTests = []fileTestCase{
 				Loop:   &WordIter{Name: lit("i"), Items: litWords("a")},
 				Do:     litStmts("break"),
 			}),
-		}, LangBash|LangZsh),
+		}, LangBash|LangBats|LangZsh),
+		langErr("1:23: `do` can only be used in a loop", LangPOSIX|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"coproc (foo)"},
@@ -7225,7 +7275,7 @@ var fileTests = []fileTestCase{
 				},
 			},
 		), LangBash),
-		langErr2("1:7: the `let` builtin is a bash feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:7: the `let` builtin is a bash feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
 		[]string{
@@ -7653,7 +7703,7 @@ var fileTests = []fileTestCase{
 			litWord("function"),
 			word(&ExtGlob{Op: GlobOne, Pattern: lit("a")}),
 		), LangBash|LangMirBSDKorn),
-		langErr2("1:15: extended globs are a bash/mksh feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:15: extended globs are a bash/mksh feature; tried parsing as LANG", LangPOSIX),
 		langFile(call(
 			litWord("echo"),
 			litWord("function"),
@@ -7874,7 +7924,7 @@ var fileTests = []fileTestCase{
 			Length:      true,
 			NestedParam: dblQuoted(&ParamExp{Param: lit("foo")}),
 		}, LangZsh),
-		flipConfirm2(LangZsh), // zsh only reads # as the length flag before a name or $, not a quote
+		flipConfirm(LangZsh), // zsh only reads # as the length flag before a name or $, not a quote
 	),
 	fileTest(
 		[]string{"${$(echo footail)%tail}"},
@@ -7996,7 +8046,7 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{`${:-word}`},
-		langErr2("1:3: invalid parameter name"),
+		langErr("1:3: invalid parameter name"),
 		langFile(&ParamExp{
 			Exp: &Expansion{
 				Op:   DefaultUnsetOrNull,
@@ -8006,7 +8056,7 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{`${:+word}`},
-		langErr2("1:3: invalid parameter name"),
+		langErr("1:3: invalid parameter name"),
 		langFile(&ParamExp{
 			Exp: &Expansion{
 				Op:   AlternateUnsetOrNull,
@@ -8023,6 +8073,1809 @@ var fileTests = []fileTestCase{
 				Word: word(lit("%N")),
 			},
 		}, LangZsh),
+	),
+	fileTest(
+		[]string{"echo \x80"},
+		langErr("1:6: invalid UTF-8 encoding"),
+		flipConfirm(langResolvedVariants), // common shells use bytes
+	),
+	fileTest(
+		[]string{"\necho \x80"},
+		langErr("2:6: invalid UTF-8 encoding"),
+		flipConfirm(langResolvedVariants), // common shells use bytes
+	),
+	fileTest(
+		[]string{"echo foo\x80bar"},
+		langErr("1:9: invalid UTF-8 encoding"),
+		flipConfirm(langResolvedVariants), // common shells use bytes
+	),
+	fileTest(
+		[]string{"echo foo\xc3"},
+		langErr("1:9: invalid UTF-8 encoding"),
+		flipConfirm(langResolvedVariants), // common shells use bytes
+	),
+	fileTest(
+		[]string{"#foo\xc3"},
+		langErr("1:5: invalid UTF-8 encoding"),
+		flipConfirm(langResolvedVariants), // common shells use bytes
+	),
+	fileTest(
+		[]string{"echo a\x80"},
+		langErr("1:7: invalid UTF-8 encoding"),
+		flipConfirm(langResolvedVariants), // common shells use bytes
+	),
+	fileTest(
+		[]string{"<<$\xc8\n$\xc8"},
+		langErr("1:4: invalid UTF-8 encoding"),
+		flipConfirm(langResolvedVariants), // common shells use bytes
+	),
+	fileTest(
+		[]string{"cat <<EOF\n\\\n\xff\nEOF"},
+		langErr("3:1: invalid UTF-8 encoding"),
+		flipConfirm(langResolvedVariants), // common shells use bytes
+	),
+	fileTest(
+		[]string{"cat <<EOF\nfoo\\\n\xff\nEOF"},
+		langErr("3:1: invalid UTF-8 encoding"),
+		flipConfirm(langResolvedVariants), // common shells use bytes
+	),
+	fileTest(
+		[]string{"echo \"\\\n\xff\""},
+		langErr("2:1: invalid UTF-8 encoding"),
+		flipConfirm(langResolvedVariants), // common shells use bytes
+	),
+	fileTest(
+		[]string{"echo $((foo\x80bar"},
+		langErr("1:12: invalid UTF-8 encoding"),
+	),
+	fileTest(
+		[]string{"z=($\\\n#\\\n\\\n$#\x91\\\n"},
+		langErr("4:3: invalid UTF-8 encoding", LangBash),
+	),
+	fileTest(
+		[]string{`${ `},
+		langErr("1:1: reached EOF without matching `${` with `}`", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{`${ foo;`},
+		langErr("1:1: reached EOF without matching `${` with `}`", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{`${ foo }`},
+		langErr("1:1: reached EOF without matching `${` with `}`", LangMirBSDKorn),
+		flipConfirm(LangMirBSDKorn), // mksh closes on `}` without a preceding `;`
+	),
+	fileTest(
+		[]string{`${|`},
+		langErr("1:1: reached EOF without matching `${` with `}`", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{`${|foo;`},
+		langErr("1:1: reached EOF without matching `${` with `}`", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{`${|foo }`},
+		langErr("1:1: reached EOF without matching `${` with `}`", LangMirBSDKorn),
+		flipConfirm(LangMirBSDKorn), // mksh closes on `}` without a preceding `;`
+	),
+	fileTest(
+		[]string{`${ { foo; }bar; }`},
+		langErr("1:12: statements must be separated by &, ; or a newline", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"((foo\x80bar"},
+		langErr("1:6: invalid UTF-8 encoding"),
+	),
+	fileTest(
+		[]string{";\x80"},
+		langErr("1:2: invalid UTF-8 encoding"),
+		flipConfirm(LangZsh), // zsh allows empty commands
+	),
+	fileTest(
+		[]string{"${a\x80"},
+		langErr("1:4: invalid UTF-8 encoding"),
+	),
+	fileTest(
+		[]string{"${a#\x80"},
+		langErr("1:5: invalid UTF-8 encoding"),
+	),
+	fileTest(
+		[]string{"${a-'\x80"},
+		langErr("1:6: invalid UTF-8 encoding"),
+	),
+	fileTest(
+		[]string{"echo $((a |\x80"},
+		langErr("1:12: invalid UTF-8 encoding"),
+	),
+	fileTest(
+		[]string{"! | foo"},
+		langErr("1:1: `!` cannot form a statement alone"),
+	),
+	fileTest(
+		[]string{"! !"},
+		langErr("1:1: cannot negate a command multiple times"),
+		flipConfirm(LangBash), // bash negates a lone `!`; we reject it like zsh
+	),
+	fileTest(
+		[]string{"! ! foo"},
+		langErr("1:1: cannot negate a command multiple times"),
+		flipConfirm(LangBash|LangMirBSDKorn), // bash and mksh cancel out the two
+	),
+	fileTest(
+		[]string{"}"},
+		langErr("1:1: `}` can only be used to close a block"),
+	),
+	fileTest(
+		[]string{"foo | }"},
+		langErr("1:7: `}` can only be used to close a block"),
+	),
+	fileTest(
+		[]string{"{ foo; } always"},
+		langErr("1:10: `always` must be followed by `{`", LangZsh),
+		langErr("1:10: `always` blocks are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"{ foo; } always foo"},
+		langErr("1:10: `always` must be followed by `{`", LangZsh),
+		langErr("1:10: `always` blocks are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"{ foo; } >a always { bar; }"},
+		langErr("1:13: statements must be separated by &, ; or a newline"),
+	),
+	fileTest(
+		[]string{"{ foo; }\nalways { bar; }"},
+		langErr("2:15: `}` can only be used to close a block"),
+	),
+	fileTest(
+		[]string{"f() { foo; } always { bar; }"},
+		langErr("1:14: `always` cannot follow a function body", LangZsh),
+		langErr("1:14: `always` blocks are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"f() >g { foo; } always { bar; }"},
+		langErr("1:17: `always` cannot follow a function body", LangZsh),
+		langErr("1:17: `always` blocks are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+		// zsh accepts it, but we could not print it back with the redirect first.
+		flipConfirm(LangZsh),
+	),
+	fileTest(
+		[]string{"then"},
+		langErr("1:1: `then` can only be used in an `if`"),
+	),
+	fileTest(
+		[]string{"elif"},
+		langErr("1:1: `elif` can only be used in an `if`"),
+	),
+	fileTest(
+		[]string{"fi"},
+		langErr("1:1: `fi` can only be used to end an `if`"),
+	),
+	fileTest(
+		[]string{"do"},
+		langErr("1:1: `do` can only be used in a loop"),
+	),
+	fileTest(
+		[]string{"done"},
+		langErr("1:1: `done` can only be used to end a loop"),
+	),
+	fileTest(
+		[]string{"esac"},
+		langErr("1:1: `esac` can only be used to end a `case`"),
+	),
+	fileTest(
+		[]string{"a=b { foo; }"},
+		langErr("1:12: `}` can only be used to close a block"),
+	),
+	fileTest(
+		[]string{"a=b foo() { bar; }"},
+		langErr("1:8: a command can only contain words and redirects; encountered `(`"),
+	),
+	fileTest(
+		[]string{"a=b if foo; then bar; fi"},
+		langErr("1:13: `then` can only be used in an `if`"),
+	),
+	fileTest(
+		[]string{">f { foo; }"},
+		langErr("1:1: redirects before compound commands are a zsh feature; tried parsing as LANG"),
+		langSkip(LangZsh),
+	),
+	fileTest(
+		[]string{">f foo() { bar; }"},
+		langErr("1:1: redirects before compound commands are a zsh feature; tried parsing as LANG"),
+		langSkip(LangZsh),
+	),
+	fileTest(
+		[]string{">f if foo; then bar; fi"},
+		langErr("1:1: redirects before compound commands are a zsh feature; tried parsing as LANG"),
+		langSkip(LangZsh),
+	),
+	fileTest(
+		[]string{"if done; then b; fi"},
+		langErr("1:4: `done` can only be used to end a loop"),
+	),
+	fileTest(
+		[]string{"'"},
+		langErr("1:1: reached EOF without closing quote `'`"),
+	),
+	fileTest(
+		[]string{`"`},
+		langErr("1:1: reached EOF without closing quote `\"`"),
+	),
+	fileTest(
+		[]string{`'\''`},
+		langErr("1:4: reached EOF without closing quote `'`"),
+	),
+	fileTest(
+		[]string{";"},
+		langErr("1:1: `;` can only immediately follow a statement"),
+		flipConfirm(LangZsh), // zsh allows empty commands
+	),
+	fileTest(
+		[]string{"{ ; }"},
+		langErr("1:1: `{` must be followed by a statement list"),
+		langSkip(LangZsh|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{`"foo"(){ :; }`},
+		langErr("1:1: invalid func name"),
+		flipConfirm(LangMirBSDKorn|LangZsh), // TODO: support non-literal func names
+	),
+	fileTest(
+		[]string{`foo$bar(){ :; }`},
+		langErr("1:1: invalid func name"),
+		flipConfirm(LangZsh), // TODO: support non-literal func names
+	),
+	fileTest(
+		[]string{"{"},
+		langErr("1:1: `{` must be followed by a statement list"),
+		langErr("1:1: reached EOF without matching `{` with `}`", LangZsh|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"{ foo;"},
+		langErr("1:1: reached EOF without matching `{` with `}`"),
+	),
+	fileTest(
+		[]string{"{ foo; #}"},
+		langErr("1:1: reached EOF without matching `{` with `}`"),
+	),
+	fileTest(
+		[]string{"(x"},
+		langErr("1:1: reached EOF without matching `(` with `)`"),
+	),
+	fileTest(
+		[]string{")"},
+		langErr("1:1: `)` can only be used to close a subshell"),
+	),
+	fileTest(
+		[]string{"`"},
+		langErr("1:1: reached EOF without closing quote \"`\""),
+	),
+	fileTest(
+		[]string{";;"},
+		langErr("1:1: `;;` can only be used in a case clause"),
+	),
+	fileTest(
+		[]string{"( foo;"},
+		langErr("1:1: reached EOF without matching `(` with `)`"),
+	),
+	fileTest(
+		[]string{"&"},
+		langErr("1:1: `&` can only immediately follow a statement"),
+	),
+	fileTest(
+		[]string{"|"},
+		langErr("1:1: `|` can only immediately follow a statement"),
+	),
+	fileTest(
+		[]string{"&&"},
+		langErr("1:1: `&&` can only immediately follow a statement"),
+	),
+	fileTest(
+		[]string{"||"},
+		langErr("1:1: `||` can only immediately follow a statement"),
+	),
+	fileTest(
+		[]string{"foo; || bar"},
+		langErr("1:6: `||` can only immediately follow a statement"),
+	),
+	fileTest(
+		[]string{"echo & || bar"},
+		langErr("1:8: `||` can only immediately follow a statement"),
+	),
+	fileTest(
+		[]string{"echo & ; bar"},
+		langErr("1:8: `;` can only immediately follow a statement"),
+		flipConfirm(LangZsh), // zsh allows empty commands
+	),
+	fileTest(
+		[]string{"foo;;"},
+		langErr("1:4: `;;` can only be used in a case clause"),
+	),
+	fileTest(
+		[]string{"foo("},
+		langErr("1:1: `foo(` must be followed by `)`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+		langErr("1:4: reached EOF without matching `(` with `)`", LangZsh),
+	),
+	fileTest(
+		[]string{"foo(bar"},
+		langErr("1:1: `foo(` must be followed by `)`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+		langErr("1:4: reached EOF without matching `(` with `)`", LangZsh),
+	),
+	fileTest(
+		[]string{"à("},
+		langErr("1:1: `foo(` must be followed by `)`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+		langErr("1:3: reached EOF without matching `(` with `)`", LangZsh),
+	),
+	fileTest(
+		[]string{"foo'"},
+		langErr("1:4: reached EOF without closing quote `'`"),
+	),
+	fileTest(
+		[]string{`foo"`},
+		langErr("1:4: reached EOF without closing quote `\"`"),
+	),
+	fileTest(
+		[]string{`"foo`},
+		langErr("1:1: reached EOF without closing quote `\"`"),
+	),
+	fileTest(
+		[]string{`"foobar\`},
+		langErr("1:1: reached EOF without closing quote `\"`"),
+	),
+	fileTest(
+		[]string{`"foo\a`},
+		langErr("1:1: reached EOF without closing quote `\"`"),
+	),
+	fileTest(
+		[]string{"foo()"},
+		langErr("1:1: `foo()` must be followed by a statement"),
+		flipConfirm(LangMirBSDKorn), // mksh treats a missing body as an empty one
+	),
+	fileTest(
+		[]string{"foo() {"},
+		langErr("1:7: `{` must be followed by a statement list"),
+		langErr("1:7: reached EOF without matching `{` with `}`", LangZsh|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"foo() { bar;"},
+		langErr("1:7: reached EOF without matching `{` with `}`"),
+	),
+	fileTest(
+		[]string{"foo-bar() { x; }"},
+		langErr("1:1: invalid func name", LangPOSIX),
+	),
+	fileTest(
+		[]string{"foò() { x; }"},
+		langErr("1:1: invalid func name", LangPOSIX),
+	),
+	fileTest(
+		[]string{"a]() { x; }"},
+		langErr("1:1: invalid func name", LangPOSIX|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"a*b() { x; }"},
+		langErr("1:1: invalid func name", LangPOSIX|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"a[$i] b"},
+		langErr("1:1: `a[b]` must be followed by `=`", LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm(langResolvedVariants), // is cmd
+	),
+	fileTest(
+		[]string{"a[$i]+ b"},
+		langErr("1:1: `a[b]+` must be followed by `=`", LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm(langResolvedVariants), // is cmd
+	),
+	fileTest(
+		[]string{"echo foo("},
+		langErr("1:9: a command can only contain words and redirects; encountered `(`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+		langErr("1:9: reached EOF without matching `(` with `)`", LangZsh),
+	),
+	fileTest(
+		[]string{"echo &&"},
+		langErr("1:6: `&&` must be followed by a statement"),
+		flipConfirm(LangZsh), // zsh allows empty commands
+	),
+	fileTest(
+		[]string{"echo |"},
+		langErr("1:6: `|` must be followed by a statement"),
+	),
+	fileTest(
+		[]string{"echo ||"},
+		langErr("1:6: `||` must be followed by a statement"),
+		flipConfirm(LangZsh), // zsh allows empty commands
+	),
+	fileTest(
+		[]string{"echo | #bar"},
+		langErr("1:6: `|` must be followed by a statement"),
+	),
+	fileTest(
+		[]string{"echo && #bar"},
+		langErr("1:6: `&&` must be followed by a statement"),
+		flipConfirm(LangZsh), // zsh allows empty commands
+	),
+	fileTest(
+		[]string{"`echo &&`"},
+		langErr("1:7: `&&` must be followed by a statement"),
+		flipConfirm(LangZsh), // zsh allows empty commands
+	),
+	fileTest(
+		[]string{"`echo |`"},
+		langErr("1:7: `|` must be followed by a statement"),
+	),
+	fileTest(
+		[]string{"echo | ! true"},
+		langErr("1:8: `!` can only be used in full statements"),
+		flipConfirm(LangMirBSDKorn), // mksh allows negating any command in a pipeline
+	),
+	fileTest(
+		[]string{"echo >"},
+		langErr("1:6: `>` must be followed by a word"),
+	),
+	fileTest(
+		[]string{"echo >>"},
+		langErr("1:6: `>>` must be followed by a word"),
+	),
+	fileTest(
+		[]string{"echo <"},
+		langErr("1:6: `<` must be followed by a word"),
+	),
+	fileTest(
+		[]string{"echo 2>"},
+		langErr("1:7: `>` must be followed by a word"),
+	),
+	fileTest(
+		[]string{"echo <\nbar"},
+		langErr("1:6: `<` must be followed by a word"),
+	),
+	fileTest(
+		[]string{"echo | < #bar"},
+		langErr("1:8: `<` must be followed by a word"),
+	),
+	fileTest(
+		[]string{"echo && > #"},
+		langErr("1:9: `>` must be followed by a word"),
+	),
+	fileTest(
+		[]string{"<<"},
+		langErr("1:1: `<<` must be followed by a word"),
+	),
+	fileTest(
+		[]string{"`<<`"},
+		langErr("1:2: `<<` must be followed by a word"),
+	),
+	fileTest(
+		[]string{"echo `cat <<"},
+		langErr("1:11: `<<` must be followed by a word"),
+	),
+	fileTest(
+		[]string{"<<EOF"},
+		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"<<EOF\n\\"},
+		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"<<EOF\n\\\n"},
+		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"<<EOF\nfoo\\\nEOF"},
+		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"<<'EOF'\n\\\n"},
+		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"<<EOF <`\n#\n`\n``"},
+		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"<<'EOF'"},
+		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"<<\\EOF"},
+		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"<<\\\\EOF"},
+		langErr("1:1: unclosed here-document `\\EOF`", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"<<-EOF"},
+		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"<<-EOF\n\t"},
+		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"<<-'EOF'\n\t"},
+		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"<<\nEOF\nbar\nEOF"},
+		langErr("1:1: `<<` must be followed by a word"),
+	),
+	fileTest(
+		[]string{"$(<<EOF\nNOTEOF)"},
+		langErr("1:1: reached EOF without matching `$(` with `)`", LangBash),
+		langErr("1:3: unclosed here-document `EOF`", LangMirBSDKorn),
+		// Note that this fails on external shells as they treat ")" as part of the heredoc.
+	),
+	fileTest(
+		[]string{"`<<EOF\nNOTEOF`"},
+		langErr("1:2: unclosed here-document `EOF`", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"if"},
+		langErr("1:1: `if` must be followed by a statement list"),
+		langErr("1:1: `if <cond>` must be followed by `then`", LangZsh|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"if true;"},
+		langErr("1:1: `if <cond>` must be followed by `then`"),
+	),
+	fileTest(
+		[]string{"if true then"},
+		langErr("1:1: `if <cond>` must be followed by `then`"),
+	),
+	fileTest(
+		[]string{"if true; then bar;"},
+		langErr("1:1: `if` statement must end with `fi`"),
+	),
+	fileTest(
+		[]string{"if true; then bar; fi#etc"},
+		langErr("1:1: `if` statement must end with `fi`"),
+	),
+	fileTest(
+		[]string{"if a; then b; elif c;"},
+		langErr("1:15: `elif <cond>` must be followed by `then`"),
+	),
+	fileTest(
+		[]string{"'foo' '"},
+		langErr("1:7: reached EOF without closing quote `'`"),
+	),
+	fileTest(
+		[]string{"'foo\n' '"},
+		langErr("2:3: reached EOF without closing quote `'`"),
+	),
+	fileTest(
+		[]string{"while"},
+		langErr("1:1: `while` must be followed by a statement list", LangPOSIX|LangBash|LangBats),
+		langErr("1:1: `while <cond>` must be followed by `do`", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"while true;"},
+		langErr("1:1: `while <cond>` must be followed by `do`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+	),
+	fileTest(
+		[]string{"while true; do bar"},
+		langErr("1:1: `while` statement must end with `done`"),
+	),
+	fileTest(
+		[]string{"while true; do bar;"},
+		langErr("1:1: `while` statement must end with `done`"),
+	),
+	fileTest(
+		[]string{"until"},
+		langErr("1:1: `until` must be followed by a statement list", LangPOSIX|LangBash|LangBats),
+		langErr("1:1: `until <cond>` must be followed by `do`", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"until true;"},
+		langErr("1:1: `until <cond>` must be followed by `do`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+	),
+	fileTest(
+		[]string{"until true; do bar"},
+		langErr("1:1: `until` statement must end with `done`"),
+	),
+	fileTest(
+		[]string{"until true; do bar;"},
+		langErr("1:1: `until` statement must end with `done`"),
+	),
+	fileTest(
+		[]string{"for"},
+		langErr("1:1: `for` must be followed by a literal"),
+	),
+	fileTest(
+		[]string{"for i"},
+		langErr("1:1: `for foo` must be followed by `in`, `do`, `;`, or a newline", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+		langErr("1:1: `for foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
+		flipConfirm(LangZsh), // zsh allows a missing loop body at EOF
+	),
+	fileTest(
+		[]string{"for i in;"},
+		langErr("1:1: `for foo [in words]` must be followed by `do`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+	),
+	fileTest(
+		[]string{"for i in 1 2 3;"},
+		langErr("1:1: `for foo [in words]` must be followed by `do`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+	),
+	fileTest(
+		[]string{"for i in 1 2 &"},
+		langErr("1:1: `for foo [in words]` must be followed by `do`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+		langErr("1:1: `for foo in words` must be followed by `;` or a newline", LangZsh),
+	),
+	fileTest(
+		[]string{"for i in 1 2"},
+		langErr("1:1: `for foo [in words]` must be followed by `do`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+		langErr("1:1: `for foo in words` must be followed by `;` or a newline", LangZsh),
+	),
+	fileTest(
+		[]string{"for i in 1 2 ("},
+		langErr("1:14: word list can only contain words"),
+		langErr("1:14: reached EOF without matching `(` with `)`", LangZsh),
+	),
+	fileTest(
+		[]string{"for i in 1 2 3; do echo $i;"},
+		langErr("1:1: `for` statement must end with `done`"),
+	),
+	fileTest(
+		[]string{"for i in 1 2 3; echo $i;"},
+		langErr("1:1: `for foo [in words]` must be followed by `do`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+	),
+	fileTest(
+		[]string{"for 'i' in 1 2 3; do echo $i; done"},
+		langErr("1:1: `for` must be followed by a literal"),
+	),
+	fileTest(
+		[]string{"for in 1 2 3; do echo $i; done"},
+		langErr("1:1: `for foo` must be followed by `in`, `do`, `;`, or a newline", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+		langErr("1:1: `for foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
+		flipConfirm(LangZsh), // zsh reads `in 1 2 3` as the names of the loop variables
+	),
+	fileTest(
+		[]string{"select"},
+		langErr("1:1: `select` must be followed by a literal", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"select i"},
+		langErr("1:1: `select foo` must be followed by `in`, `do`, `;`, or a newline", LangBash|LangMirBSDKorn),
+		langErr("1:1: `select foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
+		flipConfirm(LangZsh), // zsh allows a missing loop body at EOF
+	),
+	fileTest(
+		[]string{"select i in;"},
+		langErr("1:1: `select foo [in words]` must be followed by `do`", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"select i in 1 2 3;"},
+		langErr("1:1: `select foo [in words]` must be followed by `do`", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"select i in 1 2 3; do echo $i;"},
+		langErr("1:1: `select` statement must end with `done`", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"select i in 1 2 3; echo $i;"},
+		langErr("1:1: `select foo [in words]` must be followed by `do`", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"select 'i' in 1 2 3; do echo $i; done"},
+		langErr("1:1: `select` must be followed by a literal", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"select in 1 2 3; do echo $i; done"},
+		langErr("1:1: `select foo` must be followed by `in`, `do`, `;`, or a newline", LangBash|LangMirBSDKorn),
+		langErr("1:1: `select foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
+	),
+	fileTest(
+		[]string{"for a repeat in 1 2; do echo $a; done"},
+		langErr("1:1: `for foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
+		langErr("1:1: multi-name for loops are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"for a typeset in 1 2; do echo $a; done"},
+		langErr("1:1: `for foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
+		langErr("1:1: multi-name for loops are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"repeat"},
+		langErr("1:1: `repeat` must be followed by a word", LangZsh),
+	),
+	fileTest(
+		[]string{"repeat 3 fi"},
+		langErr("1:10: `fi` can only be used to end an `if`", LangZsh),
+	),
+	fileTest(
+		[]string{"{ repeat 3 else }"},
+		langErr("1:12: `else` can only be used in an `if`", LangZsh),
+	),
+	fileTest(
+		[]string{"end"},
+		langErr("1:1: `end` can only be used to end a `foreach`", LangZsh),
+	),
+	fileTest(
+		[]string{"foreach i (a) foo; end; end"},
+		langErr("1:25: `end` can only be used to end a `foreach`", LangZsh),
+	),
+	fileTest(
+		[]string{"while (a) { b; }"},
+		langErr("1:11: statements must be separated by &, ; or a newline", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+		flipConfirm(LangMirBSDKorn), // undocumented; mksh only means to allow it in for loops
+	),
+	fileTest(
+		[]string{"for i (a b"},
+		langErr("1:7: reached EOF without matching `(` with `)`", LangZsh),
+	),
+	fileTest(
+		[]string{"for i (a | b) foo"},
+		langErr("1:10: word list can only contain words", LangZsh),
+	),
+	fileTest(
+		[]string{"for i (a b) & foo"},
+		langErr("1:13: `&` can only immediately follow a statement", LangZsh),
+	),
+	fileTest(
+		[]string{"foreach i (a b) foo"},
+		langErr("1:1: `foreach` statement must end with `end`", LangZsh),
+	),
+	fileTest(
+		[]string{"foreach i (a b) foo; done"},
+		langErr("1:22: `done` can only be used to end a loop", LangZsh),
+	),
+	fileTest(
+		[]string{"while ((x)) { foo"},
+		langErr("1:1: `while` statement must end with `}`", LangZsh),
+	),
+	fileTest(
+		[]string{"repeat 3 foo; done"},
+		langErr("1:15: `done` can only be used to end a loop", LangZsh),
+	),
+	fileTest(
+		[]string{"repeat 3; do foo"},
+		langErr("1:1: `repeat` statement must end with `done`", LangZsh),
+	),
+	fileTest(
+		[]string{"repeat 3 { foo"},
+		langErr("1:1: `repeat` statement must end with `}`", LangZsh),
+	),
+	fileTest(
+		[]string{"repeat 3 { foo; done"},
+		langErr("1:17: `done` can only be used to end a loop", LangZsh),
+	),
+	fileTest(
+		[]string{"echo foo &\n;"},
+		langErr("2:1: `;` can only immediately follow a statement"),
+		flipConfirm(LangZsh), // zsh allows empty commands
+	),
+	fileTest(
+		[]string{"echo $(foo"},
+		langErr("1:6: reached EOF without matching `$(` with `)`"),
+	),
+	fileTest(
+		[]string{"echo $((foo"},
+		langErr("1:6: reached EOF without matching `$((` with `))`"),
+	),
+	fileTest(
+		[]string{`echo $((\`},
+		langErr("1:6: reached EOF without matching `$((` with `))`"),
+	),
+	fileTest(
+		[]string{`echo $((o\`},
+		langErr("1:6: reached EOF without matching `$((` with `))`"),
+	),
+	fileTest(
+		[]string{`echo $((foo\a`},
+		langErr("1:6: reached EOF without matching `$((` with `))`"),
+	),
+	fileTest(
+		[]string{`echo $(($(a"`},
+		langErr("1:12: reached EOF without closing quote `\"`"),
+	),
+	fileTest(
+		[]string{"echo $((`echo 0`"},
+		langErr("1:6: reached EOF without matching `$((` with `))`"),
+	),
+	fileTest(
+		[]string{`echo $((& $(`},
+		langErr("1:9: `&` must follow an expression"),
+	),
+	fileTest(
+		[]string{`echo $((a'`},
+		langErr("1:10: reached EOF without closing quote `'`"),
+	),
+	fileTest(
+		[]string{`echo $((a b"`},
+		langErr("1:11: not a valid arithmetic operator: `b`"),
+	),
+	fileTest(
+		[]string{"echo $((()))"},
+		langErr("1:9: `(` must be followed by an expression"),
+	),
+	fileTest(
+		[]string{"echo $(((3))"},
+		langErr("1:6: reached EOF without matching `$(` with `)`"),
+	),
+	fileTest(
+		[]string{"echo $((+))"},
+		langErr("1:9: `+` must be followed by an expression"),
+	),
+	fileTest(
+		[]string{"echo $((a b c))"},
+		langErr("1:11: not a valid arithmetic operator: `b`"),
+	),
+	fileTest(
+		[]string{"echo $((a ; c))"},
+		langErr("1:11: not a valid arithmetic operator: `;`"),
+	),
+	fileTest(
+		[]string{"echo $((abs (1)))"},
+		langErr("1:13: not a valid arithmetic operator: `(`", LangZsh),
+	),
+	fileTest(
+		[]string{"echo $((f(,1)))"},
+		langErr("1:10: `(` must be followed by an expression", LangZsh),
+	),
+	fileTest(
+		[]string{"echo $((f(1,)))"},
+		langErr("1:12: `,` must be followed by an expression", LangZsh),
+	),
+	fileTest(
+		[]string{"echo $((f(1 2)))"},
+		langErr("1:10: reached LitWord without matching `(` with `)`", LangZsh),
+	),
+	fileTest(
+		[]string{"echo $((f(1"},
+		langErr("1:10: reached EOF without matching `(` with `)`", LangZsh),
+	),
+	fileTest(
+		[]string{"echo $((a *))"},
+		langErr("1:11: `*` must be followed by an expression"),
+	),
+	fileTest(
+		[]string{"echo $((++))"},
+		langErr("1:9: `++` must be followed by a literal"),
+	),
+	fileTest(
+		[]string{"echo $((a ? b))"},
+		langErr("1:11: ternary operator missing `:` after `?`"),
+	),
+	fileTest(
+		[]string{"echo $((a : b))"},
+		langErr("1:11: ternary operator missing `?` before `:`"),
+	),
+	fileTest(
+		[]string{"echo $((/"},
+		langErr("1:9: `/` must follow an expression"),
+	),
+	fileTest(
+		[]string{"echo $((:"},
+		langErr("1:9: ternary operator missing `?` before `:`"),
+	),
+	fileTest(
+		[]string{"echo $(((a)+=b))"},
+		langErr("1:12: `+=` must follow a name"),
+		flipConfirm(LangMirBSDKorn|LangZsh), // mksh and zsh assign to a parenthesized name
+	),
+	fileTest(
+		[]string{"echo $((1=2))"},
+		langErr("1:10: `=` must follow a name"),
+	),
+	fileTest(
+		[]string{"echo $(($0=2))"},
+		langErr("1:11: `=` must follow a name"),
+		flipConfirm(langResolvedVariants),
+	),
+	fileTest(
+		[]string{"echo $(($(a)=2))"},
+		langErr("1:13: `=` must follow a name"),
+		flipConfirm(langResolvedVariants),
+	),
+	fileTest(
+		[]string{"echo $((1'2`))"},
+		langErr("1:10: reached EOF without closing quote `'`"),
+	),
+	fileTest(
+		[]string{"<<EOF\n$(()a"},
+		langErr("2:3: anonymous functions are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangBats),
+		langErr("2:5: statements must be separated by &, ; or a newline", LangMirBSDKorn),
+		langErr("2:1: reached EOF without matching `$(` with `)`", LangZsh),
+	),
+	fileTest(
+		[]string{"<<EOF\n`))"},
+		langErr("2:2: `)` can only be used to close a subshell"),
+	),
+	fileTest(
+		[]string{"echo ${foo"},
+		langErr("1:6: reached EOF without matching `${` with `}`"),
+	),
+	fileTest(
+		[]string{"echo ${à}"},
+		langErr("1:8: invalid parameter name"),
+		langErr("1:8: not a valid parameter expansion operator: `à`", LangZsh), // not great, but seems like an edge case
+		flipConfirm(LangZsh),                                                   // zsh allows non-ASCII letters in names
+	),
+	fileTest(
+		[]string{"echo ${1a}"},
+		langErr("1:8: invalid parameter name"),
+	),
+	fileTest(
+		[]string{"echo ${foo-bar"},
+		langErr("1:6: reached EOF without matching `${` with `}`"),
+	),
+	fileTest(
+		[]string{"#foo\n{ bar;"},
+		langErr("2:1: reached EOF without matching `{` with `}`"),
+	),
+	fileTest(
+		[]string{`echo "foo${bar"`},
+		langErr("1:15: not a valid parameter expansion operator: `\"`"),
+	),
+	fileTest(
+		[]string{"echo ${%"},
+		langErr("1:6: `${%foo}` is a mksh feature; tried parsing as LANG"),
+		langErr("1:9: invalid parameter name", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${+"},
+		langErr("1:6: `${+foo}` is a zsh feature; tried parsing as LANG"),
+		langErr("1:6: reached EOF without matching `${` with `}`", LangZsh),
+	),
+	fileTest(
+		[]string{"echo ${#${"},
+		langErr("1:9: nested parameter expansions are a zsh feature; tried parsing as LANG"),
+		langErr("1:9: reached EOF without matching `${` with `}`", LangZsh),
+	),
+	fileTest(
+		[]string{"echo ${#$("},
+		langErr("1:9: nested parameter expansions are a zsh feature; tried parsing as LANG"),
+		langErr("1:9: reached EOF without matching `$(` with `)`", LangZsh),
+	),
+	fileTest(
+		[]string{"echo ${("},
+		langErr("1:6: parameter expansion flags are a zsh feature; tried parsing as LANG"),
+		langErr("1:8: reached EOF without matching `(` with `)`", LangZsh),
+	),
+	fileTest(
+		[]string{"echo $$(foo)"},
+		langErr("1:8: a command can only contain words and redirects; encountered `(`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+	),
+	fileTest(
+		[]string{"echo ${##"},
+		langErr("1:6: reached EOF without matching `${` with `}`"),
+	),
+	fileTest(
+		[]string{"echo ${#<}"},
+		langErr("1:9: not a valid parameter expansion operator: `<`"),
+	),
+	fileTest(
+		[]string{"echo ${%<}"},
+		langErr("1:8: invalid parameter name", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${!<}"},
+		langErr("1:9: not a valid parameter expansion operator: `<`", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${@foo}"},
+		langErr("1:9: `@` cannot be followed by a word"),
+	),
+	fileTest(
+		[]string{"echo ${$needbraces}"},
+		langErr("1:9: `$` cannot be followed by a word"),
+	),
+	fileTest(
+		[]string{"echo ${?foo}"},
+		langErr("1:9: `?` cannot be followed by a word"),
+	),
+	fileTest(
+		[]string{"echo ${-foo}"},
+		langErr("1:9: `-` cannot be followed by a word"),
+	),
+	fileTest(
+		[]string{`echo ${"bad"}`},
+		langErr("1:6: invalid nested parameter expansion", LangZsh),
+	),
+	fileTest(
+		[]string{`echo ${"$needbraces"}`},
+		langErr("1:10: `$` cannot be followed by a word", LangZsh),
+	),
+	fileTest(
+		[]string{`echo ${"${foo}}`},
+		langErr("1:8: reached `}` without closing quote `\"`", LangZsh),
+	),
+	fileTest(
+		[]string{`echo ${"${foo}bad"}`},
+		langErr("1:6: invalid nested parameter expansion", LangZsh),
+	),
+	fileTest(
+		[]string{"echo ${${nested}foo}"},
+		langErr("1:17: nested parameter expansion cannot be followed by a word", LangZsh),
+	),
+	fileTest(
+		[]string{"echo ${@[@]} ${@[*]}"},
+		langErr("1:9: cannot index a special parameter name", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${${nested}[@]"},
+		langErr("1:6: reached EOF without matching `${` with `}`", LangZsh),
+	),
+	fileTest(
+		[]string{"echo ${*[@]} ${*[*]}"},
+		langErr("1:9: cannot index a special parameter name", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${#[x]}"},
+		langErr("1:9: cannot index a special parameter name", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${$[0]}"},
+		langErr("1:9: cannot index a special parameter name", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${?[@]}"},
+		langErr("1:9: cannot index a special parameter name", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${2[@]}"},
+		langErr("1:9: cannot index a special parameter name", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${foo*}"},
+		langErr("1:11: not a valid parameter expansion operator: `*`", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${foo;}"},
+		langErr("1:11: not a valid parameter expansion operator: `;`", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${foo!}"},
+		langErr("1:11: not a valid parameter expansion operator: `!`", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${#foo:-bar}"},
+		langErr("1:12: cannot combine multiple parameter expansion operators", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${%foo:1:3}"},
+		langErr("1:12: cannot combine multiple parameter expansion operators", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${#foo%x}"},
+		langErr("1:12: cannot combine multiple parameter expansion operators", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo foo\n;"},
+		langErr("2:1: `;` can only immediately follow a statement"),
+		flipConfirm(LangZsh), // zsh allows empty commands
+	),
+	fileTest(
+		[]string{"<<$ <<0\n$(<<$<<"},
+		langErr("2:6: `<<` must be followed by a word", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"(foo) bar"},
+		langErr("1:7: statements must be separated by &, ; or a newline"),
+	),
+	fileTest(
+		[]string{"{ foo; } bar"},
+		langErr("1:10: statements must be separated by &, ; or a newline"),
+	),
+	fileTest(
+		[]string{"if foo; then bar; fi bar"},
+		langErr("1:22: statements must be separated by &, ; or a newline"),
+	),
+	fileTest(
+		[]string{"case"},
+		langErr("1:1: `case` must be followed by a word"),
+	),
+	fileTest(
+		[]string{"case i"},
+		langErr("1:1: `case x` must be followed by `in`"),
+	),
+	fileTest(
+		[]string{"case i in 3) foo;"},
+		langErr("1:1: `case` statement must end with `esac`"),
+	),
+	fileTest(
+		[]string{"case i in 3) foo; 4) bar; esac"},
+		langErr("1:20: a command can only contain words and redirects; encountered `)`"),
+	),
+	fileTest(
+		[]string{"case i in 3&) foo;"},
+		langErr("1:12: case patterns must be separated with `|`"),
+	),
+	fileTest(
+		[]string{"case $i in &) foo;"},
+		langErr("1:12: case patterns must consist of words"),
+	),
+	fileTest(
+		[]string{"case i in ("},
+		langErr("1:11: case patterns must consist of words"),
+	),
+	fileTest(
+		[]string{"case i {"},
+		langErr("1:1: `case i {` is a mksh feature; tried parsing as LANG"),
+		langErr("1:1: `case` statement must end with `}`", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"case i { x) y ;;"},
+		langErr("1:1: `case` statement must end with `}`", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"\"`\""},
+		langErr("1:3: reached EOF without closing quote `\"`"),
+	),
+	fileTest(
+		[]string{"`\"`"},
+		langErr("1:2: reached \"`\" without closing quote `\"`"),
+	),
+	fileTest(
+		[]string{"`\\```"},
+		langErr("1:3: reached EOF without closing quote \"`\""),
+	),
+	fileTest(
+		[]string{"`{\nfoo`"},
+		langErr("1:2: reached \"`\" without matching `{` with `}`"),
+	),
+	fileTest(
+		[]string{"echo \"`)`\""},
+		langErr("1:8: `)` can only be used to close a subshell"),
+		flipConfirm(LangPOSIX), // dash bug?
+	),
+	fileTest(
+		[]string{"<<$bar\n$bar"},
+		langErr("1:3: expansions not allowed in heredoc words"),
+		flipConfirm(langResolvedVariants), // we are stricter
+	),
+	fileTest(
+		[]string{"<<${bar}\n${bar}"},
+		langErr("1:3: expansions not allowed in heredoc words"),
+		flipConfirm(langResolvedVariants), // we are stricter
+	),
+	fileTest(
+		[]string{"<<$(bar)\n$(bar)"},
+		langErr("1:3: expansions not allowed in heredoc words", LangBash),
+		flipConfirm(langResolvedVariants), // we are stricter
+	),
+
+	fileTest(
+		[]string{"<<$-\n$-"},
+		langErr("1:3: expansions not allowed in heredoc words"),
+		flipConfirm(langResolvedVariants), // we are stricter
+	),
+	fileTest(
+		[]string{"<<`bar`\n`bar`"},
+		langErr("1:3: expansions not allowed in heredoc words"),
+		flipConfirm(langResolvedVariants), // we are stricter
+	),
+	fileTest(
+		[]string{"<<\"$bar\"\n$bar"},
+		langErr("1:4: expansions not allowed in heredoc words"),
+		flipConfirm(langResolvedVariants), // we are stricter
+	),
+	fileTest(
+		[]string{"<<a <<0\n$(<<$<<"},
+		langErr("2:6: `<<` must be followed by a word"),
+	),
+	fileTest(
+		[]string{`""()`},
+		langErr("1:1: invalid func name"),
+		flipConfirm(LangMirBSDKorn), // TODO: support non-literal func names, even empty ones?
+	),
+	fileTest(
+		[]string{"]] )"},
+		langErr("1:1: `]]` can only be used to close a test"),
+		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+	),
+	fileTest(
+		[]string{"((foo"},
+		langErr("1:1: reached EOF without matching `((` with `))`", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:2: reached EOF without matching `(` with `)`", LangPOSIX),
+		flipConfirm(LangMirBSDKorn), // mksh closes `((` at EOF
+	),
+	fileTest(
+		[]string{"echo ((foo"},
+		langErr("1:6: `((` can only be used to open an arithmetic cmd", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: `foo(` must be followed by `)`", LangPOSIX),
+	),
+	fileTest(
+		[]string{"echo |&"},
+		langErr("1:6: `|&` must be followed by a statement", LangBash|LangZsh),
+		langErr("1:6: `|` must be followed by a statement", LangPOSIX),
+	),
+	fileTest(
+		[]string{"|& a"},
+		langErr("1:1: `|&` is not a valid start for a statement", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"let"},
+		langErr("1:1: `let` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"let a+ b"},
+		langErr("1:6: `+` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"let + a"},
+		langErr("1:5: `+` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"let a ++"},
+		langErr("1:7: `++` must be followed by a literal", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"let (a)++"},
+		langErr("1:8: `++` must follow a name", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"let 1++"},
+		langErr("1:6: `++` must follow a name", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"let $0++"},
+		langErr("1:7: `++` must follow a name", LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm(LangBash|LangMirBSDKorn|LangZsh), // `$0` expands to a name at run time
+	),
+	fileTest(
+		[]string{"let --(a)"},
+		langErr("1:5: `--` must be followed by a literal", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"let --$a"},
+		langErr("1:5: `--` must be followed by a literal", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"let a+\n"},
+		langErr("1:6: `+` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"let ))"},
+		langErr("1:1: `let` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"`let !`"},
+		langErr("1:6: `!` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"let a:b"},
+		langErr("1:6: ternary operator missing `?` before `:`", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"let a+b=c"},
+		langErr("1:8: `=` must follow a name", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"`let` { foo; }"},
+		langErr("1:2: `let` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"$(let)"},
+		langErr("1:3: `let` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"[["},
+		langErr("1:1: `[[` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ ]]"},
+		langErr("1:1: `[[` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ a"},
+		langErr("1:1: reached EOF without matching `[[` with `]]`", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ a ||"},
+		langErr("1:6: `||` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ a && &&"},
+		langErr("1:6: `&&` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ a && ]]"},
+		langErr("1:6: `&&` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ a =="},
+		langErr("1:6: `==` must be followed by a word", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ a =~"},
+		langErr("1:6: `=~` must be followed by a word", LangBash|LangZsh),
+		langErr("1:6: regex tests are a bash/zsh feature; tried parsing as LANG", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"[[ -f a"},
+		langErr("1:1: reached EOF without matching `[[` with `]]`", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ a -nt b"},
+		langErr("1:1: reached EOF without matching `[[` with `]]`", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ a =~ b"},
+		langErr("1:1: reached EOF without matching `[[` with `]]`", LangBash|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ a b c ]]"},
+		langErr("1:6: not a valid test operator: `b`", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ a b$x c ]]"},
+		langErr("1:6: test operator words must consist of a single literal", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ a & b ]]"},
+		langErr("1:6: not a valid test operator: `&`", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ true && () ]]"},
+		langErr("1:12: `(` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ true && (&& ]]"},
+		langErr("1:12: `(` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ a == ! b ]]"},
+		langErr("1:11: not a valid test operator: `b`", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ (! ) ]]"},
+		langErr("1:5: `!` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ ! && ]]"},
+		langErr("1:4: `!` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ (-e ) ]]"},
+		langErr("1:5: `-e` must be followed by a word", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ (a) == b ]]"},
+		langErr("1:8: expected `&&`, `||` or `]]` after complex expr", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+	),
+	fileTest(
+		[]string{"[[ a =~ ; ]]"},
+		langErr("1:6: `=~` must be followed by a word", LangBash|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ a =~ )"},
+		langErr("1:6: `=~` must be followed by a word", LangBash|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ a =~ ())"},
+		langErr("1:1: reached `)` without matching `[[` with `]]`", LangBash|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ >"},
+		langErr("1:1: `[[` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"local ("},
+		langErr("1:7: `local` must be followed by names or assignments", LangBash),
+		langErr("1:7: reached EOF without matching `(` with `)`", LangZsh),
+	),
+	fileTest(
+		[]string{"declare 0=${o}"},
+		langErr("1:9: invalid var name", LangBash|LangZsh),
+		flipConfirm(LangZsh), // zsh can assign to positional parameters
+	),
+	fileTest(
+		[]string{"declare ab=${o})"},
+		langErr("1:16: statements must be separated by &, ; or a newline", LangBash|LangZsh),
+	),
+	fileTest(
+		[]string{"export ab=$0("},
+		langErr("1:13: `export` must be followed by names or assignments", LangBash),
+		langErr("1:13: reached EOF without matching `(` with `)`", LangZsh),
+		flipConfirm(LangZsh), // zsh treats an unmatched `(` as a literal
+	),
+	fileTest(
+		[]string{"declare {x,y}=(1 2)"},
+		langErr("1:15: `declare` must be followed by names or assignments", LangBash),
+	),
+	fileTest(
+		[]string{"a=(<)"},
+		langErr("1:4: array element values must be words", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"a=([)"},
+		langErr("1:4: `[` must be followed by an expression", LangBash),
+		langErr("1:4: reached EOF without matching `[` with `]`", LangZsh),
+		flipConfirm(LangZsh), // zsh treats an unmatched `[` as a literal
+	),
+	fileTest(
+		[]string{"a=([i)"},
+		langErr("1:4: reached `)` without matching `[` with `]`", LangBash),
+		langErr("1:4: reached EOF without matching `[` with `]`", LangZsh),
+	),
+	fileTest(
+		[]string{"a=([i])"},
+		langErr("1:4: `[x]` must be followed by `=`", LangBash|LangZsh),
+		flipConfirm(langResolvedVariants), // without "=", the element is a glob word
+	),
+	fileTest(
+		[]string{"a[i]=(y)"},
+		langErr("1:5: arrays cannot be nested", LangBash),
+	),
+	fileTest(
+		[]string{"a=([i]=(y))"},
+		langErr("1:7: arrays cannot be nested", LangBash|LangZsh),
+	),
+	fileTest(
+		[]string{"o=([0]=#"},
+		langErr("1:8: array element values must be words", LangBash|LangZsh),
+	),
+	fileTest(
+		[]string{"a=(x y) foo"},
+		langErr("1:1: inline variables cannot be arrays", LangBash|LangZsh),
+		flipConfirm(langResolvedVariants), // stringifies
+	),
+	fileTest(
+		[]string{"a[2]=x foo"},
+		langErr("1:1: inline variables cannot be arrays", LangBash|LangZsh),
+		flipConfirm(langResolvedVariants), // stringifies
+	),
+	fileTest(
+		[]string{"a=(x y) local foo"},
+		langErr("1:1: inline variables cannot be arrays", LangBash|LangZsh),
+		flipConfirm(langResolvedVariants), // stringifies
+	),
+	fileTest(
+		[]string{"function"},
+		langErr("1:1: `function` must be followed by a name", LangBash|LangMirBSDKorn),
+		langErr("1:1: `foo()` must be followed by a statement", LangZsh),
+		flipConfirm(LangZsh), // zsh allows a missing function body at EOF
+	),
+	fileTest(
+		[]string{"function foo("},
+		langErr("1:1: `function foo(` must be followed by `)`", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"function `function"},
+		langErr("1:1: `function` must be followed by a name", LangBash|LangMirBSDKorn),
+		langErr("1:11: `foo()` must be followed by a statement", LangZsh),
+	),
+	fileTest(
+		[]string{`function "foo"(){}`},
+		langErr("1:1: `function` must be followed by a name", LangBash|LangMirBSDKorn),
+		langErr("1:10: invalid func name", LangZsh),
+		flipConfirm(LangZsh), // TODO: support non-literal func names
+	),
+	fileTest(
+		[]string{"function foo()"},
+		langErr("1:1: `foo()` must be followed by a statement", LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm(LangZsh), // zsh allows a missing function body at EOF
+	),
+	fileTest(
+		[]string{">f function foo { a; }"},
+		langErr("1:22: `}` can only be used to close a block", LangPOSIX),
+	),
+	fileTest(
+		[]string{"@test"},
+		langErr("1:1: `@test` must be followed by a description word", LangBats),
+	),
+	fileTest(
+		[]string{"@test 'desc'"},
+		langErr("1:1: `@test \"desc\"` must be followed by a statement", LangBats),
+	),
+	fileTest(
+		[]string{"echo <<<"},
+		langErr("1:6: `<<<` must be followed by a word", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"a["},
+		langErr("1:2: `[` must be followed by an expression", LangBash|LangMirBSDKorn),
+		langErr("1:2: reached EOF without matching `[` with `]`", LangZsh),
+		flipConfirm(LangMirBSDKorn), // mksh runs `a[` as a command
+	),
+	fileTest(
+		[]string{"a[b"},
+		langErr("1:2: reached EOF without matching `[` with `]`", LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm(LangMirBSDKorn), // mksh runs `a[` as a command
+	),
+	fileTest(
+		[]string{"a[["},
+		langErr("1:3: `[` must follow a name like a[i]", LangBash|LangMirBSDKorn),
+		langErr("1:2: reached EOF without matching `[` with `]`", LangZsh),
+		flipConfirm(LangMirBSDKorn), // mksh runs `a[` as a command
+	),
+	fileTest(
+		[]string{"echo $((a[))"},
+		langErr("1:10: `[` must be followed by an expression", LangBash|LangMirBSDKorn),
+		langErr("1:10: reached EOF without matching `[` with `]`", LangZsh),
+	),
+	fileTest(
+		[]string{"echo $((a[b))"},
+		langErr("1:10: reached `)` without matching `[` with `]`", LangBash|LangMirBSDKorn),
+		langErr("1:10: reached EOF without matching `[` with `]`", LangZsh),
+	),
+	fileTest(
+		[]string{"echo $((a[]))"},
+		langErr("1:10: `[` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm(LangMirBSDKorn|LangZsh), // mksh and zsh only reject an empty subscript at run time, if at all
+	),
+	fileTest(
+		[]string{"echo $((x$t["},
+		langErr("1:12: `[` must follow a name like a[i]", LangBash|LangMirBSDKorn),
+		langErr("1:12: reached EOF without matching `[` with `]`", LangZsh),
+	),
+	fileTest(
+		[]string{"echo $[foo"},
+		langErr("1:6: reached EOF without matching `$[` with `]`", LangBash),
+	),
+	fileTest(
+		[]string{"echo $'"},
+		langErr("1:6: reached EOF without closing quote `'`", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{`echo $"`},
+		langErr("1:6: reached EOF without closing quote `\"`", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo @("},
+		langErr("1:6: reached EOF without matching `@(` with `)`", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo @(a"},
+		langErr("1:6: reached EOF without matching `@(` with `)`", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo @([abc)])"},
+		langErr("1:14: a command can only contain words and redirects; encountered `)`", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"((@("},
+		langErr("1:4: not a valid arithmetic operator: `(`", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"time { foo;"},
+		langErr("1:6: reached EOF without matching `{` with `}`", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"time ! ! true"},
+		langErr("1:6: cannot negate a command multiple times", LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm(LangBash|LangMirBSDKorn), // bash and mksh cancel out the two
+	),
+	fileTest(
+		[]string{"coproc"},
+		langErr("1:1: coproc clause requires a command", LangBash|LangZsh),
+		flipConfirm(LangZsh), // zsh runs an empty coprocess
+	),
+	fileTest(
+		[]string{"coproc\n$"},
+		langErr("1:1: coproc clause requires a command", LangBash|LangZsh),
+		flipConfirm(LangZsh),
+	),
+	fileTest(
+		[]string{"foo | coproc bar"},
+		langErr("1:7: `coproc` can only be used to start a pipeline", LangZsh),
+	),
+	fileTest(
+		[]string{">f coproc foo"},
+		langErr("1:4: `coproc` can only be used to start a pipeline", LangZsh),
+	),
+	fileTest(
+		[]string{"coproc coproc foo"},
+		langErr("1:8: `coproc` can only be used to start a pipeline", LangZsh),
+	),
+	fileTest(
+		[]string{"! coproc foo"},
+		langErr("1:3: `coproc` cannot be negated", LangZsh),
+	),
+	fileTest(
+		[]string{"coproc ! foo"},
+		langErr("1:8: `!` can only be used in full statements", LangZsh),
+	),
+	fileTest(
+		[]string{"coproc declare ("},
+		langErr("1:16: `declare` must be followed by names or assignments", LangBash),
+	),
+	fileTest(
+		[]string{"echo ${foo[1 2]}"},
+		langErr("1:14: not a valid arithmetic operator: `2`", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${foo[}"},
+		langErr("1:11: `[` must be followed by an expression", LangBash|LangMirBSDKorn),
+		langErr("1:11: reached EOF without matching `[` with `]`", LangZsh),
+	),
+	fileTest(
+		[]string{"echo ${foo[a[b]}"},
+		langErr("1:11: reached EOF without matching `[` with `]`", LangZsh),
+	),
+	fileTest(
+		[]string{"echo ${foo]}"},
+		langErr("1:11: not a valid parameter expansion operator: `]`", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"echo ${foo[]}"},
+		langErr("1:11: `[` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm(LangMirBSDKorn), // mksh evaluates an empty subscript as 0
+	),
+	fileTest(
+		[]string{"echo ${a/\n"},
+		langErr("1:6: reached EOF without matching `${` with `}`", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${a/''"},
+		langErr("1:6: reached EOF without matching `${` with `}`", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${a-\n"},
+		langErr("1:6: reached EOF without matching `${` with `}`", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${foo:"},
+		langErr("1:11: `:` must be followed by an expression", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"foo=force_expansion; echo ${foo:1 2}"},
+		langErr("1:35: not a valid arithmetic operator: `2`", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${foo:1"},
+		langErr("1:6: reached EOF without matching `${` with `}`", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${foo:1:"},
+		langErr("1:13: `:` must be followed by an expression", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${foo:1:2"},
+		langErr("1:6: reached EOF without matching `${` with `}`", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		// A slice is always arithmetic, unlike a subscript such as ${foo[1,#]}.
+		[]string{"echo ${foo:1:#2}"},
+		langErr("1:13: `:` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm(langResolvedVariants), // the shells only fail at expansion time
+	),
+	fileTest(
+		[]string{"echo ${foo:h"},
+		langErr("1:6: reached EOF without matching `${` with `}`", LangZsh),
+	),
+	fileTest(
+		[]string{"echo ${foo,"},
+		langErr("1:6: reached EOF without matching `${` with `}`", LangBash),
+	),
+	fileTest(
+		[]string{"echo ${foo@"},
+		langErr("1:11: @ expansion operator requires a literal", LangBash),
+	),
+	fileTest(
+		[]string{"foo=force_expansion; echo ${foo@}"},
+		langErr("1:33: @ expansion operator requires a literal", LangBash),
+	),
+	fileTest(
+		[]string{"echo ${foo@Q"},
+		langErr("1:6: reached EOF without matching `${` with `}`", LangBash),
+	),
+	fileTest(
+		[]string{"foo=force_expansion; echo ${foo@bar}"},
+		langErr("1:33: invalid @ expansion operator `bar`", LangBash),
+	),
+	fileTest(
+		[]string{"foo=force_expansion; echo ${foo@'Q'}"},
+		langErr("1:33: @ expansion operator requires a literal", LangBash),
+	),
+	fileTest(
+		[]string{"for ((;;"},
+		langErr("1:5: reached EOF without matching `((` with `))`", LangBash),
+	),
+	fileTest(
+		[]string{"for ((;;0000000"},
+		langErr("1:5: reached EOF without matching `((` with `))`", LangBash),
+	),
+	fileTest(
+		[]string{"echo <("},
+		langErr("1:6: `<` must be followed by a word", LangPOSIX|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo >("},
+		langErr("1:6: `>` must be followed by a word", LangPOSIX|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo {var}>foo"},
+		langErr("1:6: `{varname}` redirects are a bash/zsh feature; tried parsing as LANG", LangPOSIX|LangMirBSDKorn),
+		// shells treat {var} as an argument, but we are a bit stricter
+		// so that users won't think this will work like they expect in POSIX shell.
+		flipConfirm(langResolvedVariants),
+	),
+	fileTest(
+		[]string{"echo ;&"},
+		langErr("1:7: `&` can only immediately follow a statement", LangPOSIX),
+		langErr("1:6: `;&` can only be used in a case clause", LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"echo ;;&"},
+		langErr("1:6: `;;` can only be used in a case clause", LangPOSIX|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ;|"},
+		langErr("1:7: `|` can only immediately follow a statement", LangPOSIX|LangBash),
+		langErr("1:6: `;|` can only be used in a case clause", LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"for i in 1 2 3; { echo; }"},
+		langErr("1:17: for loops with braces are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+	),
+	fileTest(
+		[]string{"echo !(a)"},
+		langErr("1:6: extended globs are a bash/mksh feature; tried parsing as LANG", LangPOSIX),
+	),
+	fileTest(
+		[]string{"echo $a@(b)"},
+		langErr("1:8: extended globs are a bash/mksh feature; tried parsing as LANG", LangPOSIX),
+	),
+	fileTest(
+		[]string{"foo=(1 2)"},
+		langErr("1:5: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+	),
+	fileTest(
+		[]string{"a=$c\n'"},
+		langErr("2:1: reached EOF without closing quote `'`"),
+	),
+	fileTest(
+		[]string{"echo ${!foo[@]}"},
+		langErr("1:6: `${!foo}` is a bash/mksh feature; tried parsing as LANG", LangPOSIX),
+	),
+	fileTest(
+		[]string{"foo << < bar"},
+		langErr("1:5: `<<` must be followed by a word", LangPOSIX),
+	),
+	fileTest(
+		[]string{"echo ${foo,bar}"},
+		langErr("1:11: this expansion operator is a bash feature; tried parsing as LANG", LangPOSIX|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${foo@Q}"},
+		langErr("1:11: this expansion operator is a bash/mksh feature; tried parsing as LANG", LangPOSIX),
+	),
+	fileTest(
+		[]string{"echo ${foo@a}"},
+		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${foo@u}"},
+		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${foo@A}"},
+		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${foo@E}"},
+		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${foo@K}"},
+		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${foo@k}"},
+		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${foo@L}"},
+		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${foo@P}"},
+		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo ${foo@U}"},
+		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"foo=force_expansion; echo ${foo@#}"},
+		langErr("1:33: this expansion operator is a mksh feature; tried parsing as LANG", LangBash),
+	),
+	fileTest(
+		[]string{"`\"`\\"},
+		langErr("1:2: reached \"`\" without closing quote `\"`"),
 	),
 }
 
