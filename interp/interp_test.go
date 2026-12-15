@@ -344,6 +344,10 @@ var runTests = []runTest{
 	{"exit a", "invalid exit status code: \"a\"\nexit status 2 #JUSTERR"},
 	{"exit 1 2", "exit cannot take multiple arguments\nexit status 1 #JUSTERR"},
 	{"f() { return a; }; f", "invalid return status code: \"a\"\nexit status 2 #JUSTERR"},
+	{"exit 1 2\necho next $?", "exit cannot take multiple arguments\nnext 1\n #IGNORE bash fails with status 2"},
+	{"exit 1 2; echo same\necho next $?", "exit cannot take multiple arguments\nsame\nnext 0\n #IGNORE bash abandons the current command list"},
+	{"f() { return 1 2; echo in; }; f\necho next $?", "return: too many arguments\nin\nnext 0\n #IGNORE bash abandons the current command list"},
+	{"return 1 2; echo same\necho next $?", "return: can only be done from a func or sourced script\nsame\nnext 0\n #IGNORE bash abandons the current command list"},
 
 	// echo
 	{"echo", "\n"},
