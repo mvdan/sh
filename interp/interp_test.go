@@ -82,7 +82,10 @@ echo a{b,c}d *.go
 let i=(2 + 3)
 `
 	file := parse(b, nil, src)
-	r, _ := interp.New()
+	r, err := interp.New()
+	if err != nil {
+		b.Fatal(err)
+	}
 	ctx := b.Context()
 
 	for b.Loop() {
@@ -128,10 +131,14 @@ func TestMain(m *testing.M) {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		runner, _ := interp.New(
+		runner, err := interp.New(
 			interp.StdIO(os.Stdin, os.Stdout, os.Stderr),
 			interp.ExecHandlers(testExecHandler),
 		)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 		ctx := context.Background()
 		if err := runner.Run(ctx, file); err != nil {
 			if es, ok := errors.AsType[interp.ExitStatus](err); ok {
@@ -7181,26 +7188,31 @@ func TestRunnerUnsupported(t *testing.T) {
 		{syntax.LangMirBSDKorn, "case a in a) echo 1 ;| a) echo 2 ;; esac", "unsupported\nexit status 1"},
 	}
 	for _, tc := range tests {
-		t.Run("", func(t *testing.T) {
+		t.Run(tc.in, func(t *testing.T) {
 			t.Parallel()
-			t.Logf("input: %q", tc.in)
 			p := syntax.NewParser(syntax.Variant(tc.lang))
 			file := parse(t, p, tc.in)
-			var cb concBuffer
-			r, err := interp.New(interp.StdIO(nil, &cb, &cb))
-			if err != nil {
-				t.Fatal(err)
-			}
-			ctx := runCtx(t)
-			if err := r.Run(ctx, file); err != nil {
-				cb.WriteString(err.Error())
-			}
-			if got := cb.String(); got != tc.want {
-				t.Fatalf("wrong output in %q:\nwant: %q\ngot:  %q",
-					tc.in, tc.want, got)
-			}
+			qt.Assert(t, qt.Equals(runOutput(t, file), tc.want))
 		})
 	}
+}
+
+// runOutput runs node with a new [interp.Runner] configured by opts,
+// in a temporary directory, and returns its standard output and error
+// followed by any error from [interp.Runner.Run].
+func runOutput(t *testing.T, node syntax.Node, opts ...interp.RunnerOption) string {
+	t.Helper()
+	var cb concBuffer
+	r, err := interp.New(slices.Concat(
+		[]interp.RunnerOption{interp.Dir(t.TempDir())},
+		opts,
+		[]interp.RunnerOption{interp.StdIO(nil, &cb, &cb)},
+	)...)
+	qt.Assert(t, qt.IsNil(err))
+	if err := r.Run(runCtx(t), node); err != nil {
+		cb.WriteString(err.Error())
+	}
+	return cb.String()
 }
 
 func readLines(hc interp.HandlerContext) ([][]byte, error) {
@@ -7568,120 +7580,144 @@ func TestRunnerOpts(t *testing.T) {
 		return list
 	}
 	cases := []struct {
+		name     string
 		opts     []interp.RunnerOption
 		in, want string
 	}{
 		{
+			"EnvDefault",
 			nil,
 			"$ENV_PROG | grep -i '^interp_global='",
 			"INTERP_GLOBAL=value\n",
 		},
 		{
+			"EnvEmpty",
 			opts(withPath()),
 			"$ENV_PROG | grep -i '^interp_global='",
 			"exit status 1",
 		},
 		{
+			"EnvOverride",
 			opts(withPath("INTERP_GLOBAL=bar")),
 			"$ENV_PROG | grep -i '^interp_global='",
 			"INTERP_GLOBAL=bar\n",
 		},
 		{
+			"EnvLowercase",
 			opts(withPath("a=b")),
 			"echo $a",
 			"b\n",
 		},
 		{
+			"EnvUppercase",
 			opts(withPath("A=b")),
 			"$ENV_PROG | grep '^A='; echo $A",
 			"A=b\nb\n",
 		},
 		{
+			"EnvDuplicate",
 			opts(withPath("A=b", "A=c")),
 			"$ENV_PROG | grep '^A='; echo $A",
 			"A=c\nc\n",
 		},
 		{
+			"EnvEmptyHome",
 			opts(withPath("HOME=")),
 			"echo $HOME",
 			"\n",
 		},
 		{
+			"EnvPWD",
 			opts(withPath("PWD=foo")),
 			"[[ $PWD == foo ]]",
 			"exit status 1",
 		},
 		{
+			"Params",
 			opts(interp.Params("foo")),
 			"echo $@",
 			"foo\n",
 		},
 		{
+			"ParamsNounset",
 			opts(interp.Params("-u", "--", "foo")),
 			"echo $@; echo $unset",
 			"foo\nunset: unbound variable\nexit status 1",
 		},
 		{
+			"ParamsNounsetDefault",
 			opts(interp.Params("-u", "--", "foo")),
 			"echo $@; echo ${unset:-default}",
 			"foo\ndefault\n",
 		},
 		{
+			"ParamsSetPrint",
 			opts(interp.Params("foo")),
 			"set >/dev/null; echo $@",
 			"foo\n",
 		},
 		{
+			"ParamsSetOpt",
 			opts(interp.Params("foo")),
 			"set -e; echo $@",
 			"foo\n",
 		},
 		{
+			"ParamsSetEmpty",
 			opts(interp.Params("foo")),
 			"set --; echo $@",
 			"\n",
 		},
 		{
+			"ParamsSetArgs",
 			opts(interp.Params("foo")),
 			"set bar; echo $@",
 			"bar\n",
 		},
 		{
+			"ParamsPrintOpts",
 			opts(interp.Params("-o"), interp.Params("+o")),
 			"echo foo",
 			"foo\n",
 		},
 		{
+			"BashOptsNone",
 			opts(interp.BashOpts()),
 			"echo foo",
 			"foo\n",
 		},
 		{
+			"BashOptsExpandAliases",
 			opts(interp.BashOpts("-s", "expand_aliases")),
 			"alias f='echo x'\nf",
 			"x\n",
 		},
 		{
+			"BashOptsMultiple",
 			opts(interp.BashOpts("-s", "extglob", "nullglob")),
 			"[[ abc == @(abc|def) ]] && echo yes\necho no-match-*",
 			"yes\n\n",
 		},
 		{
+			"BashOptsUnset",
 			opts(interp.BashOpts("-s", "globstar"), interp.BashOpts("-u", "globstar")),
 			"shopt globstar | grep -q 'off$'",
 			"",
 		},
 		{
+			"BashOptsPipefail",
 			opts(interp.BashOpts("-o", "-s", "pipefail")),
 			"false | true; echo $?",
 			"1\n",
 		},
 		{
+			"BashOptsNoglob",
 			opts(interp.BashOpts("-o", "-s", "noglob")),
 			"echo *",
 			"*\n",
 		},
 		{
+			"FuncEnviron",
 			opts(interp.Env(expand.FuncEnviron(func(name string) string {
 				if name == "foo" {
 					return "bar"
@@ -7694,25 +7730,12 @@ func TestRunnerOpts(t *testing.T) {
 	}
 	p := syntax.NewParser()
 	for _, c := range cases {
-		t.Run("", func(t *testing.T) {
+		t.Run(c.name, func(t *testing.T) {
 			skipIfUnsupported(t, c.in)
 			file := parse(t, p, c.in)
-			var cb concBuffer
-			r, err := interp.New(append(c.opts,
-				interp.StdIO(nil, &cb, &cb),
-				interp.ExecHandlers(testExecHandler),
-			)...)
-			if err != nil {
-				t.Fatal(err)
-			}
-			ctx := runCtx(t)
-			if err := r.Run(ctx, file); err != nil {
-				cb.WriteString(err.Error())
-			}
-			if got := cb.String(); got != c.want {
-				t.Fatalf("wrong output in %q:\nwant: %q\ngot:  %q",
-					c.in, c.want, got)
-			}
+			t.Parallel()
+			got := runOutput(t, file, append(c.opts, interp.ExecHandlers(testExecHandler))...)
+			qt.Assert(t, qt.Equals(got, c.want))
 		})
 	}
 }
@@ -7760,7 +7783,7 @@ func TestRunnerBashOptsErr(t *testing.T) {
 		{[]string{"-s", "login_shell"}, `unsupported option: "login_shell"`},
 	}
 	for _, test := range tests {
-		t.Run("", func(t *testing.T) {
+		t.Run(strings.Join(test.args, " "), func(t *testing.T) {
 			_, err := interp.New(interp.BashOpts(test.args...))
 			if err == nil {
 				t.Fatalf("BashOpts(%q) did not error", test.args)
@@ -7788,11 +7811,12 @@ func TestRunnerContext(t *testing.T) {
 	}
 	p := syntax.NewParser()
 	for _, in := range cases {
-		t.Run("", func(t *testing.T) {
+		t.Run(in, func(t *testing.T) {
 			file := parse(t, p, in)
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
-			r, _ := interp.New()
+			r, err := interp.New()
+			qt.Assert(t, qt.IsNil(err))
 			errChan := make(chan error)
 			go func() {
 				errChan <- r.Run(ctx, file)
@@ -7814,7 +7838,7 @@ func TestRunnerContext(t *testing.T) {
 func TestCancelBlockedStdinRead(t *testing.T) {
 	// "read -s" reads without echoing, which must still be cancellable.
 	for _, in := range []string{"read x", "read -s x"} {
-		t.Run("", func(t *testing.T) { testCancelBlockedStdinRead(t, in) })
+		t.Run(in, func(t *testing.T) { testCancelBlockedStdinRead(t, in) })
 	}
 }
 
@@ -7843,7 +7867,8 @@ func testCancelBlockedStdinRead(t *testing.T, in string) {
 		stdinWrite.Close()
 		stdinRead.Close()
 	}()
-	r, _ := interp.New(interp.StdIO(stdinRead, nil, nil))
+	r, err := interp.New(interp.StdIO(stdinRead, nil, nil))
+	qt.Assert(t, qt.IsNil(err))
 	now := time.Now()
 	errChan := make(chan error)
 	go func() {
@@ -7865,25 +7890,14 @@ func testCancelBlockedStdinRead(t *testing.T, in string) {
 func TestRunnerAltNodes(t *testing.T) {
 	t.Parallel()
 
-	in := "echo foo"
-	file := parse(t, nil, in)
-	want := "foo\n"
+	file := parse(t, nil, "echo foo")
 	nodes := []syntax.Node{
 		file,
 		file.Stmts[0],
 		file.Stmts[0].Cmd,
 	}
 	for _, node := range nodes {
-		var cb concBuffer
-		r, _ := interp.New(interp.StdIO(nil, &cb, &cb))
-		ctx := runCtx(t)
-		if err := r.Run(ctx, node); err != nil {
-			cb.WriteString(err.Error())
-		}
-		if got := cb.String(); got != want {
-			t.Fatalf("wrong output in %q:\nwant: %q\ngot:  %q",
-				in, want, got)
-		}
+		qt.Assert(t, qt.Equals(runOutput(t, node), "foo\n"), qt.Commentf("node: %T", node))
 	}
 }
 
@@ -7901,13 +7915,7 @@ func TestRunnerLoopsWithoutPositions(t *testing.T) {
 		}
 		return true
 	})
-	var cb concBuffer
-	r, _ := interp.New(interp.StdIO(nil, &cb, &cb))
-	ctx := runCtx(t)
-	if err := r.Run(ctx, file); err != nil {
-		cb.WriteString(err.Error())
-	}
-	qt.Assert(t, qt.Equals(cb.String(), "a\nb\nc\n"))
+	qt.Assert(t, qt.Equals(runOutput(t, file), "a\nb\nc\n"))
 }
 
 func TestRunnerDir(t *testing.T) {
@@ -8008,7 +8016,8 @@ func TestRunnerIncremental(t *testing.T) {
 	file := parse(t, nil, "echo foo; false; echo bar; exit 0; echo baz")
 	want := "foo\nbar\n"
 	var b bytes.Buffer
-	r, _ := interp.New(interp.StdIO(nil, &b, &b))
+	r, err := interp.New(interp.StdIO(nil, &b, &b))
+	qt.Assert(t, qt.IsNil(err))
 	ctx := runCtx(t)
 	for _, stmt := range file.Stmts {
 		err := r.Run(ctx, stmt)
@@ -8031,7 +8040,8 @@ func TestRunnerIncrementalExitTrap(t *testing.T) {
 	file := parse(t, nil, "trap 'echo bye' EXIT\necho a\necho b\nexit 3\necho never")
 	want := "a\nb\nbye\n"
 	var b bytes.Buffer
-	r, _ := interp.New(interp.StdIO(nil, &b, &b))
+	r, err := interp.New(interp.StdIO(nil, &b, &b))
+	qt.Assert(t, qt.IsNil(err))
 	ctx := runCtx(t)
 	var exit interp.ExitStatus
 	for _, stmt := range file.Stmts {
@@ -8092,15 +8102,16 @@ func TestRunnerCloseKeptFiles(t *testing.T) {
 		"exec >a & wait",
 	}
 	for _, src := range tests {
-		t.Run("", func(t *testing.T) {
+		t.Run(src, func(t *testing.T) {
 			skipIfUnsupported(t, src)
 			t.Parallel()
 			file := parse(t, nil, src)
 			var open atomic.Int64
-			r, _ := interp.New(interp.Dir(t.TempDir()), interp.OpenHandler(countOpen(&open)))
+			r, err := interp.New(interp.Dir(t.TempDir()), interp.OpenHandler(countOpen(&open)))
+			qt.Assert(t, qt.IsNil(err))
 			ctx := runCtx(t)
 			r.Run(ctx, file)
-			qt.Assert(t, qt.Equals(open.Load(), 0), qt.Commentf("input: %q", src))
+			qt.Assert(t, qt.Equals(open.Load(), 0))
 		})
 	}
 
@@ -8109,7 +8120,8 @@ func TestRunnerCloseKeptFiles(t *testing.T) {
 		t.Parallel()
 		file := parse(t, nil, "exec >a; echo foo")
 		var open atomic.Int64
-		r, _ := interp.New(interp.Dir(t.TempDir()), interp.OpenHandler(countOpen(&open)))
+		r, err := interp.New(interp.Dir(t.TempDir()), interp.OpenHandler(countOpen(&open)))
+		qt.Assert(t, qt.IsNil(err))
 		ctx := runCtx(t)
 		for _, stmt := range file.Stmts {
 			qt.Assert(t, qt.IsNil(r.Run(ctx, stmt)))
@@ -8130,34 +8142,32 @@ func TestRunnerResetFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer logFile.Close()
-	r, _ := interp.New(
+	r, err := interp.New(
 		interp.Params("-f", "--", "first", tdir, logPath),
 		interp.Dir(tdir),
 		interp.ExecHandlers(testExecHandler),
 	)
+	qt.Assert(t, qt.IsNil(err))
 	// Check that using option funcs and Runner fields directly is still
 	// kept by Reset.
-	interp.StdIO(nil, logFile, os.Stderr)(r)
+	var stderr bytes.Buffer
+	qt.Assert(t, qt.IsNil(interp.StdIO(nil, logFile, &stderr)(r)))
 	r.Env = expand.ListEnviron(append(os.Environ(), "GLOBAL=foo")...)
 
 	file := parse(t, nil, `
-# Params set 3 arguments
-[[ $# -eq 3 ]] || exit 10
-[[ $1 == "first" ]] || exit 11
+fail() { echo "$@" >&2; exit 1; }
 
-# Params set the -f option (noglob)
-[[ -o noglob ]] || exit 12
-
-# $PWD was set via Dir, and should be equal to $2
-[[ "$PWD" == "$2" ]] || exit 13
+[[ $# -eq 3 ]] || fail "Params did not set 3 arguments: $@"
+[[ $1 == "first" ]] || fail "Params did not set \$1: $1"
+[[ -o noglob ]] || fail "Params did not set -f (noglob)"
+[[ "$PWD" == "$2" ]] || fail "Dir did not set \$PWD: $PWD"
 
 # stdout should go into the log file, which is at $3
 echo line1
 echo line2
-[[ "$(wc -l <$3)" == "2" ]] || exit 14
+[[ "$(wc -l <$3)" == "2" ]] || fail "StdIO did not set stdout to the log file"
 
-# $GLOBAL was set directly via the Env field
-[[ "$GLOBAL" == "foo" ]] || exit 15
+[[ "$GLOBAL" == "foo" ]] || fail "the Env field did not set \$GLOBAL: $GLOBAL"
 
 # Change all of the above within the script. Reset should undo this.
 set +f -- newargs
@@ -8169,18 +8179,20 @@ export GLOBAL=
 	ctx := runCtx(t)
 	for i := range 3 {
 		if err := r.Run(ctx, file); err != nil {
-			t.Fatalf("run number %d: %v", i, err)
+			t.Fatalf("run number %d: %v: %s", i, err, &stderr)
 		}
 		r.Reset()
 		// empty the log file too
-		logFile.Truncate(0)
-		logFile.Seek(0, io.SeekStart)
+		qt.Assert(t, qt.IsNil(logFile.Truncate(0)))
+		_, err := logFile.Seek(0, io.SeekStart)
+		qt.Assert(t, qt.IsNil(err))
 	}
 }
 
 func TestRunnerManyResets(t *testing.T) {
 	t.Parallel()
-	r, _ := interp.New()
+	r, err := interp.New()
+	qt.Assert(t, qt.IsNil(err))
 	for range 5 {
 		r.Reset()
 	}
@@ -8190,16 +8202,9 @@ func TestRunnerFilename(t *testing.T) {
 	t.Parallel()
 
 	want := "f.sh\n"
-	file, _ := syntax.NewParser().Parse(strings.NewReader("echo $0"), "f.sh")
-	var b bytes.Buffer
-	r, _ := interp.New(interp.StdIO(nil, &b, &b))
-	ctx := runCtx(t)
-	if err := r.Run(ctx, file); err != nil {
-		t.Fatal(err)
-	}
-	if got := b.String(); got != want {
-		t.Fatalf("\nwant: %q\ngot:  %q", want, got)
-	}
+	file, err := syntax.NewParser().Parse(strings.NewReader("echo $0"), "f.sh")
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(runOutput(t, file), want))
 }
 
 func TestRunnerEnvNoModify(t *testing.T) {
@@ -8209,7 +8214,8 @@ func TestRunnerEnvNoModify(t *testing.T) {
 	file := parse(t, nil, `echo -n "$one $two; "; one=x; unset two`)
 
 	var b bytes.Buffer
-	r, _ := interp.New(interp.Env(env), interp.StdIO(nil, &b, &b))
+	r, err := interp.New(interp.Env(env), interp.StdIO(nil, &b, &b))
+	qt.Assert(t, qt.IsNil(err))
 	ctx := runCtx(t)
 	for range 3 {
 		r.Reset()
@@ -8234,15 +8240,7 @@ func TestRunnerASTNoModify(t *testing.T) {
 	printer.Print(&sb, file)
 	before := sb.String()
 
-	var b bytes.Buffer
-	r, _ := interp.New(interp.StdIO(nil, &b, &b))
-	ctx := runCtx(t)
-	if err := r.Run(ctx, file); err != nil {
-		t.Fatal(err)
-	}
-	if want := "bar\n"; b.String() != want {
-		t.Fatalf("want output %q, got %q", want, b.String())
-	}
+	qt.Assert(t, qt.Equals(runOutput(t, file), "bar\n"))
 
 	sb.Reset()
 	printer.Print(&sb, file)
@@ -8270,16 +8268,8 @@ func TestMalformedPathOnWindows(t *testing.T) {
 	pathList := strings.ToLower(volume) + tdir[len(volume):]
 
 	file := parse(t, nil, "test.cmd")
-	var cb concBuffer
-	r, _ := interp.New(interp.Env(expand.ListEnviron("PATH="+pathList)), interp.StdIO(nil, &cb, &cb))
-	ctx := runCtx(t)
-	if err := r.Run(ctx, file); err != nil {
-		t.Fatal(err)
-	}
-	want := "foo\r\n"
-	if got := cb.String(); got != want {
-		t.Fatalf("wrong output:\nwant: %q\ngot:  %q", want, got)
-	}
+	got := runOutput(t, file, interp.Env(expand.ListEnviron("PATH="+pathList)))
+	qt.Assert(t, qt.Equals(got, "foo\r\n"))
 }
 
 func TestReadShouldNotPanicWithNilStdin(t *testing.T) {

@@ -59,7 +59,8 @@ func TestRunnerTerminalStdIO(t *testing.T) {
 			// some secondary ends can be used as stdin too
 			secondaryReader, _ := secondary.(io.Reader)
 
-			r, _ := interp.New(interp.StdIO(secondaryReader, secondary, secondary))
+			r, err := interp.New(interp.StdIO(secondaryReader, secondary, secondary))
+			qt.Assert(t, qt.IsNil(err))
 			go func() {
 				// To mimic [os/exec.Cmd.Start], use a goroutine.
 				if err := r.Run(context.Background(), file); err != nil {
@@ -203,7 +204,8 @@ func TestExecETXTBSY(t *testing.T) {
 func TestRunnerCommandProcSubst(t *testing.T) {
 	t.Parallel()
 
-	r, _ := interp.New()
+	r, err := interp.New()
+	qt.Assert(t, qt.IsNil(err))
 	ctx := runCtx(t)
 	// Nothing opens the process substitution, so wait would block on it
 	// if running a bare command did not stop waiting on it once done.
@@ -277,10 +279,8 @@ func TestENOEXECHandlers(t *testing.T) {
 		defer mu.Unlock()
 		log = append(log, fmt.Sprintf(format, args...))
 	}
-	var buf bytes.Buffer
-	runner, err := interp.New(
+	got := runOutput(t, parse(t, nil, "./script"),
 		interp.Dir(dir),
-		interp.StdIO(nil, &buf, &buf),
 		interp.ExecHandlers(func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 			return func(ctx context.Context, args []string) error {
 				logf("exec %s", args[0])
@@ -292,9 +292,7 @@ func TestENOEXECHandlers(t *testing.T) {
 			return interp.DefaultOpenHandler()(ctx, path, flag, perm)
 		}),
 	)
-	qt.Assert(t, qt.IsNil(err))
-	qt.Assert(t, qt.IsNil(runner.Run(t.Context(), parse(t, nil, "./script"))))
-	qt.Assert(t, qt.Equals(buf.String(), "foo\n"))
+	qt.Assert(t, qt.Equals(got, "foo\n"))
 	qt.Assert(t, qt.DeepEquals(log, []string{"exec ./script", "open file", "exec cat"}))
 }
 
@@ -309,27 +307,19 @@ func TestExecMiddlewareInheritedFiles(t *testing.T) {
 		}
 	}
 	tests := []struct {
+		name       string
 		middleware func(interp.ExecHandlerFunc) interp.ExecHandlerFunc
 		src, want  string
 	}{
-		{passThrough, "sh -c 'exec >/dev/null; " + waitMarker + "' | { cat; >marker; }", "seen\n"},
-		{passThrough, "{ yes; >marker; } | sh -c 'exec </dev/null; " + waitMarker + "'", "seen\n"},
-		{execCaptureStdout, `sh -c 'echo foo' | { read -r x; echo "$x"; }`, "captured: \"foo\\n\"\n"},
+		{"PipeWriter", passThrough, "sh -c 'exec >/dev/null; " + waitMarker + "' | { cat; >marker; }", "seen\n"},
+		{"PipeReader", passThrough, "{ yes; >marker; } | sh -c 'exec </dev/null; " + waitMarker + "'", "seen\n"},
+		{"ReplacedStdout", execCaptureStdout, `sh -c 'echo foo' | { read -r x; echo "$x"; }`, "captured: \"foo\\n\"\n"},
 	}
 	for _, test := range tests {
-		t.Run("", func(t *testing.T) {
+		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			var cb concBuffer
-			r, err := interp.New(
-				interp.Dir(t.TempDir()),
-				interp.StdIO(nil, &cb, &cb),
-				interp.ExecHandlers(test.middleware),
-			)
-			qt.Assert(t, qt.IsNil(err))
-			if err := r.Run(t.Context(), parse(t, nil, test.src)); err != nil {
-				fmt.Fprintf(&cb, "Runner.Run error: %v", err)
-			}
-			qt.Assert(t, qt.Equals(cb.String(), test.want))
+			got := runOutput(t, parse(t, nil, test.src), interp.ExecHandlers(test.middleware))
+			qt.Assert(t, qt.Equals(got, test.want))
 		})
 	}
 }

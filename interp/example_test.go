@@ -55,7 +55,7 @@ func ExampleExecHandlers() {
 		return func(ctx context.Context, args []string) error {
 			hc := interp.HandlerCtx(ctx)
 			if _, err := interp.LookPathDir(hc.Dir, hc.Env, args[0]); err != nil {
-				fmt.Printf("%s is not installed\n", args[0])
+				fmt.Fprintf(hc.Stderr, "%s is not installed\n", args[0])
 				return interp.ExitStatus(1)
 			}
 			return next(ctx, args)

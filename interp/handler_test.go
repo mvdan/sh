@@ -97,7 +97,7 @@ func blocklistNondevOpen(ctx context.Context, path string, flags int, mode os.Fi
 }
 
 func mockFileOpen(ctx context.Context, path string, flags int, mode os.FileMode) (io.ReadWriteCloser, error) {
-	return nopWriterCloser{strings.NewReader(fmt.Sprintf("body of %s", path))}, nil
+	return rwc{Reader: strings.NewReader("body of " + path), Closer: io.NopCloser(nil)}, nil
 }
 
 // virtualProcSubst implements process substitutions entirely in memory
@@ -122,7 +122,7 @@ func virtualProcSubst(ctx context.Context, op syntax.ProcOperator) (*interp.Proc
 
 var virtualProcSubstCounter atomic.Int64
 
-// rwc composes one-directional pipe ends into an [io.ReadWriteCloser];
+// rwc composes one-directional streams into an [io.ReadWriteCloser];
 // the interpreter never uses the direction left nil.
 type rwc struct {
 	io.Reader
@@ -210,55 +210,17 @@ func execPrint(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 	}
 }
 
-func execExitStatus5(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
-	return func(ctx context.Context, args []string) error {
-		return interp.ExitStatus(5)
+// execReturn returns an exec handler which only returns err.
+func execReturn(err error) func(interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+	return func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+		return func(ctx context.Context, args []string) error { return err }
 	}
 }
 
-func execCustomError(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
-	return func(ctx context.Context, args []string) error {
-		return fmt.Errorf("custom error")
-	}
-}
-
-func execCustomExitStatus5(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
-	return func(ctx context.Context, args []string) error {
-		return fmt.Errorf("custom error: %w", interp.ExitStatus(5))
-	}
-}
-
-func execExit3(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
-	return func(ctx context.Context, args []string) error {
-		return interp.Exit(3)
-	}
-}
-
-func execExit0(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
-	return func(ctx context.Context, args []string) error {
-		return interp.Exit(0)
-	}
-}
-
-var errCustomFatal = errors.New("custom fatal")
-
-func execFatal3(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
-	return func(ctx context.Context, args []string) error {
-		return interp.Fatal(3, errCustomFatal)
-	}
-}
-
-func execFatal3Wrapped(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
-	return func(ctx context.Context, args []string) error {
-		return fmt.Errorf("wrapped: %w", interp.Fatal(3, errCustomFatal))
-	}
-}
-
-func execFatal4NoErr(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
-	return func(ctx context.Context, args []string) error {
-		return interp.Fatal(4, nil)
-	}
-}
+var (
+	errCustomExitStatus5 = fmt.Errorf("custom error: %w", interp.ExitStatus(5))
+	errCustomFatal       = errors.New("custom fatal")
+)
 
 func execDotRunnerBuiltin(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 	return func(ctx context.Context, args []string) error {
@@ -273,22 +235,21 @@ func execDotRunnerBuiltin(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 	}
 }
 
-// runnerCtx allows us to give handler functions access to the Runner, if needed.
-var runnerCtx = new(int)
-
-func execPrintWouldExec(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
-	return func(ctx context.Context, args []string) error {
-		runner, ok := ctx.Value(runnerCtx).(*interp.Runner)
-		if ok && runner.Exited() {
-			return fmt.Errorf("would exec via builtin: %s", args)
+// execPrintWouldExec adds an exec handler which errors if the runner is
+// exiting, as it is when the exec builtin replaces the shell.
+func execPrintWouldExec(r *interp.Runner) error {
+	return interp.ExecHandlers(func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+		return func(ctx context.Context, args []string) error {
+			if r.Exited() {
+				return fmt.Errorf("would exec via builtin: %s", args)
+			}
+			return nil
 		}
-		return nil
-	}
+	})(r)
 }
 
 // modCases stays separate from TestRunnerOpts as it exercises the handlers,
-// which requires the default handlers as a base rather than testExecHandler,
-// and its options are applied to an existing runner rather than via New.
+// which requires the default handlers as a base rather than testExecHandler.
 var modCases = []struct {
 	name string
 	opts []interp.RunnerOption
@@ -301,7 +262,7 @@ var modCases = []struct {
 			interp.ExecHandlers(blocklistOneExec("sleep")),
 		},
 		src:  "echo foo; sleep 1",
-		want: "foo\nRunner.Run error: sleep: blocklisted program",
+		want: "foo\nsleep: blocklisted program",
 	},
 	{
 		name: "ExecBlocklistOneSubshell",
@@ -312,7 +273,7 @@ var modCases = []struct {
 			),
 		},
 		src:  "a=$(echo foo | sed 's/o/a/g'); echo $a; $a args",
-		want: "faa\nRunner.Run error: faa: blocklisted program",
+		want: "faa\nfaa: blocklisted program",
 	},
 	{
 		name: "ExecBlocklistAllSubshell",
@@ -320,7 +281,7 @@ var modCases = []struct {
 			interp.ExecHandlers(blocklistAllExec),
 		},
 		src:  "(malicious)",
-		want: "Runner.Run error: blocklisted: malicious",
+		want: "blocklisted: malicious",
 	},
 	{
 		name: "ExecPipe",
@@ -328,7 +289,7 @@ var modCases = []struct {
 			interp.ExecHandlers(blocklistAllExec),
 		},
 		src:  "malicious | echo foo",
-		want: "foo\nRunner.Run error: blocklisted: malicious",
+		want: "foo\nblocklisted: malicious",
 	},
 	{
 		name: "ExecPipeFail",
@@ -336,7 +297,7 @@ var modCases = []struct {
 			interp.ExecHandlers(blocklistAllExec),
 		},
 		src:  "set -o pipefail; malicious | echo foo",
-		want: "foo\nRunner.Run error: blocklisted: malicious",
+		want: "foo\nblocklisted: malicious",
 	},
 	{
 		name: "ExecCmdSubst",
@@ -344,7 +305,7 @@ var modCases = []struct {
 			interp.ExecHandlers(blocklistAllExec),
 		},
 		src:  "a=$(malicious)",
-		want: "blocklisted: malicious\nRunner.Run error: blocklisted: malicious",
+		want: "blocklisted: malicious\nblocklisted: malicious",
 	},
 	{
 		name: "ExecBackground",
@@ -373,11 +334,9 @@ var modCases = []struct {
 	},
 	{
 		name: "ExecPrintWouldExec",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execPrintWouldExec),
-		},
+		opts: []interp.RunnerOption{execPrintWouldExec},
 		src:  "exec /bin/sh",
-		want: "Runner.Run error: would exec via builtin: [/bin/sh]",
+		want: "would exec via builtin: [/bin/sh]",
 	},
 	{
 		name: "ExecPrintAndBlocklist",
@@ -408,44 +367,44 @@ var modCases = []struct {
 			),
 		},
 		src:  "foo",
-		want: "Runner.Run error: foo: blocklisted program",
+		want: "foo: blocklisted program",
 	},
 	{
 		name: "ExecExitStatus5",
 		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execExitStatus5),
+			interp.ExecHandlers(execReturn(interp.ExitStatus(5))),
 		},
 		src:  "foo",
-		want: "Runner.Run error: exit status 5",
+		want: "exit status 5",
 	},
 	{
 		name: "ExecCustomError",
 		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execCustomError),
+			interp.ExecHandlers(execReturn(errors.New("custom error"))),
 		},
 		src:  "foo",
-		want: "Runner.Run error: custom error",
+		want: "custom error",
 	},
 	{
 		name: "ExecCustomErrorContinuation",
 		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execCustomError),
+			interp.ExecHandlers(execReturn(errors.New("custom error"))),
 		},
 		src:  "foo; echo next",
-		want: "Runner.Run error: custom error",
+		want: "custom error",
 	},
 	{
 		name: "ExecCustomExitStatus5",
 		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execCustomExitStatus5),
+			interp.ExecHandlers(execReturn(errCustomExitStatus5)),
 		},
 		src:  "foo",
-		want: "Runner.Run error: custom error: exit status 5",
+		want: "custom error: exit status 5",
 	},
 	{
 		name: "ExecCustomExitStatus5Continuation",
 		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execCustomExitStatus5),
+			interp.ExecHandlers(execReturn(errCustomExitStatus5)),
 		},
 		src:  "foo; echo next",
 		want: "next\n",
@@ -453,111 +412,95 @@ var modCases = []struct {
 	{
 		name: "ExecCustomExitStatus5Pipefail",
 		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execCustomExitStatus5),
+			interp.ExecHandlers(execReturn(errCustomExitStatus5)),
 		},
 		src:  "set -o pipefail; foo | true",
-		want: "Runner.Run error: custom error: exit status 5",
+		want: "custom error: exit status 5",
 	},
 	{
 		name: "ExecCustomExitStatus5ErrExit",
 		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execCustomExitStatus5),
+			interp.ExecHandlers(execReturn(errCustomExitStatus5)),
 		},
 		src:  "set -o errexit; foo",
-		want: "Runner.Run error: custom error: exit status 5",
+		want: "custom error: exit status 5",
 	},
 	{
 		name: "ExecCustomExitStatus5Exec",
 		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execCustomExitStatus5),
+			interp.ExecHandlers(execReturn(errCustomExitStatus5)),
 		},
 		src:  "exec foo; echo never-run",
-		want: "Runner.Run error: custom error: exit status 5",
+		want: "custom error: exit status 5",
 	},
 	{
 		name: "ExecCustomExitStatus5Negated",
 		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execCustomExitStatus5),
+			interp.ExecHandlers(execReturn(errCustomExitStatus5)),
 		},
 		src:  "! foo; echo custom-error-wiped; exit 1",
-		want: "custom-error-wiped\nRunner.Run error: exit status 1",
+		want: "custom-error-wiped\nexit status 1",
 	},
 	{
 		name: "ExecCustomExitStatus5CmdSubst",
 		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execCustomExitStatus5),
+			interp.ExecHandlers(execReturn(errCustomExitStatus5)),
 		},
 		src:  "x=$(foo)",
-		want: "Runner.Run error: custom error: exit status 5",
+		want: "custom error: exit status 5",
 	},
 	{
 		name: "ExecCustomExitStatus5Subshell",
 		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execCustomExitStatus5),
+			interp.ExecHandlers(execReturn(errCustomExitStatus5)),
 		},
 		src:  "(foo)",
-		want: "Runner.Run error: custom error: exit status 5",
+		want: "custom error: exit status 5",
 	},
 	{
 		name: "ExecCustomExitStatus5Wait",
 		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execCustomExitStatus5),
+			interp.ExecHandlers(execReturn(errCustomExitStatus5)),
 		},
 		src:  "foo & bg=$!; wait $bg",
-		want: "Runner.Run error: custom error: exit status 5",
+		want: "custom error: exit status 5",
 	},
 	{
 		name: "ExecCustomExitStatus5Exit",
 		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execCustomExitStatus5),
+			interp.ExecHandlers(execReturn(errCustomExitStatus5)),
 		},
 		src:  "foo; exit",
-		want: "Runner.Run error: custom error: exit status 5",
+		want: "custom error: exit status 5",
 	},
 	{
 		name: "ExecCustomExitStatus5Source",
 		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execCustomExitStatus5),
+			interp.ExecHandlers(execReturn(errCustomExitStatus5)),
 		},
 		src:  "echo 'foo' >a; source ./a",
-		want: "Runner.Run error: custom error: exit status 5",
-	},
-	{
-		name: "ExecExit3",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execExit3),
-		},
-		src:  "foo; echo next",
-		want: "Runner.Run error: exit status 3",
-	},
-	{
-		name: "ExecExit0",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execExit0),
-		},
-		src:  "foo; echo next",
-		want: "",
+		want: "custom error: exit status 5",
 	},
 	{
 		name: "ExecExit3Trap",
 		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execExit3),
+			interp.ExecHandlers(execReturn(interp.Exit(3))),
 		},
 		src:  "trap 'echo bye' EXIT; foo; echo next",
-		want: "bye\nRunner.Run error: exit status 3",
+		want: "bye\nexit status 3",
 	},
 	{
 		name: "ExecExit3Function",
 		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execExit3),
+			interp.ExecHandlers(execReturn(interp.Exit(3))),
 		},
 		src:  "f() { foo; echo in-f; }; f; echo next",
-		want: "Runner.Run error: exit status 3",
+		want: "exit status 3",
 	},
 	{
 		name: "ExecExit3CmdSubst",
 		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execExit3),
+			interp.ExecHandlers(execReturn(interp.Exit(3))),
 		},
 		src:  "echo $(foo)x; echo next",
 		want: "x\nnext\n",
@@ -565,55 +508,39 @@ var modCases = []struct {
 	{
 		name: "ExecExit3Subshell",
 		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execExit3),
+			interp.ExecHandlers(execReturn(interp.Exit(3))),
 		},
 		src:  "(foo); echo $?",
 		want: "3\n",
 	},
 	{
-		name: "ExecFatal3",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execFatal3),
-		},
-		src:  "foo; echo next",
-		want: "Runner.Run error: custom fatal",
-	},
-	{
 		name: "ExecFatal3Trap",
 		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execFatal3),
+			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
 		},
 		src:  "trap 'echo bye' EXIT; foo; echo next",
-		want: "bye\nRunner.Run error: custom fatal",
+		want: "bye\ncustom fatal",
 	},
 	{
 		name: "ExecFatal3Wrapped",
 		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execFatal3Wrapped),
+			interp.ExecHandlers(execReturn(fmt.Errorf("wrapped: %w", interp.Fatal(3, errCustomFatal)))),
 		},
 		src:  "foo; echo next",
-		want: "Runner.Run error: wrapped: custom fatal",
-	},
-	{
-		name: "ExecFatal4NoErr",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execFatal4NoErr),
-		},
-		src:  "foo; echo next",
-		want: "Runner.Run error: exit status 4",
+		want: "wrapped: custom fatal",
 	},
 	{
 		name: "ExecDotRunnerBuiltin",
 		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execDotRunnerBuiltin, execExitStatus5),
+			interp.ExecHandlers(execDotRunnerBuiltin, execReturn(interp.ExitStatus(5))),
 		},
 		src:  ".true; foo; echo $?; .false",
-		want: "ran builtin: [true]\n5\nran builtin: [false]\nRunner.Run error: exit status 1",
+		want: "ran builtin: [true]\n5\nran builtin: [false]\nexit status 1",
 	},
 	{
 		name: "ExecDotRunnerBuiltinExiting",
 		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execDotRunnerBuiltin, execExitStatus5),
+			interp.ExecHandlers(execDotRunnerBuiltin, execReturn(interp.ExitStatus(5))),
 		},
 		src:  "echo before; .exit 0; echo after",
 		want: "before\nran builtin: [exit 0]\n",
@@ -628,7 +555,7 @@ var modCases = []struct {
 			}),
 		},
 		src:  "foo; bar",
-		want: "Runner.Run error: HandlerContext.Builtin can only be called via an ExecHandlerFunc",
+		want: "HandlerContext.Builtin can only be called via an ExecHandlerFunc",
 	},
 	{
 		name: "OpenForbidNonDev",
@@ -636,7 +563,7 @@ var modCases = []struct {
 			interp.OpenHandler(blocklistNondevOpen),
 		},
 		src:  "echo foo >/dev/null; echo bar >/tmp/x",
-		want: "Runner.Run error: non-dev: /tmp/x",
+		want: "non-dev: /tmp/x",
 	},
 	{
 		name: "OpenMockFile",
@@ -678,7 +605,7 @@ var modCases = []struct {
 			}),
 		},
 		src:  "echo foo; echo foo bar",
-		want: "foo\nRunner.Run error: refusing to run echo builtin with multiple args",
+		want: "foo\nrefusing to run echo builtin with multiple args",
 	},
 	{
 		name: "GlobForbid",
@@ -753,23 +680,8 @@ func TestRunnerHandlers(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			skipIfUnsupported(t, tc.src)
 			file := parse(t, p, tc.src)
-			tdir := t.TempDir()
-			var cb concBuffer
-			r, err := interp.New(interp.Dir(tdir), interp.StdIO(nil, &cb, &cb))
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, opt := range tc.opts {
-				opt(r)
-			}
-			ctx := context.WithValue(runCtx(t), runnerCtx, r)
-			if err := r.Run(ctx, file); err != nil {
-				fmt.Fprintf(&cb, "Runner.Run error: %v", err)
-			}
-			got := cb.String()
-			if got != tc.want {
-				t.Fatalf("want:\n%q\ngot:\n%q", tc.want, got)
-			}
+			t.Parallel()
+			qt.Assert(t, qt.Equals(runOutput(t, file, tc.opts...), tc.want))
 		})
 	}
 }
@@ -791,44 +703,41 @@ func TestExecHandlersAppend(t *testing.T) {
 	}
 	file := parse(t, nil, "no-such-command")
 	tests := []struct {
-		name  string
-		setup func(r *interp.Runner) *interp.Runner
-		want  []string
+		name    string
+		setup   func(r *interp.Runner) (*interp.Runner, error)
+		want    []string
+		wantErr string
 	}{
 		{
 			name: "New",
-			setup: func(r *interp.Runner) *interp.Runner {
-				record("last")(r)
-				return r
+			setup: func(r *interp.Runner) (*interp.Runner, error) {
+				return r, record("last")(r)
 			},
 			want: []string{"first", "last"},
 		},
 		{
 			name: "AfterReset",
-			setup: func(r *interp.Runner) *interp.Runner {
+			setup: func(r *interp.Runner) (*interp.Runner, error) {
 				r.Reset()
-				record("last")(r)
-				return r
+				return r, record("last")(r)
 			},
 			want: []string{"first", "last"},
 		},
 		{
 			name: "Subshell",
-			setup: func(r *interp.Runner) *interp.Runner {
+			setup: func(r *interp.Runner) (*interp.Runner, error) {
 				r2 := r.Subshell()
-				record("last")(r2)
-				return r2
+				return r2, record("last")(r2)
 			},
 			want: []string{"first", "last"},
 		},
 		{
 			name: "SubshellParent",
-			setup: func(r *interp.Runner) *interp.Runner {
-				r2 := r.Subshell()
-				record("last")(r2)
-				return r
+			setup: func(r *interp.Runner) (*interp.Runner, error) {
+				return r, record("last")(r.Subshell())
 			},
-			want: []string{"first"},
+			want:    []string{"first"},
+			wantErr: "exit status 127",
 		},
 	}
 	for _, test := range tests {
@@ -836,8 +745,14 @@ func TestExecHandlersAppend(t *testing.T) {
 			calls = nil
 			r, err := interp.New(record("first"))
 			qt.Assert(t, qt.IsNil(err))
-			r = test.setup(r)
-			r.Run(runCtx(t), file)
+			r, err = test.setup(r)
+			qt.Assert(t, qt.IsNil(err))
+			err = r.Run(runCtx(t), file)
+			if test.wantErr != "" {
+				qt.Assert(t, qt.ErrorMatches(err, test.wantErr))
+			} else {
+				qt.Assert(t, qt.IsNil(err))
+			}
 			qt.Assert(t, qt.DeepEquals(calls, test.want))
 		})
 	}
@@ -849,9 +764,7 @@ func TestExitError(t *testing.T) {
 	p := syntax.NewParser()
 	run := func(t *testing.T, handlerErr error) (*interp.Runner, error) {
 		file := parse(t, p, "foo; echo next")
-		r, err := interp.New(interp.ExecHandlers(func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
-			return func(ctx context.Context, args []string) error { return handlerErr }
-		}))
+		r, err := interp.New(interp.ExecHandlers(execReturn(handlerErr)))
 		qt.Assert(t, qt.IsNil(err))
 		return r, r.Run(t.Context(), file)
 	}
@@ -867,16 +780,12 @@ func TestExitError(t *testing.T) {
 	})
 	// A zero status means success, even when wrapped in an error.
 	t.Run("ExitStatusZero", func(t *testing.T) {
-		file := parse(t, p, "foo")
 		for _, handlerErr := range []error{
 			interp.ExitStatus(0),
 			fmt.Errorf("custom error: %w", interp.ExitStatus(0)),
 		} {
-			r, err := interp.New(interp.ExecHandlers(func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
-				return func(ctx context.Context, args []string) error { return handlerErr }
-			}))
+			_, err := run(t, handlerErr)
 			qt.Assert(t, qt.IsNil(err))
-			qt.Assert(t, qt.IsNil(r.Run(t.Context(), file)))
 		}
 	})
 	t.Run("Fatal", func(t *testing.T) {
@@ -886,6 +795,12 @@ func TestExitError(t *testing.T) {
 		ee, ok := errors.AsType[*interp.ExitError](err)
 		qt.Assert(t, qt.IsTrue(ok))
 		qt.Assert(t, qt.Equals(ee.Status(), 3))
+		qt.Assert(t, qt.IsTrue(r.Exited()))
+	})
+	t.Run("FatalNoErr", func(t *testing.T) {
+		r, err := run(t, interp.Fatal(4, nil))
+		qt.Assert(t, qt.ErrorMatches(err, "exit status 4"))
+		qt.Assert(t, qt.ErrorIs(err, interp.ExitStatus(4)))
 		qt.Assert(t, qt.IsTrue(r.Exited()))
 	})
 	t.Run("FatalZero", func(t *testing.T) {
@@ -1034,7 +949,8 @@ func TestKillSignal(t *testing.T) {
 
 			outReader, outWriter := io.Pipe()
 			stderr := new(bytes.Buffer)
-			r, _ := interp.New(interp.StdIO(nil, outWriter, stderr))
+			r, err := interp.New(interp.StdIO(nil, outWriter, stderr))
+			qt.Assert(t, qt.IsNil(err))
 			errch := make(chan error, 1)
 			go func() {
 				errch <- r.Run(ctx, file)
@@ -1079,15 +995,10 @@ func TestBackgroundRealPID(t *testing.T) {
 	}
 
 	file := parse(t, nil, "sh -c 'echo child=$$' & pid=$!; wait $pid; echo shell=$pid")
-	var buf bytes.Buffer
-	r, _ := interp.New(interp.StdIO(nil, &buf, &buf))
-	ctx := runCtx(t)
-	if err := r.Run(ctx, file); err != nil {
-		t.Fatal(err)
-	}
+	got := runOutput(t, file)
 	var child, shell int
-	if n, err := fmt.Sscanf(buf.String(), "child=%d\nshell=%d\n", &child, &shell); n != 2 || err != nil {
-		t.Fatalf("unexpected output: %q", buf.String())
+	if n, err := fmt.Sscanf(got, "child=%d\nshell=%d\n", &child, &shell); n != 2 || err != nil {
+		t.Fatalf("unexpected output: %q", got)
 	}
 	if child != shell {
 		t.Fatalf("child PID %d does not match $! %d", child, shell)
@@ -1106,15 +1017,7 @@ func TestBackgroundRedirFIFO(t *testing.T) {
 	}
 
 	file := parse(t, nil, "mkfifo p; echo hi >p & pid=$!; cat p; wait $pid")
-	var buf bytes.Buffer
-	r, _ := interp.New(interp.Dir(t.TempDir()), interp.StdIO(nil, &buf, &buf))
-	ctx := runCtx(t)
-	if err := r.Run(ctx, file); err != nil {
-		t.Fatal(err)
-	}
-	if got := buf.String(); got != "hi\n" {
-		t.Fatalf("unexpected output: %q", got)
-	}
+	qt.Assert(t, qt.Equals(runOutput(t, file), "hi\n"))
 }
 
 // execStall returns an exec handler which blocks until the context is
