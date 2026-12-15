@@ -774,6 +774,75 @@ func TestRunnerHandlers(t *testing.T) {
 	}
 }
 
+func TestExecHandlersAppend(t *testing.T) {
+	t.Parallel()
+
+	var calls []string
+	record := func(name string) interp.RunnerOption {
+		return interp.ExecHandlers(func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+			return func(ctx context.Context, args []string) error {
+				calls = append(calls, name)
+				if name == "last" {
+					return nil // replace the default handler
+				}
+				return next(ctx, args)
+			}
+		})
+	}
+	file := parse(t, nil, "no-such-command")
+	tests := []struct {
+		name  string
+		setup func(r *interp.Runner) *interp.Runner
+		want  []string
+	}{
+		{
+			name: "New",
+			setup: func(r *interp.Runner) *interp.Runner {
+				record("last")(r)
+				return r
+			},
+			want: []string{"first", "last"},
+		},
+		{
+			name: "AfterReset",
+			setup: func(r *interp.Runner) *interp.Runner {
+				r.Reset()
+				record("last")(r)
+				return r
+			},
+			want: []string{"first"}, // the late middleware is ignored
+		},
+		{
+			name: "Subshell",
+			setup: func(r *interp.Runner) *interp.Runner {
+				r2 := r.Subshell()
+				record("last")(r2)
+				return r2
+			},
+			want: []string{"first"}, // the late middleware is ignored
+		},
+		{
+			name: "SubshellParent",
+			setup: func(r *interp.Runner) *interp.Runner {
+				r2 := r.Subshell()
+				record("last")(r2)
+				return r
+			},
+			want: []string{"first"},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			calls = nil
+			r, err := interp.New(record("first"))
+			qt.Assert(t, qt.IsNil(err))
+			r = test.setup(r)
+			r.Run(runCtx(t), file)
+			qt.Assert(t, qt.DeepEquals(calls, test.want))
+		})
+	}
+}
+
 func TestExitError(t *testing.T) {
 	t.Parallel()
 
