@@ -320,6 +320,27 @@ var regexpTests = []struct {
 		mustNotMatch: []string{"a", `b\`},
 	},
 	{
+		pat: `@(a|*`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^@\(a\|.*$`,
+		mustMatch: []string{"@(a|*", "@(a|xyz"},
+		bashDiff:  "bash matches an unclosed group and the rest of the pattern literally",
+	},
+	{
+		pat: `@(a|b\*`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^@\(a\|b\*$`,
+		mustMatch:    []string{"@(a|b*"},
+		mustNotMatch: []string{`@(a|b\*`},
+		bashDiff:     "bash matches an unclosed group and the rest of the pattern literally",
+	},
+	{
+		pat: `x*(a)y*(b`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^x(a)*y.*\(b$`,
+		mustMatch: []string{"xaay*(b", "xy*(b", "xyz(b"},
+		bashDiff:  "bash matches an unclosed group and the rest of the pattern literally",
+	},
+	{
+		pat: `x@(A`, mode: pattern.ExtendedOperators | pattern.EntireString | pattern.NoGlobCase, want: `(?si)^x@\(A$`,
+		mustMatch: []string{"X@(A", "x@(a"},
+		bashDiff:  "bash matches an unclosed group and the rest of the pattern literally",
+	},
+	{
 		pat: `*(a`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^.*\(a$`,
 		mustMatch:    []string{"(a", "foo(a"},
 		mustNotMatch: []string{"a"},

@@ -5639,6 +5639,10 @@ echo "${m[k]}"; declare -p a || echo unset`,
 			"shopt -s extglob\np='x!(a)@('; [[ 'xb@(' == $p ]] && echo match",
 			"match\n",
 		},
+		{
+			"shopt -s extglob\ntouch '(a' 'x(a'; p='?(a'; echo $p; p='*(a'; echo $p; case '(a' in $p) echo match ;; *) echo miss ;; esac",
+			"x(a\n(a x(a\nmatch\n #IGNORE bash matches an unclosed group literally",
+		},
 		// Unsupported: parameter expansions, and braces in a literal pattern list.
 		{
 			"shopt -s extglob\nx='  foo  '; x=${x##+([[:space:]])}; x=${x%%+([[:space:]])}; echo \"<$x>\"",
