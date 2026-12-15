@@ -108,6 +108,16 @@ func TestPrintMksh(t *testing.T) {
 			printTest(t, parser, printer, tc.in, tc.want)
 		})
 	}
+	minifier := NewPrinter(Minify(true))
+	for _, tc := range []printCase{
+		// An empty block becomes the command `{}`.
+		{"{ }", "{}"},
+		{"f() { }", "f(){}"},
+	} {
+		t.Run("", func(t *testing.T) {
+			printTest(t, parser, minifier, tc.in, tc.want)
+		})
+	}
 }
 
 // TestPrintBats covers formatting which only arises with Bats syntax.
