@@ -1377,6 +1377,19 @@ var runTests = []runTest{
 		"f() { break; }; for i in 1 2; do f; echo $i; done",
 		"break is only useful in a loop\n1\nbreak is only useful in a loop\n2\n #JUSTERR",
 	},
+	// A count which is not positive fails and breaks out of all loops.
+	{
+		"for i in 1 2; do for j in a b; do break 0; echo no; done; echo no; done; echo $?",
+		"no\nno\nno\nno\nno\nno\n0\n #IGNORE the count is not checked",
+	},
+	{
+		"for i in 1 2; do for j in a b; do continue -3; echo no; done; echo no; done; echo $?",
+		"no\nno\nno\nno\nno\nno\n0\n #IGNORE the count is not checked",
+	},
+	{
+		"f() { for j in a b; do break 0; done; echo $?; }; for i in 1 2; do f; done",
+		"0\n0\n #IGNORE the count is not checked",
+	},
 	{
 		"for ((i=0; i<3; i++)); do echo $i; done",
 		"0\n1\n2\n",
