@@ -399,25 +399,23 @@ dispatch:
 			}
 		}
 	case "break", "continue":
-		if !r.inLoop {
+		if r.loopDepth == 0 {
 			return failf(0, "%s is only useful in a loop\n", name)
 		}
 		enclosing := &r.breakEnclosing
 		if name == "continue" {
 			enclosing = &r.contnEnclosing
 		}
-		switch len(args) {
-		case 0:
-			*enclosing = 1
-		case 1:
-			if n, err := strconv.Atoi(args[0]); err == nil {
-				*enclosing = n
-				break
+		n := 1
+		if len(args) > 0 {
+			var err error
+			if n, err = strconv.Atoi(args[0]); err != nil || len(args) > 1 {
+				return failf(2, "usage: %s [n]\n", name)
 			}
-			fallthrough
-		default:
-			return failf(2, "usage: %s [n]\n", name)
 		}
+		// Like Bash, a count beyond the enclosing loops
+		// stops at the outermost one.
+		*enclosing = min(n, r.loopDepth)
 	case "pwd":
 		evalSymlinks := false
 		for len(args) > 0 {

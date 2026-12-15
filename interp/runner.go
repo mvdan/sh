@@ -838,7 +838,7 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 				left = withStderrToStdout(left)
 			}
 			r2 := r.subshell(true)
-			r2.inLoop = r.inLoop && pipeElemInLoop(left)
+			r2.loopDepth = r.loopDepth
 			r2.stdout = pw
 			handed := r.execHolds // when running a pipeline element
 			r.execHolds = nil
@@ -858,7 +858,7 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 				// Like Bash, the last command runs in a subshell too,
 				// so `cmd | read x` does not set x in the current shell.
 				r3 := r.subshell(false)
-				r3.inLoop = r.inLoop && pipeElemInLoop(cm.Y)
+				r3.loopDepth = r.loopDepth
 				r3.stdin = pr
 				r3.pipeElem(ctx, cm.Y, pr, handed)
 				r3.exitSubshell()
@@ -1276,6 +1276,8 @@ func (r *Runner) pipeElem(ctx context.Context, st *syntax.Stmt, end io.Closer, h
 	h := r.hold(end, end)
 	if pipeElemInLoop(st) {
 		r.execHolds = append(handed, h)
+	} else {
+		r.loopDepth = 0
 	}
 	r.jobStmt = pipeElemStmt
 	r.stmt(ctx, st)
@@ -1844,9 +1846,8 @@ func devFD(path string) int {
 }
 
 func (r *Runner) loopStmtsBroken(ctx context.Context, stmts []*syntax.Stmt) bool {
-	oldInLoop := r.inLoop
-	r.inLoop = true
-	defer func() { r.inLoop = oldInLoop }()
+	r.loopDepth++
+	defer func() { r.loopDepth-- }()
 	for _, stmt := range stmts {
 		r.stmt(ctx, stmt)
 		if r.contnEnclosing > 0 {
@@ -1888,6 +1889,8 @@ func (r *Runner) call(ctx context.Context, pos syntax.Pos, args []string, temp *
 		r.Params = args[1:]
 		oldInFunc := r.inFunc
 		r.inFunc = true
+		oldLoopDepth := r.loopDepth
+		r.loopDepth = 0
 
 		// Functions run in a nested scope.
 		origEnv := r.writeEnv
@@ -1910,6 +1913,7 @@ func (r *Runner) call(ctx context.Context, pos syntax.Pos, args []string, temp *
 
 		r.Params = oldParams
 		r.inFunc = oldInFunc
+		r.loopDepth = oldLoopDepth
 		r.callDepth--
 		r.exit.returning = false
 		return

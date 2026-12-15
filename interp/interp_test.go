@@ -1363,19 +1363,19 @@ var runTests = []runTest{
 	// and a function call cannot reach the loops of its caller.
 	{
 		"for i in 1; do break 5; done; for j in a b; do echo $j; done",
-		"a\n #IGNORE the leftover count breaks the next loop",
+		"a\nb\n",
 	},
 	{
 		"for i in 1; do continue 5; done; for j in a b; do echo $j; done",
-		"a\n #IGNORE the leftover count breaks the next loop",
+		"a\nb\n",
 	},
 	{
 		"f() { for k in x y; do echo $k; continue 3; done; }; for i in 1 2; do f; echo $i; done",
-		"x\n #IGNORE the count reaches the caller's loop",
+		"x\ny\n1\nx\ny\n2\n",
 	},
 	{
 		"f() { break; }; for i in 1 2; do f; echo $i; done",
-		" #IGNORE break reaches the caller's loop",
+		"break is only useful in a loop\n1\nbreak is only useful in a loop\n2\n #JUSTERR",
 	},
 	{
 		"for ((i=0; i<3; i++)); do echo $i; done",

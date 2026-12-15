@@ -128,7 +128,10 @@ type Runner struct {
 	// >0 to break or continue out of N enclosing loops
 	breakEnclosing, contnEnclosing int
 
-	inLoop   bool
+	// loopDepth counts the loops which break and continue can reach,
+	// as function calls start from zero like in Bash.
+	loopDepth int
+
 	inFunc   bool
 	inSource bool
 
