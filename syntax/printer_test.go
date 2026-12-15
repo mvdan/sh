@@ -1306,6 +1306,11 @@ var printTests = []printCase{
 	samePrint("$(foo && (\n\tbar\n\tbaz\n) )"),
 	samePrint("( (foo) >redir)"),
 	samePrint("(\n\t((foo++))\n)"),
+	// A closing parenthesis on a later line starts a new line,
+	// so no space follows the opening one.
+	{"((foo)\n)", "(\n\t(foo)\n)"},
+	{"((foo)\\\n)", "(\n\t(foo)\n)"},
+	{"( ((foo++)) # c\n)", "(\n\t((foo++)) # c\n)"},
 	samePrint("(foo && bar)"),
 	samePrint(`$foo#bar ${foo}#bar 'foo'#bar "foo"#bar`),
 	{"`\nfoo $bar#baz\n`", "$(\n\tfoo $bar#baz\n)"},

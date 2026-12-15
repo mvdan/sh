@@ -1773,22 +1773,21 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 	case *Subshell:
 		p.w.WriteByte('(')
 		stmts := cmd.Stmts
+		p.wantSpace = spaceNotRequired
 		if len(stmts) > 0 && startsWithLparen(stmts[0]) {
-			p.wantSpace = spaceRequired
-			// Add a space between nested parentheses if we're printing them in a single line,
+			// Separate nested parentheses on the same line,
 			// to avoid the ambiguity between `((` and `( (`.
-			if (cmd.Lparen.Line() != stmts[0].Pos().Line() || len(stmts) > 1) && !p.singleLine {
+			// Breaking the line drops the space.
+			p.wantSpace = spaceRequired
+			if p.minify && !p.singleLine &&
+				(cmd.Lparen.Line() != stmts[0].Pos().Line() || len(stmts) > 1) {
 				p.wantSpace = spaceNotRequired
-
-				if p.minify {
-					p.mustNewline = true
-				}
+				p.mustNewline = true
 			}
-		} else {
-			p.wantSpace = spaceNotRequired
 		}
-
-		p.spacePad(stmtsPos(cmd.Stmts, cmd.Last))
+		if p.minify || p.wantSpace != spaceRequired {
+			p.spacePad(stmtsPos(cmd.Stmts, cmd.Last))
+		}
 		p.nestedStmts(cmd.Stmts, cmd.Last, cmd.Rparen)
 		if len(stmts) == 0 && !p.rightParenNewline(cmd.Rparen) {
 			// Zsh allows empty subshells, but prevent `()`
