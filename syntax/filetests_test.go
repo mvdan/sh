@@ -140,9 +140,20 @@ type fileTestCase struct {
 	flipConfirmSet LangVariant
 }
 
-func flipConfirm(langSet LangVariant) func(*fileTestCase) {
+// flipConfirm marks the real shells which accept the input when we expect an error,
+// or reject it when we expect a syntax tree, with the reason for the divergence.
+func flipConfirm(langSet LangVariant, reason string) func(*fileTestCase) {
+	if reason == "" {
+		panic("flipConfirm requires a reason")
+	}
 	return func(c *fileTestCase) { c.flipConfirmSet = langSet }
 }
+
+// Divergences shared by many cases.
+var (
+	flipConfirmDashRuns = flipConfirm(LangPOSIX, "dash runs it as a command")
+	flipConfirmBytes    = flipConfirm(langResolvedVariants, "common shells use bytes")
+)
 
 func (c *fileTestCase) setForLangs(val any, langSets ...LangVariant) {
 	// The parameter is a slice to allow omitting the argument.
@@ -341,7 +352,7 @@ var fileTests = []fileTestCase{
 		printsAs("( (foo) )"),
 		langFile(subshell(stmt(subshell(litStmt("foo")))), LangPOSIX),
 		langErr("1:1: reached `)` without matching `((` with `))`", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm(LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm(LangBash|LangMirBSDKorn|LangZsh, "the shells look further ahead for the closing `)`"),
 	),
 	fileTest(
 		[]string{"( ((foo)) )", "( ((foo)))"},
@@ -1203,7 +1214,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"select foo bar"},
 		langErr("1:1: `select` loops are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirm(LangPOSIX), // dash runs it as a command
+		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"select i in a; do b; done"},
@@ -1503,7 +1514,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"function foo\n{\n\ta\n}"},
 		langErr("1:1: `function` declarations are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirm(LangPOSIX), // dash runs it as a command and a block
+		flipConfirm(LangPOSIX, "dash runs it as a command and a block"),
 	),
 	fileTest(
 		[]string{"function() { a; }"},
@@ -2794,7 +2805,7 @@ var fileTests = []fileTestCase{
 			},
 		}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:6: `&>` redirects are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirm(LangPOSIX), // POSIX shells tend to parse &> as & > hence it runs as two commands
+		flipConfirm(LangPOSIX, "POSIX shells tend to parse &> as & > hence it runs as two commands"),
 	),
 	fileTest(
 		[]string{"true &>>b"},
@@ -2805,7 +2816,7 @@ var fileTests = []fileTestCase{
 			},
 		}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:6: `&>>` redirects are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirm(LangPOSIX), // POSIX shells tend to parse &> as & > hence it runs as two commands
+		flipConfirm(LangPOSIX, "POSIX shells tend to parse &> as & > hence it runs as two commands"),
 	),
 	fileTest(
 		[]string{"foo 2>file bar", "2>file foo bar"},
@@ -3266,7 +3277,7 @@ var fileTests = []fileTestCase{
 		[]string{"{foo bar}}"},
 		langFile(litStmt("{foo", "bar}}")),
 		langErr("1:9: `}` ending a word before a closing `}` must be quoted or escaped", LangZsh),
-		flipConfirm(LangZsh), // valid zsh, but `bar}` cannot be formatted
+		flipConfirm(LangZsh, "valid zsh, but `bar}` cannot be formatted"),
 	),
 	fileTest(
 		// zsh only splits one `}` off the word, closing the inner block.
@@ -3277,7 +3288,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"{{true}} }"},
 		langErr("1:7: `}` ending a word before a closing `}` must be quoted or escaped", LangZsh),
-		flipConfirm(LangZsh), // valid zsh, but `true}` cannot be formatted
+		flipConfirm(LangZsh, "valid zsh, but `true}` cannot be formatted"),
 	),
 	fileTest(
 		[]string{"{{true} }"},
@@ -3662,7 +3673,7 @@ var fileTests = []fileTestCase{
 		[]string{"$((foo) )", "$((foo)\n)", "$((foo);)"},
 		printsAs("$( (foo) )"),
 		langFile(cmdSubst(stmt(subshell(litStmt("foo"))))),
-		flipConfirm(LangPOSIX),
+		flipConfirm(LangPOSIX, "dash always parses `$((` as an arithmetic expansion"),
 	),
 	fileTest(
 		[]string{"$((echo a); (echo b))", "$((echo a)\n(echo b))"},
@@ -3671,7 +3682,7 @@ var fileTests = []fileTestCase{
 			stmt(subshell(litStmt("echo", "a"))),
 			stmt(subshell(litStmt("echo", "b"))),
 		)),
-		flipConfirm(LangPOSIX),
+		flipConfirm(LangPOSIX, "dash always parses `$((` as an arithmetic expansion"),
 	),
 	fileTest(
 		[]string{"$((a) | b)"},
@@ -3681,32 +3692,32 @@ var fileTests = []fileTestCase{
 			X:  stmt(subshell(litStmt("a"))),
 			Y:  litStmt("b"),
 		}))),
-		flipConfirm(LangPOSIX),
+		flipConfirm(LangPOSIX, "dash always parses `$((` as an arithmetic expansion"),
 	),
 	fileTest(
 		[]string{`"$((foo) )"`},
 		printsAs(`"$( (foo) )"`),
 		langFile(dblQuoted(cmdSubst(stmt(subshell(litStmt("foo")))))),
-		flipConfirm(LangPOSIX),
+		flipConfirm(LangPOSIX, "dash always parses `$((` as an arithmetic expansion"),
 	),
 	fileTest(
 		[]string{"$(((3)) )"},
 		printsAs("$( ((3)) )"),
 		langFile(cmdSubst(stmt(arithmCmd(litWord("3")))), LangBash|LangMirBSDKorn|LangZsh),
 		langFile(cmdSubst(stmt(subshell(stmt(subshell(litStmt("3")))))), LangPOSIX),
-		flipConfirm(LangPOSIX),
+		flipConfirm(LangPOSIX, "dash always parses `$((` as an arithmetic expansion"),
 	),
 	fileTest(
 		[]string{"$((foo\n) )"},
 		printsAs("$( (\n\tfoo\n) )"),
 		langFile(cmdSubst(stmt(subshell(litStmt("foo"))))),
-		flipConfirm(LangPOSIX),
+		flipConfirm(LangPOSIX, "dash always parses `$((` as an arithmetic expansion"),
 	),
 	// Unlike in Bash, not when that ")" is over a kilobyte ahead.
 	fileTest(
 		[]string{"$((foo" + strings.Repeat(" ", 2*bufSize) + ") )"},
 		langErr("1:1: reached `)` without matching `$((` with `))`"),
-		flipConfirm(LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm(LangBash|LangMirBSDKorn|LangZsh, "the shells look further ahead for the closing `)`"),
 	),
 	fileTest(
 		[]string{`"$( (foo) )"`},
@@ -4251,7 +4262,7 @@ var fileTests = []fileTestCase{
 				},
 			})),
 		), LangZsh),
-		flipConfirm(LangMirBSDKorn), // mksh ignores a colon before #, ##, %, and %%
+		flipConfirm(LangMirBSDKorn, "mksh ignores a colon before #, ##, %, and %%"),
 	),
 	fileTest(
 		[]string{"foo=force_expansion\necho ${foo:|bar}"},
@@ -5782,7 +5793,7 @@ var fileTests = []fileTestCase{
 		// Not supported, unlike `(a)b)` or `(a))`.
 		[]string{"case i in (a)|b) foo ;; esac"},
 		langErr("1:14: `|` can only immediately follow a statement", LangZsh),
-		flipConfirm(LangZsh),
+		flipConfirm(LangZsh, "zsh reads `(a)|b` as a pattern"),
 	),
 	fileTest(
 		[]string{"foo | while read a; do b; done"},
@@ -5915,7 +5926,7 @@ var fileTests = []fileTestCase{
 		[]string{"[[ a ]]", "[[ a ]\\\n]"},
 		langFile(&TestClause{X: litWord("a")}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirm(LangPOSIX), // dash runs it as a command
+		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"foo | [[ a ]]"},
@@ -5925,7 +5936,7 @@ var fileTests = []fileTestCase{
 			Y:  stmt(&TestClause{X: litWord("a")}),
 		}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:7: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirm(LangPOSIX), // dash runs it as a command
+		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"echo [[ a ]]"},
@@ -5934,7 +5945,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"]] a"},
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirm(LangPOSIX), // dash runs it as a command
+		flipConfirmDashRuns,
 	),
 	// Words after a prefix are never reserved.
 	fileTest(
@@ -7924,7 +7935,7 @@ var fileTests = []fileTestCase{
 			Length:      true,
 			NestedParam: dblQuoted(&ParamExp{Param: lit("foo")}),
 		}, LangZsh),
-		flipConfirm(LangZsh), // zsh only reads # as the length flag before a name or $, not a quote
+		flipConfirm(LangZsh, "zsh only reads # as the length flag before a name or $, not a quote"),
 	),
 	fileTest(
 		[]string{"${$(echo footail)%tail}"},
@@ -8077,52 +8088,52 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"echo \x80"},
 		langErr("1:6: invalid UTF-8 encoding"),
-		flipConfirm(langResolvedVariants), // common shells use bytes
+		flipConfirmBytes,
 	),
 	fileTest(
 		[]string{"\necho \x80"},
 		langErr("2:6: invalid UTF-8 encoding"),
-		flipConfirm(langResolvedVariants), // common shells use bytes
+		flipConfirmBytes,
 	),
 	fileTest(
 		[]string{"echo foo\x80bar"},
 		langErr("1:9: invalid UTF-8 encoding"),
-		flipConfirm(langResolvedVariants), // common shells use bytes
+		flipConfirmBytes,
 	),
 	fileTest(
 		[]string{"echo foo\xc3"},
 		langErr("1:9: invalid UTF-8 encoding"),
-		flipConfirm(langResolvedVariants), // common shells use bytes
+		flipConfirmBytes,
 	),
 	fileTest(
 		[]string{"#foo\xc3"},
 		langErr("1:5: invalid UTF-8 encoding"),
-		flipConfirm(langResolvedVariants), // common shells use bytes
+		flipConfirmBytes,
 	),
 	fileTest(
 		[]string{"echo a\x80"},
 		langErr("1:7: invalid UTF-8 encoding"),
-		flipConfirm(langResolvedVariants), // common shells use bytes
+		flipConfirmBytes,
 	),
 	fileTest(
 		[]string{"<<$\xc8\n$\xc8"},
 		langErr("1:4: invalid UTF-8 encoding"),
-		flipConfirm(langResolvedVariants), // common shells use bytes
+		flipConfirmBytes,
 	),
 	fileTest(
 		[]string{"cat <<EOF\n\\\n\xff\nEOF"},
 		langErr("3:1: invalid UTF-8 encoding"),
-		flipConfirm(langResolvedVariants), // common shells use bytes
+		flipConfirmBytes,
 	),
 	fileTest(
 		[]string{"cat <<EOF\nfoo\\\n\xff\nEOF"},
 		langErr("3:1: invalid UTF-8 encoding"),
-		flipConfirm(langResolvedVariants), // common shells use bytes
+		flipConfirmBytes,
 	),
 	fileTest(
 		[]string{"echo \"\\\n\xff\""},
 		langErr("2:1: invalid UTF-8 encoding"),
-		flipConfirm(langResolvedVariants), // common shells use bytes
+		flipConfirmBytes,
 	),
 	fileTest(
 		[]string{"echo $((foo\x80bar"},
@@ -8143,7 +8154,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{`${ foo }`},
 		langErr("1:1: reached EOF without matching `${` with `}`", LangMirBSDKorn),
-		flipConfirm(LangMirBSDKorn), // mksh closes on `}` without a preceding `;`
+		flipConfirm(LangMirBSDKorn, "mksh closes on `}` without a preceding `;`"),
 	),
 	fileTest(
 		[]string{`${|`},
@@ -8156,7 +8167,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{`${|foo }`},
 		langErr("1:1: reached EOF without matching `${` with `}`", LangMirBSDKorn),
-		flipConfirm(LangMirBSDKorn), // mksh closes on `}` without a preceding `;`
+		flipConfirm(LangMirBSDKorn, "mksh closes on `}` without a preceding `;`"),
 	),
 	fileTest(
 		[]string{`${ { foo; }bar; }`},
@@ -8169,7 +8180,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{";\x80"},
 		langErr("1:2: invalid UTF-8 encoding"),
-		flipConfirm(LangZsh), // zsh allows empty commands
+		flipConfirm(LangZsh, "zsh allows empty commands"),
 	),
 	fileTest(
 		[]string{"${a\x80"},
@@ -8194,12 +8205,12 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"! !"},
 		langErr("1:1: cannot negate a command multiple times"),
-		flipConfirm(LangBash), // bash negates a lone `!`; we reject it like zsh
+		flipConfirm(LangBash, "bash negates a lone `!`; we reject it like zsh"),
 	),
 	fileTest(
 		[]string{"! ! foo"},
 		langErr("1:1: cannot negate a command multiple times"),
-		flipConfirm(LangBash|LangMirBSDKorn), // bash and mksh cancel out the two
+		flipConfirm(LangBash|LangMirBSDKorn, "bash and mksh cancel out the two"),
 	),
 	fileTest(
 		[]string{"}"},
@@ -8236,8 +8247,7 @@ var fileTests = []fileTestCase{
 		[]string{"f() >g { foo; } always { bar; }"},
 		langErr("1:17: `always` cannot follow a function body", LangZsh),
 		langErr("1:17: `always` blocks are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
-		// zsh accepts it, but we could not print it back with the redirect first.
-		flipConfirm(LangZsh),
+		flipConfirm(LangZsh, "valid zsh, but we could not print it back with the redirect first"),
 	),
 	fileTest(
 		[]string{"then"},
@@ -8309,7 +8319,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{";"},
 		langErr("1:1: `;` can only immediately follow a statement"),
-		flipConfirm(LangZsh), // zsh allows empty commands
+		flipConfirm(LangZsh, "zsh allows empty commands"),
 	),
 	fileTest(
 		[]string{"{ ; }"},
@@ -8319,12 +8329,12 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{`"foo"(){ :; }`},
 		langErr("1:1: invalid func name"),
-		flipConfirm(LangMirBSDKorn|LangZsh), // TODO: support non-literal func names
+		flipConfirm(LangMirBSDKorn|LangZsh, "TODO: support non-literal func names"),
 	),
 	fileTest(
 		[]string{`foo$bar(){ :; }`},
 		langErr("1:1: invalid func name"),
-		flipConfirm(LangZsh), // TODO: support non-literal func names
+		flipConfirm(LangZsh, "TODO: support non-literal func names"),
 	),
 	fileTest(
 		[]string{"{"},
@@ -8386,7 +8396,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"echo & ; bar"},
 		langErr("1:8: `;` can only immediately follow a statement"),
-		flipConfirm(LangZsh), // zsh allows empty commands
+		flipConfirm(LangZsh, "zsh allows empty commands"),
 	),
 	fileTest(
 		[]string{"foo;;"},
@@ -8430,7 +8440,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"foo()"},
 		langErr("1:1: `foo()` must be followed by a statement"),
-		flipConfirm(LangMirBSDKorn), // mksh treats a missing body as an empty one
+		flipConfirm(LangMirBSDKorn, "mksh treats a missing body as an empty one"),
 	),
 	fileTest(
 		[]string{"foo() {"},
@@ -8460,12 +8470,12 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"a[$i] b"},
 		langErr("1:1: `a[b]` must be followed by `=`", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm(langResolvedVariants), // is cmd
+		flipConfirm(langResolvedVariants, "the shells run `a[$i]` as a command"),
 	),
 	fileTest(
 		[]string{"a[$i]+ b"},
 		langErr("1:1: `a[b]+` must be followed by `=`", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm(langResolvedVariants), // is cmd
+		flipConfirm(langResolvedVariants, "the shells run `a[$i]` as a command"),
 	),
 	fileTest(
 		[]string{"echo foo("},
@@ -8475,7 +8485,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"echo &&"},
 		langErr("1:6: `&&` must be followed by a statement"),
-		flipConfirm(LangZsh), // zsh allows empty commands
+		flipConfirm(LangZsh, "zsh allows empty commands"),
 	),
 	fileTest(
 		[]string{"echo |"},
@@ -8484,7 +8494,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"echo ||"},
 		langErr("1:6: `||` must be followed by a statement"),
-		flipConfirm(LangZsh), // zsh allows empty commands
+		flipConfirm(LangZsh, "zsh allows empty commands"),
 	),
 	fileTest(
 		[]string{"echo | #bar"},
@@ -8493,12 +8503,12 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"echo && #bar"},
 		langErr("1:6: `&&` must be followed by a statement"),
-		flipConfirm(LangZsh), // zsh allows empty commands
+		flipConfirm(LangZsh, "zsh allows empty commands"),
 	),
 	fileTest(
 		[]string{"`echo &&`"},
 		langErr("1:7: `&&` must be followed by a statement"),
-		flipConfirm(LangZsh), // zsh allows empty commands
+		flipConfirm(LangZsh, "zsh allows empty commands"),
 	),
 	fileTest(
 		[]string{"`echo |`"},
@@ -8507,7 +8517,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"echo | ! true"},
 		langErr("1:8: `!` can only be used in full statements"),
-		flipConfirm(LangMirBSDKorn), // mksh allows negating any command in a pipeline
+		flipConfirm(LangMirBSDKorn, "mksh allows negating any command in a pipeline"),
 	),
 	fileTest(
 		[]string{"echo >"},
@@ -8686,7 +8696,7 @@ var fileTests = []fileTestCase{
 		[]string{"for i"},
 		langErr("1:1: `for foo` must be followed by `in`, `do`, `;`, or a newline", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
 		langErr("1:1: `for foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
-		flipConfirm(LangZsh), // zsh allows a missing loop body at EOF
+		flipConfirm(LangZsh, "zsh allows a missing loop body at EOF"),
 	),
 	fileTest(
 		[]string{"for i in;"},
@@ -8727,7 +8737,7 @@ var fileTests = []fileTestCase{
 		[]string{"for in 1 2 3; do echo $i; done"},
 		langErr("1:1: `for foo` must be followed by `in`, `do`, `;`, or a newline", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
 		langErr("1:1: `for foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
-		flipConfirm(LangZsh), // zsh reads `in 1 2 3` as the names of the loop variables
+		flipConfirm(LangZsh, "zsh reads `in 1 2 3` as the names of the loop variables"),
 	),
 	fileTest(
 		[]string{"select"},
@@ -8737,7 +8747,7 @@ var fileTests = []fileTestCase{
 		[]string{"select i"},
 		langErr("1:1: `select foo` must be followed by `in`, `do`, `;`, or a newline", LangBash|LangMirBSDKorn),
 		langErr("1:1: `select foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
-		flipConfirm(LangZsh), // zsh allows a missing loop body at EOF
+		flipConfirm(LangZsh, "zsh allows a missing loop body at EOF"),
 	),
 	fileTest(
 		[]string{"select i in;"},
@@ -8797,7 +8807,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"while (a) { b; }"},
 		langErr("1:11: statements must be separated by &, ; or a newline", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
-		flipConfirm(LangMirBSDKorn), // undocumented; mksh only means to allow it in for loops
+		flipConfirm(LangMirBSDKorn, "undocumented; mksh only means to allow it in for loops"),
 	),
 	fileTest(
 		[]string{"for i (a b"},
@@ -8842,7 +8852,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"echo foo &\n;"},
 		langErr("2:1: `;` can only immediately follow a statement"),
-		flipConfirm(LangZsh), // zsh allows empty commands
+		flipConfirm(LangZsh, "zsh allows empty commands"),
 	),
 	fileTest(
 		[]string{"echo $(foo"},
@@ -8951,7 +8961,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"echo $(((a)+=b))"},
 		langErr("1:12: `+=` must follow a name"),
-		flipConfirm(LangMirBSDKorn|LangZsh), // mksh and zsh assign to a parenthesized name
+		flipConfirm(LangMirBSDKorn|LangZsh, "mksh and zsh assign to a parenthesized name"),
 	),
 	fileTest(
 		[]string{"echo $((1=2))"},
@@ -8960,12 +8970,12 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"echo $(($0=2))"},
 		langErr("1:11: `=` must follow a name"),
-		flipConfirm(langResolvedVariants),
+		flipConfirm(langResolvedVariants, "the shells expand `$0` to a name at run time"),
 	),
 	fileTest(
 		[]string{"echo $(($(a)=2))"},
 		langErr("1:13: `=` must follow a name"),
-		flipConfirm(langResolvedVariants),
+		flipConfirm(langResolvedVariants, "the shells expand `$(a)` at run time"),
 	),
 	fileTest(
 		[]string{"echo $((1'2`))"},
@@ -8989,7 +8999,7 @@ var fileTests = []fileTestCase{
 		[]string{"echo ${à}"},
 		langErr("1:8: invalid parameter name"),
 		langErr("1:8: not a valid parameter expansion operator: `à`", LangZsh), // not great, but seems like an edge case
-		flipConfirm(LangZsh),                                                   // zsh allows non-ASCII letters in names
+		flipConfirm(LangZsh, "zsh allows non-ASCII letters in names"),
 	),
 	fileTest(
 		[]string{"echo ${1a}"},
@@ -9143,7 +9153,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"echo foo\n;"},
 		langErr("2:1: `;` can only immediately follow a statement"),
-		flipConfirm(LangZsh), // zsh allows empty commands
+		flipConfirm(LangZsh, "zsh allows empty commands"),
 	),
 	fileTest(
 		[]string{"<<$ <<0\n$(<<$<<"},
@@ -9217,38 +9227,38 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"echo \"`)`\""},
 		langErr("1:8: `)` can only be used to close a subshell"),
-		flipConfirm(LangPOSIX), // dash bug?
+		flipConfirm(LangPOSIX, "dash -n does not parse backquotes in double quotes"),
 	),
 	fileTest(
 		[]string{"<<$bar\n$bar"},
 		langErr("1:3: expansions not allowed in heredoc words"),
-		flipConfirm(langResolvedVariants), // we are stricter
+		flipConfirm(langResolvedVariants, "we are stricter"),
 	),
 	fileTest(
 		[]string{"<<${bar}\n${bar}"},
 		langErr("1:3: expansions not allowed in heredoc words"),
-		flipConfirm(langResolvedVariants), // we are stricter
+		flipConfirm(langResolvedVariants, "we are stricter"),
 	),
 	fileTest(
 		[]string{"<<$(bar)\n$(bar)"},
 		langErr("1:3: expansions not allowed in heredoc words", LangBash),
-		flipConfirm(langResolvedVariants), // we are stricter
+		flipConfirm(langResolvedVariants, "we are stricter"),
 	),
 
 	fileTest(
 		[]string{"<<$-\n$-"},
 		langErr("1:3: expansions not allowed in heredoc words"),
-		flipConfirm(langResolvedVariants), // we are stricter
+		flipConfirm(langResolvedVariants, "we are stricter"),
 	),
 	fileTest(
 		[]string{"<<`bar`\n`bar`"},
 		langErr("1:3: expansions not allowed in heredoc words"),
-		flipConfirm(langResolvedVariants), // we are stricter
+		flipConfirm(langResolvedVariants, "we are stricter"),
 	),
 	fileTest(
 		[]string{"<<\"$bar\"\n$bar"},
 		langErr("1:4: expansions not allowed in heredoc words"),
-		flipConfirm(langResolvedVariants), // we are stricter
+		flipConfirm(langResolvedVariants, "we are stricter"),
 	),
 	fileTest(
 		[]string{"<<a <<0\n$(<<$<<"},
@@ -9257,7 +9267,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{`""()`},
 		langErr("1:1: invalid func name"),
-		flipConfirm(LangMirBSDKorn), // TODO: support non-literal func names, even empty ones?
+		flipConfirm(LangMirBSDKorn, "TODO: support non-literal func names, even empty ones?"),
 	),
 	fileTest(
 		[]string{"]] )"},
@@ -9268,7 +9278,7 @@ var fileTests = []fileTestCase{
 		[]string{"((foo"},
 		langErr("1:1: reached EOF without matching `((` with `))`", LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:2: reached EOF without matching `(` with `)`", LangPOSIX),
-		flipConfirm(LangMirBSDKorn), // mksh closes `((` at EOF
+		flipConfirm(LangMirBSDKorn, "mksh closes `((` at EOF"),
 	),
 	fileTest(
 		[]string{"echo ((foo"},
@@ -9311,7 +9321,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"let $0++"},
 		langErr("1:7: `++` must follow a name", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm(LangBash|LangMirBSDKorn|LangZsh), // `$0` expands to a name at run time
+		flipConfirm(LangBash|LangMirBSDKorn|LangZsh, "`$0` expands to a name at run time"),
 	),
 	fileTest(
 		[]string{"let --(a)"},
@@ -9459,7 +9469,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"declare 0=${o}"},
 		langErr("1:9: invalid var name", LangBash|LangZsh),
-		flipConfirm(LangZsh), // zsh can assign to positional parameters
+		flipConfirm(LangZsh, "zsh can assign to positional parameters"),
 	),
 	fileTest(
 		[]string{"declare ab=${o})"},
@@ -9469,7 +9479,7 @@ var fileTests = []fileTestCase{
 		[]string{"export ab=$0("},
 		langErr("1:13: `export` must be followed by names or assignments", LangBash),
 		langErr("1:13: reached EOF without matching `(` with `)`", LangZsh),
-		flipConfirm(LangZsh), // zsh treats an unmatched `(` as a literal
+		flipConfirm(LangZsh, "zsh treats an unmatched `(` as a literal"),
 	),
 	fileTest(
 		[]string{"declare {x,y}=(1 2)"},
@@ -9483,7 +9493,7 @@ var fileTests = []fileTestCase{
 		[]string{"a=([)"},
 		langErr("1:4: `[` must be followed by an expression", LangBash),
 		langErr("1:4: reached EOF without matching `[` with `]`", LangZsh),
-		flipConfirm(LangZsh), // zsh treats an unmatched `[` as a literal
+		flipConfirm(LangZsh, "zsh treats an unmatched `[` as a literal"),
 	),
 	fileTest(
 		[]string{"a=([i)"},
@@ -9493,7 +9503,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"a=([i])"},
 		langErr("1:4: `[x]` must be followed by `=`", LangBash|LangZsh),
-		flipConfirm(langResolvedVariants), // without "=", the element is a glob word
+		flipConfirm(langResolvedVariants, "without \"=\", the element is a glob word"),
 	),
 	fileTest(
 		[]string{"a[i]=(y)"},
@@ -9510,23 +9520,23 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"a=(x y) foo"},
 		langErr("1:1: inline variables cannot be arrays", LangBash|LangZsh),
-		flipConfirm(langResolvedVariants), // stringifies
+		flipConfirm(langResolvedVariants, "the shells assign the array as a string"),
 	),
 	fileTest(
 		[]string{"a[2]=x foo"},
 		langErr("1:1: inline variables cannot be arrays", LangBash|LangZsh),
-		flipConfirm(langResolvedVariants), // stringifies
+		flipConfirm(langResolvedVariants, "the shells assign the array as a string"),
 	),
 	fileTest(
 		[]string{"a=(x y) local foo"},
 		langErr("1:1: inline variables cannot be arrays", LangBash|LangZsh),
-		flipConfirm(langResolvedVariants), // stringifies
+		flipConfirm(langResolvedVariants, "the shells assign the array as a string"),
 	),
 	fileTest(
 		[]string{"function"},
 		langErr("1:1: `function` must be followed by a name", LangBash|LangMirBSDKorn),
 		langErr("1:1: `foo()` must be followed by a statement", LangZsh),
-		flipConfirm(LangZsh), // zsh allows a missing function body at EOF
+		flipConfirm(LangZsh, "zsh allows a missing function body at EOF"),
 	),
 	fileTest(
 		[]string{"function foo("},
@@ -9541,12 +9551,12 @@ var fileTests = []fileTestCase{
 		[]string{`function "foo"(){}`},
 		langErr("1:1: `function` must be followed by a name", LangBash|LangMirBSDKorn),
 		langErr("1:10: invalid func name", LangZsh),
-		flipConfirm(LangZsh), // TODO: support non-literal func names
+		flipConfirm(LangZsh, "TODO: support non-literal func names"),
 	),
 	fileTest(
 		[]string{"function foo()"},
 		langErr("1:1: `foo()` must be followed by a statement", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm(LangZsh), // zsh allows a missing function body at EOF
+		flipConfirm(LangZsh, "zsh allows a missing function body at EOF"),
 	),
 	fileTest(
 		[]string{">f function foo { a; }"},
@@ -9568,18 +9578,18 @@ var fileTests = []fileTestCase{
 		[]string{"a["},
 		langErr("1:2: `[` must be followed by an expression", LangBash|LangMirBSDKorn),
 		langErr("1:2: reached EOF without matching `[` with `]`", LangZsh),
-		flipConfirm(LangMirBSDKorn), // mksh runs `a[` as a command
+		flipConfirm(LangMirBSDKorn, "mksh runs `a[` as a command"),
 	),
 	fileTest(
 		[]string{"a[b"},
 		langErr("1:2: reached EOF without matching `[` with `]`", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm(LangMirBSDKorn), // mksh runs `a[` as a command
+		flipConfirm(LangMirBSDKorn, "mksh runs `a[` as a command"),
 	),
 	fileTest(
 		[]string{"a[["},
 		langErr("1:3: `[` must follow a name like a[i]", LangBash|LangMirBSDKorn),
 		langErr("1:2: reached EOF without matching `[` with `]`", LangZsh),
-		flipConfirm(LangMirBSDKorn), // mksh runs `a[` as a command
+		flipConfirm(LangMirBSDKorn, "mksh runs `a[` as a command"),
 	),
 	fileTest(
 		[]string{"echo $((a[))"},
@@ -9594,7 +9604,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"echo $((a[]))"},
 		langErr("1:10: `[` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm(LangMirBSDKorn|LangZsh), // mksh and zsh only reject an empty subscript at run time, if at all
+		flipConfirm(LangMirBSDKorn|LangZsh, "mksh evaluates an empty subscript as 0, and zsh only rejects it at run time"),
 	),
 	fileTest(
 		[]string{"echo $((x$t["},
@@ -9636,17 +9646,17 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"time ! ! true"},
 		langErr("1:6: cannot negate a command multiple times", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm(LangBash|LangMirBSDKorn), // bash and mksh cancel out the two
+		flipConfirm(LangBash|LangMirBSDKorn, "bash and mksh cancel out the two"),
 	),
 	fileTest(
 		[]string{"coproc"},
 		langErr("1:1: coproc clause requires a command", LangBash|LangZsh),
-		flipConfirm(LangZsh), // zsh runs an empty coprocess
+		flipConfirm(LangZsh, "zsh runs an empty coprocess"),
 	),
 	fileTest(
 		[]string{"coproc\n$"},
 		langErr("1:1: coproc clause requires a command", LangBash|LangZsh),
-		flipConfirm(LangZsh),
+		flipConfirm(LangZsh, "zsh runs an empty coprocess"),
 	),
 	fileTest(
 		[]string{"foo | coproc bar"},
@@ -9692,7 +9702,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"echo ${foo[]}"},
 		langErr("1:11: `[` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm(LangMirBSDKorn), // mksh evaluates an empty subscript as 0
+		flipConfirm(LangMirBSDKorn, "mksh evaluates an empty subscript as 0"),
 	),
 	fileTest(
 		[]string{"echo ${a/\n"},
@@ -9730,7 +9740,7 @@ var fileTests = []fileTestCase{
 		// A slice is always arithmetic, unlike a subscript such as ${foo[1,#]}.
 		[]string{"echo ${foo:1:#2}"},
 		langErr("1:13: `:` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm(langResolvedVariants), // the shells only fail at expansion time
+		flipConfirm(langResolvedVariants, "the shells only fail at expansion time"),
 	),
 	fileTest(
 		[]string{"echo ${foo:h"},
@@ -9779,9 +9789,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"echo {var}>foo"},
 		langErr("1:6: `{varname}` redirects are a bash/zsh feature; tried parsing as LANG", LangPOSIX|LangMirBSDKorn),
-		// shells treat {var} as an argument, but we are a bit stricter
-		// so that users won't think this will work like they expect in POSIX shell.
-		flipConfirm(langResolvedVariants),
+		flipConfirm(langResolvedVariants, "the shells treat `{var}` as an argument; we are stricter so that users do not expect it to work"),
 	),
 	fileTest(
 		[]string{"echo ;&"},
