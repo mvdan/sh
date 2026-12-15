@@ -4,6 +4,7 @@
 package syntax
 
 import (
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -283,10 +284,15 @@ func (s *braceSplitter) sequence(open, close int) *BraceExp {
 		_, err := strconv.ParseInt(val, 10, 64)
 		return err == nil
 	}
+	// Like Bash, reject a step whose absolute value overflows.
+	isStep := func(val string) bool {
+		n, err := strconv.ParseInt(val, 10, 64)
+		return err == nil && n != math.MinInt64
+	}
 	isChar := func(val string) bool { return len(val) == 1 && asciiLetter(val[0]) }
 	// The start and end must both be integers or both be single letters.
 	ok := (isChar(terms[0]) && isChar(terms[1])) || (isInt(terms[0]) && isInt(terms[1]))
-	if !ok || (n == 3 && !isInt(terms[2])) {
+	if !ok || (n == 3 && !isStep(terms[2])) {
 		return nil
 	}
 

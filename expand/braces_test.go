@@ -272,9 +272,8 @@ var braceTests = []struct {
 		want: litWords("1"),
 	},
 	{
-		in:       litWord("{1..5..-9223372036854775808}"),
-		want:     litWords("1"),
-		bashDiff: "the negated step overflows",
+		in:   litWord("{1..5..-9223372036854775808}"),
+		want: litWords("{1..5..-9223372036854775808}"),
 	},
 	{
 		in:   litWord("{a..z..9223372036854775807}"),
