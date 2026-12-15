@@ -427,7 +427,7 @@ func readersFor(in string) []io.Reader {
 }
 
 // singleParseErr checks that parsing in as lang fails with want,
-// where "LANG" stands for the language variant.
+// where "LANG" stands for the language variant, or with any error if want is empty.
 // The error must not depend on whether comments are kept.
 func singleParseErr(lang LangVariant, in, want string) func(t *testing.T) {
 	return func(t *testing.T) {
@@ -438,7 +438,11 @@ func singleParseErr(lang LangVariant, in, want string) func(t *testing.T) {
 			p := NewParser(Variant(lang), KeepComments(keep))
 			for _, r := range readersFor(in) {
 				_, err := p.Parse(r, "")
-				qt.Assert(t, qt.ErrorMatches(err, regexp.QuoteMeta(want)))
+				if want == "" {
+					qt.Assert(t, qt.IsNotNil(err))
+				} else {
+					qt.Assert(t, qt.ErrorMatches(err, regexp.QuoteMeta(want)))
+				}
 			}
 		}
 	}
