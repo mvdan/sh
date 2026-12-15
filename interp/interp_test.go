@@ -152,7 +152,7 @@ func TestMain(m *testing.M) {
 		os.Setenv("GOSH_PROG", prog)
 	}
 
-	testenv.TestMainSetup()
+	defer testenv.TestMainSetup()()
 
 	wd, err := os.Getwd()
 	if err != nil {

@@ -19,7 +19,8 @@ import (
 // TestMainSetup is used by the integration tests running shell scripts
 // either via our interpreter or via real shells,
 // to ensure a reasonably clean and consistent environment.
-func TestMainSetup() {
+// The returned func removes the temporary files it created.
+func TestMainSetup() (cleanup func()) {
 	// Set the locale to computer-friendly English and UTF-8.
 	// Some systems like macOS miss C.UTF8, so fall back to the US English locale.
 	if out, _ := exec.Command("locale", "-a").Output(); strings.Contains(
@@ -55,6 +56,7 @@ func TestMainSetup() {
 	}
 
 	os.Setenv("PATH", pathDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return func() { os.RemoveAll(pathDir) }
 }
 
 // RequireShells can be set to make sure that no external shell tests

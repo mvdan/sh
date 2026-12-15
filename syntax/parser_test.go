@@ -293,7 +293,7 @@ func TestParseNestingLimit(t *testing.T) {
 }
 
 func TestMain(m *testing.M) {
-	testenv.TestMainSetup()
+	defer testenv.TestMainSetup()()
 	m.Run()
 }
 
