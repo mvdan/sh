@@ -6093,8 +6093,13 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"[[ a <#c\nb ]]"},
-		langErr2("1:6: `<` must be followed by a word", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangZsh), // TODO: zsh allows a newline after a binary operator
+		printsAs("[[ a < b ]] #c"),
+		langFile(&TestClause{X: &BinaryTest{
+			Op: TsBefore,
+			X:  litWord("a"),
+			Y:  litWord("b"),
+		}}, LangZsh),
+		langErr2("1:6: `<` must be followed by a word", LangBash|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"[[ a =~ b ]]", "[[ a =~ b ]];"},
@@ -6375,6 +6380,46 @@ var fileTests = []fileTestCase{
 			X:  litWord("a"),
 			Y:  litWord("b"),
 		}}, LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"[[ -n\na ]]"},
+		printsAs("[[ -n a ]]"),
+		langFile(&TestClause{X: &UnaryTest{
+			Op: TsNempStr,
+			X:  litWord("a"),
+		}}, LangZsh),
+		langErr2("1:4: `-n` must be followed by a word", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"[[ a -ef\nb ]]"},
+		printsAs("[[ a -ef b ]]"),
+		langFile(&TestClause{X: &BinaryTest{
+			Op: TsDevIno,
+			X:  litWord("a"),
+			Y:  litWord("b"),
+		}}, LangZsh),
+		langErr2("1:6: `-ef` must be followed by a word", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"[[ a ==\nb ]]", "[[ a ==\n\nb ]]", "[[ a ==\n#c\nb ]]"},
+		printsAs("[[ a == b ]]"),
+		langFile(&TestClause{X: &BinaryTest{
+			Op: TsMatch,
+			X:  litWord("a"),
+			Y:  litWord("b"),
+		}}, LangZsh),
+		langErr2("1:6: `==` must be followed by a word", LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"[[ a =~\nb ]]", "[[ a =~\n#c\nb ]]"},
+		printsAs("[[ a =~ b ]]"),
+		langFile(&TestClause{X: &BinaryTest{
+			Op: TsReMatch,
+			X:  litWord("a"),
+			Y:  litWord("b"),
+		}}, LangZsh),
+		langErr2("1:6: `=~` must be followed by a word", LangBash),
+		langErr2("1:6: regex tests are a bash/zsh feature; tried parsing as mksh", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"[[ (a && b) ]]"},

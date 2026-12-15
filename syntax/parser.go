@@ -3345,6 +3345,7 @@ func (p *Parser) testExprBinary(level int) TestExpr {
 				AndTest, OrTest, dblRightBrack)
 		}
 		p.next()
+		p.testZshNewl()
 		b.Y = p.followWordTok(token(b.Op), b.OpPos)
 		if b.Op == TsReMatch {
 			// The token after the regular expression, like a newline or `&&`,
@@ -3389,6 +3390,7 @@ func (p *Parser) testExprUnary() TestExpr {
 		tsFdTerm, tsEmpStr, tsNempStr, tsOptSet, tsVarSet, tsRefVar:
 		u := &UnaryTest{OpPos: p.pos, Op: UnTestOperator(p.tok)}
 		p.next()
+		p.testZshNewl()
 		u.X = p.followWordTok(token(u.Op), u.OpPos)
 		return u
 	case leftParen:
@@ -3410,6 +3412,13 @@ func (p *Parser) testExprUnary() TestExpr {
 		}
 		// otherwise we'd return a typed nil above
 		return nil
+	}
+}
+
+// testZshNewl skips newlines after a test operator, which only zsh allows.
+func (p *Parser) testZshNewl() {
+	if p.lang.in(LangZsh) {
+		p.got(_Newl)
 	}
 }
 

@@ -455,6 +455,13 @@ skipSpace:
 			p.tok = rightParen
 			p.quote = testExpr
 			p.rune() // we are tokenizing manually
+		case '#':
+			if p.tok == _Newl {
+				// zsh allows newlines and comments before the regex.
+				p.comment()
+			} else {
+				p.advanceLitRe(r)
+			}
 		default: // including '(', '|'
 			p.advanceLitRe(r)
 		}

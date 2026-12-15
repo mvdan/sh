@@ -1846,18 +1846,6 @@ var errorCases = []errorCase{
 		langErr("1:1: reached EOF without matching `[[` with `]]`", LangBash|LangMirBSDKorn|LangZsh),
 	),
 	errCase(
-		"[[ -n\na ]]",
-		langErr("1:4: `-n` must be followed by a word", LangBash|LangMirBSDKorn|LangZsh),
-	),
-	errCase(
-		"[[ a -ef\nb ]]",
-		langErr("1:6: `-ef` must be followed by a word", LangBash|LangMirBSDKorn|LangZsh),
-	),
-	errCase(
-		"[[ a ==\nb ]]",
-		langErr("1:6: `==` must be followed by a word", LangBash|LangMirBSDKorn|LangZsh),
-	),
-	errCase(
 		"[[ a -nt b",
 		langErr("1:1: reached EOF without matching `[[` with `]]`", LangBash|LangMirBSDKorn|LangZsh),
 	),
