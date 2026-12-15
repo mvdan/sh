@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/go-quicktest/qt"
+	"mvdan.cc/sh/v3/internal/testenv"
 	"mvdan.cc/sh/v3/syntax"
 )
 
@@ -26,255 +27,264 @@ func litWords(strs ...string) []*syntax.Word {
 var braceTests = []struct {
 	in   *syntax.Word
 	want []*syntax.Word
+
+	// bashDiff is why bash disagrees with want, if it does.
+	bashDiff string
 }{
 	{
-		litWord("a{b"),
-		litWords("a{b"),
+		in:   litWord("a{b"),
+		want: litWords("a{b"),
 	},
 	{
-		litWord("a}b"),
-		litWords("a}b"),
+		in:   litWord("a}b"),
+		want: litWords("a}b"),
 	},
 	{
-		litWord("{a,b{c,d}"),
-		litWords("{a,bc", "{a,bd"),
+		in:   litWord("{a,b{c,d}"),
+		want: litWords("{a,bc", "{a,bd"),
 	},
 	{
-		litWord("{a{b"),
-		litWords("{a{b"),
+		in:   litWord("{a{b"),
+		want: litWords("{a{b"),
 	},
 	{
-		litWord("a{}"),
-		litWords("a{}"),
+		in:   litWord("a{}"),
+		want: litWords("a{}"),
 	},
 	{
-		litWord("a{b}"),
-		litWords("a{b}"),
+		in:   litWord("a{b}"),
+		want: litWords("a{b}"),
 	},
 	{
-		litWord("a{b,c}"),
-		litWords("ab", "ac"),
+		in:   litWord("a{b,c}"),
+		want: litWords("ab", "ac"),
 	},
 	{
-		litWord("{foo},1}"),
-		litWords("foo}", "1"),
+		in:   litWord("{foo},1}"),
+		want: litWords("foo}", "1"),
 	},
 	{
-		litWord("{a},b}"),
-		litWords("a}", "b"),
+		in:   litWord("{a},b}"),
+		want: litWords("a}", "b"),
 	},
 	{
-		litWord("{{a}},b}"),
-		litWords("{a}}", "b"),
+		in:   litWord("{{a}},b}"),
+		want: litWords("{a}}", "b"),
 	},
 	{
-		litWord("{a..},b}"),
-		litWords("a..}", "b"),
+		in:   litWord("{a..},b}"),
+		want: litWords("a..}", "b"),
 	},
 	{
-		litWord("x{a},b}"),
-		litWords("xa}", "xb"),
+		in:   litWord("x{a},b}"),
+		want: litWords("xa}", "xb"),
 	},
 	{
-		litWord("{x{a},b}"),
-		litWords("x{a}", "b"),
+		in:   litWord("{x{a},b}"),
+		want: litWords("x{a}", "b"),
 	},
 	{
-		litWord("{a..c},d}"),
-		litWords("a,d}", "b,d}", "c,d}"),
+		in:   litWord("{a..c},d}"),
+		want: litWords("a,d}", "b,d}", "c,d}"),
 	},
 	{
-		litWord("{},a}"),
-		litWords("{},a}"),
+		in:   litWord("{},a}"),
+		want: litWords("{},a}"),
 	},
 	{
-		litWord("x{},a}"),
-		litWords("x}", "xa"),
+		in:   litWord("x{},a}"),
+		want: litWords("x}", "xa"),
 	},
 	{
-		litWord("{a,b}{},c}"),
-		litWords("a{},c}", "b{},c}"),
+		in:   litWord("{a,b}{},c}"),
+		want: litWords("a{},c}", "b{},c}"),
 	},
 	{
-		litWord("a{à,世界}"),
-		litWords("aà", "a世界"),
+		in:   litWord("a{à,世界}"),
+		want: litWords("aà", "a世界"),
 	},
 	{
-		litWord("a{b,c}d{e,f}g"),
-		litWords("abdeg", "abdfg", "acdeg", "acdfg"),
+		in:   litWord("a{b,c}d{e,f}g"),
+		want: litWords("abdeg", "abdfg", "acdeg", "acdfg"),
 	},
 	{
-		litWord("a{b{x,y},c}d"),
-		litWords("abxd", "abyd", "acd"),
+		in:   litWord("a{b{x,y},c}d"),
+		want: litWords("abxd", "abyd", "acd"),
 	},
 	{
-		litWord("a{1,2,3,4,5}"),
-		litWords("a1", "a2", "a3", "a4", "a5"),
+		in:   litWord("a{1,2,3,4,5}"),
+		want: litWords("a1", "a2", "a3", "a4", "a5"),
 	},
 	{
-		litWord("a{1.."),
-		litWords("a{1.."),
+		in:   litWord("a{1.."),
+		want: litWords("a{1.."),
 	},
 	{
-		litWord("a{1..4"),
-		litWords("a{1..4"),
+		in:   litWord("a{1..4"),
+		want: litWords("a{1..4"),
 	},
 	{
-		litWord("a{1.4}"),
-		litWords("a{1.4}"),
+		in:   litWord("a{1.4}"),
+		want: litWords("a{1.4}"),
 	},
 	{
-		litWord("{a,b}{1..4"),
-		litWords("a{1..4", "b{1..4"),
+		in:   litWord("{a,b}{1..4"),
+		want: litWords("a{1..4", "b{1..4"),
 	},
 	{
-		litWord("a{1..4}"),
-		litWords("a1", "a2", "a3", "a4"),
+		in:   litWord("a{1..4}"),
+		want: litWords("a1", "a2", "a3", "a4"),
 	},
 	{
-		litWord("a{1..2}b{4..5}c"),
-		litWords("a1b4c", "a1b5c", "a2b4c", "a2b5c"),
+		in:   litWord("a{1..2}b{4..5}c"),
+		want: litWords("a1b4c", "a1b5c", "a2b4c", "a2b5c"),
 	},
 	{
-		litWord("a{1..f}"),
-		litWords("a{1..f}"),
+		in:   litWord("a{1..f}"),
+		want: litWords("a{1..f}"),
 	},
 	{
-		litWord("a{c..f}"),
-		litWords("ac", "ad", "ae", "af"),
+		in:   litWord("a{c..f}"),
+		want: litWords("ac", "ad", "ae", "af"),
 	},
 	{
-		litWord("a{H..K}"),
-		litWords("aH", "aI", "aJ", "aK"),
+		in:   litWord("a{H..K}"),
+		want: litWords("aH", "aI", "aJ", "aK"),
 	},
 	{
-		litWord("a{-..f}"),
-		litWords("a{-..f}"),
+		in:   litWord("a{-..f}"),
+		want: litWords("a{-..f}"),
 	},
 	{
-		litWord("a{3..-}"),
-		litWords("a{3..-}"),
+		in:   litWord("a{3..-}"),
+		want: litWords("a{3..-}"),
 	},
 	{
-		litWord("a{1..10..3}"),
-		litWords("a1", "a4", "a7", "a10"),
+		in:   litWord("a{1..10..3}"),
+		want: litWords("a1", "a4", "a7", "a10"),
 	},
 	{
-		litWord("a{1..4..0}"),
-		litWords("a1", "a2", "a3", "a4"),
+		in:   litWord("a{1..4..0}"),
+		want: litWords("a1", "a2", "a3", "a4"),
 	},
 	{
-		litWord("a{4..1}"),
-		litWords("a4", "a3", "a2", "a1"),
+		in:   litWord("a{4..1}"),
+		want: litWords("a4", "a3", "a2", "a1"),
 	},
 	{
-		litWord("a{4..1..-2}"),
-		litWords("a4", "a2"),
+		in:   litWord("a{4..1..-2}"),
+		want: litWords("a4", "a2"),
 	},
 	{
-		litWord("a{4..1..1}"),
-		litWords("a4", "a3", "a2", "a1"),
+		in:   litWord("a{4..1..1}"),
+		want: litWords("a4", "a3", "a2", "a1"),
 	},
 	{
-		litWord("{1..005}"),
-		litWords("001", "002", "003", "004", "005"),
+		in:   litWord("{1..005}"),
+		want: litWords("001", "002", "003", "004", "005"),
 	},
 	{
-		litWord("{0001..05..2}"),
-		litWords("0001", "0003", "0005"),
+		in:   litWord("{0001..05..2}"),
+		want: litWords("0001", "0003", "0005"),
 	},
 	{
-		litWord("{0..1}"),
-		litWords("0", "1"),
+		in:   litWord("{0..1}"),
+		want: litWords("0", "1"),
 	},
 	{
-		litWord("{00..2}"),
-		litWords("00", "01", "02"),
+		in:   litWord("{00..2}"),
+		want: litWords("00", "01", "02"),
 	},
 	{
-		litWord("{01..10}"),
-		litWords("01", "02", "03", "04", "05", "06", "07", "08", "09", "10"),
+		in:   litWord("{01..10}"),
+		want: litWords("01", "02", "03", "04", "05", "06", "07", "08", "09", "10"),
 	},
 	{
-		litWord("{-03..3..3}"),
-		litWords("-03", "000", "003"),
+		in:   litWord("{-03..3..3}"),
+		want: litWords("-03", "000", "003"),
 	},
 	{
-		litWord("a{1..10..-3}"),
-		litWords("a1", "a4", "a7", "a10"),
+		in:   litWord("a{1..10..-3}"),
+		want: litWords("a1", "a4", "a7", "a10"),
 	},
 	{
-		litWord("a{10..1..3}"),
-		litWords("a10", "a7", "a4", "a1"),
+		in:   litWord("a{10..1..3}"),
+		want: litWords("a10", "a7", "a4", "a1"),
 	},
 	{
-		litWord("a{d..k..3}"),
-		litWords("ad", "ag", "aj"),
+		in:   litWord("a{d..k..3}"),
+		want: litWords("ad", "ag", "aj"),
 	},
 	{
-		litWord("a{d..k..n}"),
-		litWords("a{d..k..n}"),
+		in:   litWord("a{d..k..n}"),
+		want: litWords("a{d..k..n}"),
 	},
 	{
-		litWord("a{k..d..-2}"),
-		litWords("ak", "ai", "ag", "ae"),
+		in:   litWord("a{k..d..-2}"),
+		want: litWords("ak", "ai", "ag", "ae"),
 	},
 	{
-		litWord("{1..1}"),
-		litWords("1"),
+		in:   litWord("{1..1}"),
+		want: litWords("1"),
 	},
 	{
-		litWord("{1,2..3}"),
-		litWords("1", "2..3"),
+		in:   litWord("{1,2..3}"),
+		want: litWords("1", "2..3"),
 	},
 	{
-		litWord("{1..2,3}"),
-		litWords("1..2", "3"),
+		in:   litWord("{1..2,3}"),
+		want: litWords("1..2", "3"),
 	},
 	{
-		litWord("{1..2..3,4}"),
-		litWords("1..2..3", "4"),
+		in:   litWord("{1..2..3,4}"),
+		want: litWords("1..2..3", "4"),
 	},
 	{
-		litWord("a{1..2..3..4}"),
-		litWords("a{1..2..3..4}"),
+		in:   litWord("a{1..2..3..4}"),
+		want: litWords("a{1..2..3..4}"),
 	},
 	{
-		litWord("{1..2{a,b}}"),
-		litWords("{1..2{a,b}}"),
+		in:   litWord("{1..2{a,b}}"),
+		want: litWords("{1..2{a,b}}"),
 	},
 	{
-		litWord("{x..2{a,b}}"),
-		litWords("{x..2a}", "{x..2b}"),
+		in:   litWord("{x..2{a,b}}"),
+		want: litWords("{x..2a}", "{x..2b}"),
 	},
 	{
-		litWord("{a.{x,y}..b}"),
-		litWords("{a.{x,y}..b}"),
+		in:   litWord("{a.{x,y}..b}"),
+		want: litWords("{a.{x,y}..b}"),
 	},
 	{
-		litWord("{9223372036854775806..9223372036854775807}"),
-		litWords("9223372036854775806", "9223372036854775807"),
+		in:   litWord("{9223372036854775806..9223372036854775807}"),
+		want: litWords("9223372036854775806", "9223372036854775807"),
 	},
 	{
-		litWord("{-9223372036854775807..-9223372036854775808}"),
-		litWords("-9223372036854775807", "-9223372036854775808"),
+		in:   litWord("{-9223372036854775807..-9223372036854775808}"),
+		want: litWords("-9223372036854775807", "-9223372036854775808"),
 	},
 	{
-		litWord("{9223372036854775800..9223372036854775807..5}"),
-		litWords("9223372036854775800", "9223372036854775805"),
+		in:   litWord("{9223372036854775800..9223372036854775807..5}"),
+		want: litWords("9223372036854775800", "9223372036854775805"),
 	},
 	{
-		litWord("{1..10..9223372036854775807}"),
-		litWords("1"),
+		in:   litWord("{1..10..9223372036854775807}"),
+		want: litWords("1"),
 	},
 	{
-		litWord("{1..5..-9223372036854775808}"),
-		litWords("1"),
+		in:       litWord("{1..5..-9223372036854775808}"),
+		want:     litWords("1"),
+		bashDiff: "the negated step overflows",
 	},
 	{
-		litWord("{a..z..9223372036854775807}"),
-		litWords("a"),
+		in:   litWord("{a..z..9223372036854775807}"),
+		want: litWords("a"),
 	},
+}
+
+func TestMain(m *testing.M) {
+	defer testenv.TestMainSetup()()
+	m.Run()
 }
 
 func TestBraces(t *testing.T) {
@@ -298,6 +308,36 @@ func TestBraces(t *testing.T) {
 				got = append(got, w)
 			}
 			qt.Assert(t, qt.Equals(printWords(got...), wantStr), qt.Commentf("input: %q", inStr))
+		})
+	}
+}
+
+// TestBracesConfirm checks braceTests against bash.
+func TestBracesConfirm(t *testing.T) {
+	if testing.Short() {
+		t.Skip("calling bash is slow")
+	}
+	if !testenv.HasBash53() {
+		testenv.SkipExternal(t, "bash 5.3 required to run")
+	}
+	t.Parallel()
+	for _, tc := range braceTests {
+		inStr := printWords(tc.in)
+		t.Run("", func(t *testing.T) {
+			t.Parallel()
+			var want strings.Builder
+			for _, w := range tc.want {
+				want.WriteString(w.Lit() + "\n")
+			}
+			cmd := testenv.Command(t.Context(), "bash", "-c", `printf '%s\n' `+inStr)
+			out, err := cmd.CombinedOutput()
+			qt.Assert(t, qt.IsNil(err), qt.Commentf("input: %q, output: %q", inStr, out))
+			if tc.bashDiff != "" {
+				qt.Assert(t, qt.Not(qt.Equals(string(out), want.String())),
+					qt.Commentf("input: %q; bash agrees despite: %s", inStr, tc.bashDiff))
+				return
+			}
+			qt.Assert(t, qt.Equals(string(out), want.String()), qt.Commentf("input: %q", inStr))
 		})
 	}
 }

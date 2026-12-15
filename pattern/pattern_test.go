@@ -11,8 +11,14 @@ import (
 	"testing"
 
 	"github.com/go-quicktest/qt"
+	"mvdan.cc/sh/v3/internal/testenv"
 	"mvdan.cc/sh/v3/pattern"
 )
+
+func TestMain(m *testing.M) {
+	defer testenv.TestMainSetup()()
+	m.Run()
+}
 
 var regexpTests = []struct {
 	pat     string
@@ -22,6 +28,9 @@ var regexpTests = []struct {
 
 	mustMatch    []string
 	mustNotMatch []string
+
+	// bashDiff is why bash disagrees with mustMatch or mustNotMatch, if it does.
+	bashDiff string
 }{
 	{pat: ``, want: ``},
 	{pat: `foo`, want: `foo`},
@@ -314,6 +323,7 @@ var regexpTests = []struct {
 		pat: `*(a`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^.*\(a$`,
 		mustMatch:    []string{"(a", "foo(a"},
 		mustNotMatch: []string{"a"},
+		bashDiff:     "bash matches an unclosed group and the rest of the pattern literally",
 	},
 	{pat: `+(`, mode: pattern.ExtendedOperators, want: `(?s)\+\(`},
 	{pat: `!(a`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^!\(a$`},
@@ -337,6 +347,7 @@ var regexpTests = []struct {
 		pat: `@(a|@(b)`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^@\(a\|(b)$`,
 		mustMatch:    []string{"@(a|b"},
 		mustNotMatch: []string{"a", "b"},
+		bashDiff:     "bash matches an unclosed group and the rest of the pattern literally",
 	},
 	{
 		pat: strings.Repeat("@(", 100) + strings.Repeat(")", 100), mode: pattern.ExtendedOperators,
@@ -353,10 +364,12 @@ var regexpTests = []struct {
 	{
 		pat: `@(a|@(b|@(c)`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^@\(a\|@\(b\|(c)$`,
 		mustMatch: []string{"@(a|@(b|c"},
+		bashDiff:  "bash matches an unclosed group and the rest of the pattern literally",
 	},
 	{
 		pat: `@(@(a)|@(b`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^@\((a)\|@\(b$`,
 		mustMatch: []string{"@(a|@(b"},
+		bashDiff:  "bash matches an unclosed group and the rest of the pattern literally",
 	},
 	{
 		pat: `@(@(a)|@(b))`, mode: pattern.ExtendedOperators | pattern.EntireString, want: `(?s)^((a)|(b))$`,
@@ -403,6 +416,71 @@ func TestRegexp(t *testing.T) {
 			for _, s := range tc.mustNotMatch {
 				qt.Check(t, qt.IsFalse(rx.MatchString(s)), qt.Commentf("must not match: %q", s))
 			}
+		})
+	}
+}
+
+// TestRegexpConfirm checks the mustMatch and mustNotMatch strings in
+// regexpTests against bash, matching them with a case statement.
+// Modes without a bash equivalent are skipped.
+func TestRegexpConfirm(t *testing.T) {
+	if testing.Short() {
+		t.Skip("calling bash is slow")
+	}
+	if !testenv.HasBash53() {
+		testenv.SkipExternal(t, "bash 5.3 required to run")
+	}
+	t.Parallel()
+	const script = `
+p=$1; shift
+for s; do
+	case $s in
+	$p) echo "$s: match" ;;
+	*) echo "$s: no match" ;;
+	esac
+done`
+	for i, tc := range regexpTests {
+		if tc.wantErr != "" || tc.mode&pattern.Filenames != 0 {
+			continue // bash only has filename semantics when globbing
+		}
+		pat := tc.pat
+		if tc.mode&pattern.EntireString == 0 {
+			pat = "*" + pat + "*"
+		}
+		var args []string
+		var want strings.Builder
+		for _, s := range tc.mustMatch {
+			args = append(args, s)
+			fmt.Fprintf(&want, "%s: match\n", s)
+		}
+		for _, s := range tc.mustNotMatch {
+			if strings.Contains(s, "\x00") {
+				continue // bash strings cannot hold null bytes
+			}
+			args = append(args, s)
+			fmt.Fprintf(&want, "%s: no match\n", s)
+		}
+		if len(args) == 0 {
+			continue
+		}
+		t.Run(fmt.Sprintf("%02d", i), func(t *testing.T) {
+			t.Parallel()
+			opts := ""
+			if tc.mode&pattern.ExtendedOperators != 0 {
+				opts += "shopt -s extglob\n"
+			}
+			if tc.mode&pattern.NoGlobCase != 0 {
+				opts += "shopt -s nocasematch\n"
+			}
+			cmd := testenv.Command(t.Context(), "bash", append([]string{"-c", opts + script, "bash", pat}, args...)...)
+			out, err := cmd.CombinedOutput()
+			qt.Assert(t, qt.IsNil(err), qt.Commentf("output: %q", out))
+			if tc.bashDiff != "" {
+				qt.Assert(t, qt.Not(qt.Equals(string(out), want.String())),
+					qt.Commentf("pattern %q; bash agrees despite: %s", tc.pat, tc.bashDiff))
+				return
+			}
+			qt.Assert(t, qt.Equals(string(out), want.String()), qt.Commentf("pattern: %q", tc.pat))
 		})
 	}
 }

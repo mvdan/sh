@@ -43,7 +43,7 @@ jobs:
     - name: confirm tests with Bash 5.3
       run: |
         go install mvdan.cc/dockexec@latest
-        REQUIRE_SHELLS=1 CGO_ENABLED=0 go test -run TestRunnerRunConfirm -exec 'dockexec bash:5.3' ./interp
+        REQUIRE_SHELLS=1 CGO_ENABLED=0 go test -run 'TestRunnerRunConfirm|TestBracesConfirm|TestRegexpConfirm' -exec 'dockexec bash:5.3' ./interp ./expand ./pattern
       if: matrix.os == 'namespace-profile-linux'
 
     # Test that we can build for platforms that we can't currently test on.
