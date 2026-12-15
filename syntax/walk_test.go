@@ -128,10 +128,7 @@ func TestWalkFileTests(t *testing.T) {
 		}
 	}
 	eachFileTestInput(walkTest)
-	p := NewParser(KeepComments(true))
-	for _, c := range printTests {
-		walkTest(p, LangBash, c.in)
-	}
+	eachPrintTableInput(walkTest)
 	qt.Check(t, qt.DeepEquals(slices.Sorted(maps.Keys(unvisited)), []string(nil)))
 	qt.Check(t, qt.DeepEquals(slices.Sorted(maps.Keys(unordered)), []string(nil)))
 	slices.Sort(wantTypes)
@@ -152,6 +149,16 @@ func eachFileTestInput(fn func(p *Parser, lang LangVariant, in string)) {
 			for _, in := range c.inputs {
 				fn(p, lang, in)
 			}
+		}
+	}
+}
+
+// eachPrintTableInput is like [eachFileTestInput] for the cases of [printTables].
+func eachPrintTableInput(fn func(p *Parser, lang LangVariant, in string)) {
+	for _, table := range printTables {
+		p := NewParser(Variant(table.variant()), KeepComments(true))
+		for _, c := range table.cases {
+			fn(p, table.variant(), c.in)
 		}
 	}
 }

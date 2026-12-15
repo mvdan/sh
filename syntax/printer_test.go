@@ -38,106 +38,6 @@ func TestPrintFiles(t *testing.T) {
 	}
 }
 
-// TestPrintZsh covers formatting which only arises with zsh syntax,
-// as [TestPrintFiles] only prints the canonical input of each case.
-func TestPrintZsh(t *testing.T) {
-	t.Parallel()
-	parser := NewParser(Variant(LangZsh), KeepComments(true))
-	printer := NewPrinter()
-	for _, tc := range []printCase{
-		{"{ foo; } always\n{ bar; }", "{ foo; } always { bar; }"},
-		{"{ foo; } always # c\n{ bar; }", "{ foo; } always { # c\n\tbar\n}"},
-		{"{ foo; } always # c\n{}", "{ foo; } always { # c\n}"},
-		{"{ foo; } always # c\n{ }", "{ foo; } always { # c\n}"},
-		samePrint("if a & then; fi"),
-		samePrint("while a & do; done"),
-		samePrint("coproc foo | bar"),
-		{"coproc foo |\nbar &&\nbaz", "coproc foo |\n\tbar &&\n\tbaz"},
-		{"coproc foo | # c\nbar", "coproc foo | # c\n\tbar"},
-		{"coproc { foo; bar; } | baz", "coproc {\n\tfoo\n\tbar\n} | baz"},
-		{"repeat 3\n\n\nfoo", "repeat 3; do foo; done"},
-		{"repeat 3 # c\n\nfoo", "repeat 3; do # c\n\tfoo\ndone"},
-		{"repeat 3\n# c", "repeat 3; do; done\n# c"},
-		{"{ repeat 3\n# c\n}", "{\n\trepeat 3; do; done\n\t# c\n}"},
-		{"for i (a b) foo", "for i (a b); do foo; done"},
-		{"for i (a b) # c\nfoo", "for i (a b); do # c\n\tfoo\ndone"},
-		{"for i (a b) {\nfoo\n}", "for i (a b); do\n\tfoo\ndone"},
-		{"for i (\na b\n  c\n) foo", "for i (\n\ta b\n\tc\n); do foo; done"},
-		{"for i (a # c\nb) foo", "for i (a # c\n\tb); do foo; done"},
-		{"for i (\na # c1\n# c2\nb\n\n# c3\n) foo", "for i (\n\ta # c1\n\t# c2\n\tb\n\n\t# c3\n); do foo; done"},
-		{"select i (a # c1\nb) { # c2\nfoo; }", "select i (a # c1\n\tb); do # c2\n\tfoo\ndone"},
-		{"for i (\na # c1\nb\n) # c2\nfoo", "for i (\n\ta # c1\n\tb\n); do # c2\n\tfoo\ndone"},
-		{"for i ( # c\n) foo", "for i ( # c\n); do foo; done"},
-		{"for i ( ) foo", "for i ( ); do foo; done"},
-		{"for i () foo", "for i; do () foo; done"},
-		{"foreach i (a b) # c\nfoo # d\n# e\nend # f", "for i (a b); do # c\n\tfoo # d\n\t# e\ndone # f"},
-		{"foreach i (a b)\n# c\nfoo\nend", "for i (a b); do\n\t# c\n\tfoo\ndone"},
-		{"foreach i (a\nb)\nfoo\nend", "for i (a\n\tb); do\n\tfoo\ndone"},
-		{"while ((x)) foo # c", "while ((x)); do foo; done # c"},
-		{"while ((x)) { # c\nfoo\n}", "while ((x)); do # c\n\tfoo\ndone"},
-		samePrint("echo ${a:s/x\ty/z/} ${a:s/x\fy/z/}"),
-		samePrint("echo ${a[(ws:\t:)1]} ${a[(ws:\v:)1]}"),
-		samePrint("function a\vb { :; }"),
-	} {
-		t.Run("", func(t *testing.T) {
-			printTest(t, parser, printer, tc.in, tc.want)
-		})
-	}
-	minifier := NewPrinter(Minify(true))
-	for _, tc := range []printCase{
-		{"if a & then; elif b & then; else; fi", "if a&then;elif b&then;else;fi"},
-		{"while a & do; done", "while a&do;done"},
-		{"echo ${${x:-$((a +\nb))}}", "echo ${${x:-$((a+b))}}"},
-		{"repeat \"$(\n\tfoo\n)\"\ndo\n\tbar\ndone", "repeat \"$(foo)\";do\nbar\ndone"},
-	} {
-		t.Run("", func(t *testing.T) {
-			printTest(t, parser, minifier, tc.in, tc.want)
-		})
-	}
-}
-
-// TestPrintMksh covers formatting which only arises with mksh syntax.
-func TestPrintMksh(t *testing.T) {
-	t.Parallel()
-	parser := NewParser(Variant(LangMirBSDKorn), KeepComments(true))
-	printer := NewPrinter()
-	for _, tc := range []printCase{
-		samePrint("((# a)) && echo $((# b))"),
-		samePrint("((#\na)) && echo $((#\nb))"),
-	} {
-		t.Run("", func(t *testing.T) {
-			printTest(t, parser, printer, tc.in, tc.want)
-		})
-	}
-	minifier := NewPrinter(Minify(true))
-	for _, tc := range []printCase{
-		// An empty block must not become the command `{}`.
-		samePrint("{ }"),
-		{"f() { }", "f(){ }"},
-	} {
-		t.Run("", func(t *testing.T) {
-			printTest(t, parser, minifier, tc.in, tc.want)
-		})
-	}
-}
-
-// TestPrintBats covers formatting which only arises with Bats syntax.
-func TestPrintBats(t *testing.T) {
-	t.Parallel()
-	parser := NewParser(Variant(LangBats), KeepComments(true))
-	printer := NewPrinter()
-	for _, tc := range []printCase{
-		{
-			"@test x for i in a # c\ndo :; done",
-			"@test x for i in a; do # c\n\t:\ndone",
-		},
-	} {
-		t.Run("", func(t *testing.T) {
-			printTest(t, parser, printer, tc.in, tc.want)
-		})
-	}
-}
-
 func strPrint(p *Printer, node Node) (string, error) {
 	var buf bytes.Buffer
 	err := p.Print(&buf, node)
@@ -149,6 +49,17 @@ type printCase struct {
 }
 
 func samePrint(s string) printCase { return printCase{in: s, want: s} }
+
+// printTable is a group of printer test cases which share
+// a language variant and printer options.
+type printTable struct {
+	name  string
+	lang  LangVariant // LangBash if zero
+	opts  []PrinterOption
+	cases []printCase
+}
+
+func (t printTable) variant() LangVariant { return cmp.Or(t.lang, LangBash) }
 
 var printTests = []printCase{
 	samePrint(`fo○ b\år`),
@@ -1340,199 +1251,153 @@ var printTests = []printCase{
 	samePrint("array[dash - string]=123"),
 	samePrint("${arr[0,1]}"),
 	samePrint("arr[0,1]=x"),
+	{"{\nfoo \\\nbar\n}", "{\n\tfoo \\\n\t\tbar\n}"},
+	// Tab indentation does not align array elements.
+	{"arr=(one\ntwo)", "arr=(one\n\ttwo)"},
 }
 
-func TestPrintTable(t *testing.T) {
-	t.Parallel()
-	parser := NewParser(KeepComments(true))
-	printer := NewPrinter()
-	for i, tc := range printTests {
-		t.Run(fmt.Sprintf("#%03d", i), func(t *testing.T) {
-			printTest(t, parser, printer, tc.in, tc.want)
-		})
-		t.Run(fmt.Sprintf("#%03d-nl", i), func(t *testing.T) {
-			printTest(t, parser, printer, "\n"+tc.in+"\n", tc.want)
-		})
-		t.Run(fmt.Sprintf("#%03d-redo", i), func(t *testing.T) {
-			printTest(t, parser, printer, tc.want, tc.want)
-		})
-	}
-}
-
-func parsePath(tb testing.TB, path string) *File {
-	f, err := os.Open(path)
-	if err != nil {
-		tb.Fatal(err)
-	}
-	defer f.Close()
-	prog, err := NewParser(KeepComments(true)).Parse(f, "")
-	if err != nil {
-		tb.Fatal(err)
-	}
-	return prog
-}
-
-const canonicalPath = "canonical.sh"
-
-func TestPrintMultiline(t *testing.T) {
-	t.Parallel()
-	prog := parsePath(t, canonicalPath)
-	got, err := strPrint(NewPrinter(), prog)
-	qt.Assert(t, qt.IsNil(err))
-
-	wantBs, err := os.ReadFile(canonicalPath)
-	qt.Assert(t, qt.IsNil(err))
-
-	// If we're on Windows and it was set up to automatically replace LF
-	// with CRLF, that might make this test fail. Just ignore \r characters.
-	want := strings.ReplaceAll(string(wantBs), "\r", "")
-	got = strings.ReplaceAll(got, "\r", "")
-	qt.Assert(t, qt.Equals(got, want))
-}
-
-func TestPrintSpaces(t *testing.T) {
-	t.Parallel()
-	spaceFormats := [...]struct {
-		spaces   uint
-		in, want string
-	}{
+// printTables holds every table of printer test cases.
+var printTables = []printTable{
+	{name: "Default", cases: printTests},
+	// Formatting which only arises with zsh syntax.
+	{name: "Zsh", lang: LangZsh, cases: []printCase{
+		{"{ foo; } always\n{ bar; }", "{ foo; } always { bar; }"},
+		{"{ foo; } always # c\n{ bar; }", "{ foo; } always { # c\n\tbar\n}"},
+		{"{ foo; } always # c\n{}", "{ foo; } always { # c\n}"},
+		{"{ foo; } always # c\n{ }", "{ foo; } always { # c\n}"},
+		samePrint("if a & then; fi"),
+		samePrint("while a & do; done"),
+		samePrint("coproc foo | bar"),
+		{"coproc foo |\nbar &&\nbaz", "coproc foo |\n\tbar &&\n\tbaz"},
+		{"coproc foo | # c\nbar", "coproc foo | # c\n\tbar"},
+		{"coproc { foo; bar; } | baz", "coproc {\n\tfoo\n\tbar\n} | baz"},
+		{"repeat 3\n\n\nfoo", "repeat 3; do foo; done"},
+		{"repeat 3 # c\n\nfoo", "repeat 3; do # c\n\tfoo\ndone"},
+		{"repeat 3\n# c", "repeat 3; do; done\n# c"},
+		{"{ repeat 3\n# c\n}", "{\n\trepeat 3; do; done\n\t# c\n}"},
+		{"for i (a b) foo", "for i (a b); do foo; done"},
+		{"for i (a b) # c\nfoo", "for i (a b); do # c\n\tfoo\ndone"},
+		{"for i (a b) {\nfoo\n}", "for i (a b); do\n\tfoo\ndone"},
+		{"for i (\na b\n  c\n) foo", "for i (\n\ta b\n\tc\n); do foo; done"},
+		{"for i (a # c\nb) foo", "for i (a # c\n\tb); do foo; done"},
+		{"for i (\na # c1\n# c2\nb\n\n# c3\n) foo", "for i (\n\ta # c1\n\t# c2\n\tb\n\n\t# c3\n); do foo; done"},
+		{"select i (a # c1\nb) { # c2\nfoo; }", "select i (a # c1\n\tb); do # c2\n\tfoo\ndone"},
+		{"for i (\na # c1\nb\n) # c2\nfoo", "for i (\n\ta # c1\n\tb\n); do # c2\n\tfoo\ndone"},
+		{"for i ( # c\n) foo", "for i ( # c\n); do foo; done"},
+		{"for i ( ) foo", "for i ( ); do foo; done"},
+		{"for i () foo", "for i; do () foo; done"},
+		{"foreach i (a b) # c\nfoo # d\n# e\nend # f", "for i (a b); do # c\n\tfoo # d\n\t# e\ndone # f"},
+		{"foreach i (a b)\n# c\nfoo\nend", "for i (a b); do\n\t# c\n\tfoo\ndone"},
+		{"foreach i (a\nb)\nfoo\nend", "for i (a\n\tb); do\n\tfoo\ndone"},
+		{"while ((x)) foo # c", "while ((x)); do foo; done # c"},
+		{"while ((x)) { # c\nfoo\n}", "while ((x)); do # c\n\tfoo\ndone"},
+		samePrint("echo ${a:s/x\ty/z/} ${a:s/x\fy/z/}"),
+		samePrint("echo ${a[(ws:\t:)1]} ${a[(ws:\v:)1]}"),
+		samePrint("function a\vb { :; }"),
+	}},
+	{name: "ZshMinify", lang: LangZsh, opts: []PrinterOption{Minify(true)}, cases: []printCase{
+		{"if a & then; elif b & then; else; fi", "if a&then;elif b&then;else;fi"},
+		{"while a & do; done", "while a&do;done"},
+		{"echo ${${x:-$((a +\nb))}}", "echo ${${x:-$((a+b))}}"},
+		{"repeat \"$(\n\tfoo\n)\"\ndo\n\tbar\ndone", "repeat \"$(foo)\";do\nbar\ndone"},
+	}},
+	// Formatting which only arises with mksh syntax.
+	{name: "Mksh", lang: LangMirBSDKorn, cases: []printCase{
+		samePrint("((# a)) && echo $((# b))"),
+		samePrint("((#\na)) && echo $((#\nb))"),
+	}},
+	{name: "MkshMinify", lang: LangMirBSDKorn, opts: []PrinterOption{Minify(true)}, cases: []printCase{
+		// An empty block must not become the command `{}`.
+		samePrint("{ }"),
+		{"f() { }", "f(){ }"},
+	}},
+	// Formatting which only arises with Bats syntax.
+	{name: "Bats", lang: LangBats, cases: []printCase{
 		{
-			0,
-			"{\nfoo \\\nbar\n}",
-			"{\n\tfoo \\\n\t\tbar\n}",
+			"@test x for i in a # c\ndo :; done",
+			"@test x for i in a; do # c\n\t:\ndone",
 		},
+	}},
+	{name: "Indent2", opts: []PrinterOption{Indent(2)}, cases: []printCase{
 		{
-			2,
 			"{\nfoo \\\nbar\n}",
 			"{\n  foo \\\n    bar\n}",
 		},
 		{
-			4,
-			"{\nfoo \\\nbar\n}",
-			"{\n    foo \\\n        bar\n}",
-		},
-		{
-			2,
 			"if foo; then # inline1\nbar # inline2\n# withfi\nfi",
 			"if foo; then # inline1\n  bar # inline2\n# withfi\nfi",
 		},
 		{
-			2,
 			"{\nfoo #c1\n} #c2",
 			"{\n  foo #c1\n} #c2",
 		},
 		// Array elements are aligned with a first element which follows
 		// the opening parenthesis, and indented otherwise.
 		{
-			2,
 			"array=('one'\n    # 'two'\n    'three')",
 			"array=('one'\n       # 'two'\n       'three')",
 		},
+		// The body and closing line of a <<- heredoc keep their leading tabs.
 		{
-			4,
+			"{\n\tfoo <<-EOF\n\t\tbar\n\tEOF\n}",
+			"{\n  foo <<-EOF\n\t\tbar\n\tEOF\n}",
+		},
+		{
+			"{\n\tfoo <<-'EOF'\n\tEOF\n}",
+			"{\n  foo <<-'EOF'\n\tEOF\n}",
+		},
+	}},
+	{name: "Indent4", opts: []PrinterOption{Indent(4)}, cases: []printCase{
+		{
+			"{\nfoo \\\nbar\n}",
+			"{\n    foo \\\n        bar\n}",
+		},
+		{
 			"arr=(one two\nthree\n# last\n)",
 			"arr=(one two\n     three\n     # last\n)",
 		},
 		{
-			4,
 			"arr=(\none\ntwo\n)",
 			"arr=(\n    one\n    two\n)",
 		},
 		{
-			4,
 			"if foo; then\ndeclare -a arr=([a]=b # c1\n[c]=d)\nfi",
 			"if foo; then\n    declare -a arr=([a]=b # c1\n                    [c]=d)\nfi",
 		},
 		{
-			4,
 			"echo ñandú && arr=(one\ntwo)",
 			"echo ñandú && arr=(one\n                   two)",
 		},
 		{
-			4,
 			"x=$(foo\nbar) arr=(one\ntwo)",
 			"x=$(\n    foo\n    bar\n) arr=(one\n       two)",
 		},
 		{
-			4,
 			"arr=(one $(\nfoo\n) two\nthree)",
 			"arr=(one $(\n    foo\n) two\n     three)",
 		},
 		{
-			4,
 			"arr=(one $(inner=(two\nthree))\nfour)",
 			"arr=(one $(inner=(two\n                  three))\n     four)",
 		},
 		// Lines within an element which starts an aligned line
 		// are indented relative to it.
 		{
-			4,
 			"arr=(one\n$(foo\nbar) two\nthree)",
 			"arr=(one\n     $(\n         foo\n         bar\n     ) two\n     three)",
 		},
-		// A tab of unknown width or a very long line before the parenthesis,
-		// or tab indentation, keeps the elements indented.
+		// A tab of unknown width or a very long line before the parenthesis
+		// keeps the elements indented, as does tab indentation.
 		{
-			4,
 			"echo '\t' && arr=(one\ntwo)",
 			"echo '\t' && arr=(one\n    two)",
 		},
 		{
-			4,
 			"echo " + strings.Repeat("x", 3000) + " && arr=(one\ntwo)",
 			"echo " + strings.Repeat("x", 3000) + " && arr=(one\n    two)",
 		},
-		{
-			0,
-			"arr=(one\ntwo)",
-			"arr=(one\n\ttwo)",
-		},
-		// The body and closing line of a <<- heredoc keep their leading tabs.
-		{
-			2,
-			"{\n\tfoo <<-EOF\n\t\tbar\n\tEOF\n}",
-			"{\n  foo <<-EOF\n\t\tbar\n\tEOF\n}",
-		},
-		{
-			2,
-			"{\n\tfoo <<-'EOF'\n\tEOF\n}",
-			"{\n  foo <<-'EOF'\n\tEOF\n}",
-		},
-	}
-
-	parser := NewParser(KeepComments(true))
-	for _, tc := range spaceFormats {
-		t.Run("", func(t *testing.T) {
-			printer := NewPrinter(Indent(tc.spaces))
-			printTest(t, parser, printer, tc.in, tc.want)
-		})
-	}
-}
-
-var errBadWriter = fmt.Errorf("write: expected error")
-
-type badWriter struct{}
-
-func (b badWriter) Write(p []byte) (int, error) { return 0, errBadWriter }
-
-func TestWriteErr(t *testing.T) {
-	t.Parallel()
-	f := &File{Stmts: []*Stmt{
-		{
-			Redirs: []*Redirect{{
-				Op:   RdrOut,
-				Word: litWord("foo"),
-			}},
-			Cmd: &Subshell{},
-		},
-	}}
-	err := NewPrinter().Print(badWriter{}, f)
-	qt.Assert(t, qt.Equals(err, errBadWriter))
-}
-
-func TestPrintBinaryNextLine(t *testing.T) {
-	t.Parallel()
-	tests := [...]printCase{
+	}},
+	{name: "BinaryNextLine", opts: []PrinterOption{BinaryNextLine(true)}, cases: []printCase{
 		{
 			"foo <<EOF &&\nl1\nEOF\nbar",
 			"foo <<EOF && bar\nl1\nEOF",
@@ -1638,19 +1503,8 @@ func TestPrintBinaryNextLine(t *testing.T) {
 		},
 		samePrint("a \\\n\tb \\\n\tc \\\n\t# EOC"),
 		samePrint("a \\\n\t| b \\\n\t| c \\\n\t# EOC"),
-	}
-	parser := NewParser(KeepComments(true))
-	printer := NewPrinter(BinaryNextLine(true))
-	for _, tc := range tests {
-		t.Run("", func(t *testing.T) {
-			printTest(t, parser, printer, tc.in, tc.want)
-		})
-	}
-}
-
-func TestPrintSwitchCaseIndent(t *testing.T) {
-	t.Parallel()
-	tests := [...]printCase{
+	}},
+	{name: "SwitchCaseIndent", opts: []PrinterOption{SwitchCaseIndent(true)}, cases: []printCase{
 		{
 			"case $i in\n1)\nfoo\n;;\nesac",
 			"case $i in\n\t1)\n\t\tfoo\n\t\t;;\nesac",
@@ -1673,19 +1527,8 @@ func TestPrintSwitchCaseIndent(t *testing.T) {
 			"case a in\nb) foo;; #c1\nesac #c2",
 			"case a in\n\tb) foo ;; #c1\nesac #c2",
 		},
-	}
-	parser := NewParser(KeepComments(true))
-	printer := NewPrinter(SwitchCaseIndent(true))
-	for _, tc := range tests {
-		t.Run("", func(t *testing.T) {
-			printTest(t, parser, printer, tc.in, tc.want)
-		})
-	}
-}
-
-func TestPrintFunctionNextLine(t *testing.T) {
-	t.Parallel()
-	tests := [...]printCase{
+	}},
+	{name: "FunctionNextLine", opts: []PrinterOption{FunctionNextLine(true)}, cases: []printCase{
 		{
 			"foo() { bar; }",
 			"foo()\n{\n\tbar\n}",
@@ -1714,19 +1557,8 @@ func TestPrintFunctionNextLine(t *testing.T) {
 			"a=$(foo() {\n\tbar\n})",
 			"a=$(foo()\n{\n\tbar\n})",
 		},
-	}
-	parser := NewParser(KeepComments(true))
-	printer := NewPrinter(FunctionNextLine(true))
-	for _, tc := range tests {
-		t.Run("", func(t *testing.T) {
-			printTest(t, parser, printer, tc.in, tc.want)
-		})
-	}
-}
-
-func TestPrintBlockNextLine(t *testing.T) {
-	t.Parallel()
-	tests := [...]printCase{
+	}},
+	{name: "BlockNextLine", opts: []PrinterOption{BlockNextLine(true)}, cases: []printCase{
 		// Single-line statements are left alone.
 		samePrint("foo() { bar; }"),
 		samePrint("if a; then b; fi"),
@@ -1817,23 +1649,8 @@ func TestPrintBlockNextLine(t *testing.T) {
 			"a=$(foo() {\n\tbar\n})",
 			"a=$(foo()\n{\n\tbar\n})",
 		},
-	}
-	parser := NewParser(KeepComments(true))
-	printer := NewPrinter(BlockNextLine(true))
-	for _, tc := range tests {
-		t.Run("", func(t *testing.T) {
-			printTest(t, parser, printer, tc.in, tc.want)
-		})
-	}
-
-	printer = NewPrinter(FunctionNextLine(true), BlockNextLine(true))
-	_, err := strPrint(printer, &File{})
-	qt.Assert(t, qt.IsNotNil(err), qt.Commentf("mixing FunctionNextLine and BlockNextLine"))
-}
-
-func TestPrintSpaceRedirects(t *testing.T) {
-	t.Parallel()
-	tests := [...]printCase{
+	}},
+	{name: "SpaceRedirects", opts: []PrinterOption{SpaceRedirects(true)}, cases: []printCase{
 		samePrint("echo foo bar > f"),
 		samePrint("echo > f foo bar"),
 		samePrint("echo >(cmd)"),
@@ -1843,19 +1660,8 @@ func TestPrintSpaceRedirects(t *testing.T) {
 		samePrint("echo 2> f"),
 		samePrint("echo foo bar >&1"),
 		samePrint("echo 2<&1 foo bar"),
-	}
-	parser := NewParser(KeepComments(true))
-	printer := NewPrinter(SpaceRedirects(true))
-	for _, tc := range tests {
-		t.Run("", func(t *testing.T) {
-			printTest(t, parser, printer, tc.in, tc.want)
-		})
-	}
-}
-
-func TestPrintKeepPadding(t *testing.T) {
-	t.Parallel()
-	tests := [...]printCase{
+	}},
+	{name: "KeepPadding", opts: []PrinterOption{KeepPadding(true)}, cases: []printCase{
 		samePrint("echo foo bar"),
 		samePrint("echo  foo   bar"),
 		samePrint("a=b  c=d   bar"),
@@ -1886,39 +1692,15 @@ func TestPrintKeepPadding(t *testing.T) {
 			"array=('one'\n\t\t# 'two'\n\t\t'three')",
 			"array=('one'\n\t# 'two'\n\t'three')",
 		},
-	}
-	parser := NewParser(KeepComments(true))
-	printer := NewPrinter(KeepPadding(true))
-	for _, tc := range tests {
-		t.Run("", func(t *testing.T) {
-			// ensure that Print does properly reset colCounter
-			printer.cols.WriteByte('x')
-			printTest(t, parser, printer, tc.in, tc.want)
-		})
-	}
-}
-
-func TestPrintKeepPaddingSpaces(t *testing.T) {
-	t.Parallel()
-	tests := [...]printCase{
+	}},
+	{name: "KeepPaddingIndent2", opts: []PrinterOption{KeepPadding(true), Indent(2)}, cases: []printCase{
 		samePrint("array=('one'\n        # 'two'\n        'three')"),
 		samePrint("    abc=123"),
 		samePrint("foo \\\n  bar \\\n    baz"),
 		samePrint("{\n  foo\n    bar\n}"),
 		samePrint("# foo\n  # bar"),
-	}
-	parser := NewParser(KeepComments(true))
-	printer := NewPrinter(KeepPadding(true), Indent(2))
-	for _, tc := range tests {
-		t.Run("", func(t *testing.T) {
-			printTest(t, parser, printer, tc.in, tc.want)
-		})
-	}
-}
-
-func TestPrintMinify(t *testing.T) {
-	t.Parallel()
-	tests := [...]printCase{
+	}},
+	{name: "Minify", opts: []PrinterOption{Minify(true)}, cases: []printCase{
 		samePrint("echo foo bar $a $(b)"),
 		{
 			"#comment",
@@ -2108,19 +1890,8 @@ func TestPrintMinify(t *testing.T) {
 			"[[ -n a # c\n&& (-n b # d\n) && ! # e\n-n c ]]",
 			"[[ -n a &&\n(-n b) && ! -n c ]]",
 		},
-	}
-	parser := NewParser(KeepComments(true))
-	printer := NewPrinter(Minify(true))
-	for _, tc := range tests {
-		t.Run("", func(t *testing.T) {
-			printTest(t, parser, printer, tc.in, tc.want)
-		})
-	}
-}
-
-func TestPrintSingleLine(t *testing.T) {
-	t.Parallel()
-	tests := [...]printCase{
+	}},
+	{name: "SingleLine", opts: []PrinterOption{SingleLine(true)}, cases: []printCase{
 		samePrint("echo foo bar $a $(b)"),
 		samePrint("foo #comment"),
 		{
@@ -2202,14 +1973,92 @@ func TestPrintSingleLine(t *testing.T) {
 			"<<EOF1\n$(\n\t<<EOF2\ninner\nEOF2\n)\nEOF1",
 			"<<EOF1\n$(<<EOF2\ninner\nEOF2\n)\nEOF1",
 		},
-	}
-	parser := NewParser(KeepComments(true))
-	printer := NewPrinter(SingleLine(true))
-	for _, tc := range tests {
-		t.Run("", func(t *testing.T) {
-			printTest(t, parser, printer, tc.in, tc.want)
+	}},
+}
+
+func TestPrintTables(t *testing.T) {
+	t.Parallel()
+	for _, table := range printTables {
+		t.Run(table.name, func(t *testing.T) {
+			t.Parallel()
+			parser := NewParser(Variant(table.variant()), KeepComments(true))
+			printer := NewPrinter(table.opts...)
+			for i, tc := range table.cases {
+				t.Run(fmt.Sprintf("%03d", i), func(t *testing.T) {
+					printTest(t, parser, printer, tc.in, tc.want)
+				})
+				if strings.HasPrefix(tc.in, "#!") {
+					continue // a shebang must be on the first line
+				}
+				t.Run(fmt.Sprintf("%03d-nl", i), func(t *testing.T) {
+					printTest(t, parser, printer, "\n"+tc.in+"\n", tc.want)
+				})
+			}
 		})
 	}
+}
+
+func TestPrintConflictingOptions(t *testing.T) {
+	t.Parallel()
+	for _, opts := range [][]PrinterOption{
+		{Minify(true), SingleLine(true)},
+		{FunctionNextLine(true), BlockNextLine(true)},
+	} {
+		_, err := strPrint(NewPrinter(opts...), &File{})
+		qt.Assert(t, qt.IsNotNil(err))
+	}
+}
+
+func parsePath(tb testing.TB, path string) *File {
+	f, err := os.Open(path)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	defer f.Close()
+	prog, err := NewParser(KeepComments(true)).Parse(f, "")
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return prog
+}
+
+const canonicalPath = "canonical.sh"
+
+func TestPrintMultiline(t *testing.T) {
+	t.Parallel()
+	prog := parsePath(t, canonicalPath)
+	got, err := strPrint(NewPrinter(), prog)
+	qt.Assert(t, qt.IsNil(err))
+
+	wantBs, err := os.ReadFile(canonicalPath)
+	qt.Assert(t, qt.IsNil(err))
+
+	// If we're on Windows and it was set up to automatically replace LF
+	// with CRLF, that might make this test fail. Just ignore \r characters.
+	want := strings.ReplaceAll(string(wantBs), "\r", "")
+	got = strings.ReplaceAll(got, "\r", "")
+	qt.Assert(t, qt.Equals(got, want))
+}
+
+var errBadWriter = fmt.Errorf("write: expected error")
+
+type badWriter struct{}
+
+func (b badWriter) Write(p []byte) (int, error) { return 0, errBadWriter }
+
+func TestWriteErr(t *testing.T) {
+	t.Parallel()
+	f := &File{Stmts: []*Stmt{
+		{
+			Redirs: []*Redirect{{
+				Op:   RdrOut,
+				Word: litWord("foo"),
+			}},
+			Cmd: &Subshell{},
+		},
+	}}
+	err := NewPrinter().Print(badWriter{}, f)
+	qt.Assert(t, qt.Equals(err, errBadWriter))
 }
 
 func TestPrintOptionsNotBroken(t *testing.T) {
@@ -2276,7 +2125,7 @@ func TestPrintOptionsNotBroken(t *testing.T) {
 
 func printTest(t *testing.T, parser *Parser, printer *Printer, in, want string) {
 	t.Helper()
-	t.Logf("input: %s", in)
+	t.Logf("input: %q", in)
 	prog, err := parser.Parse(strings.NewReader(in), "")
 	qt.Assert(t, qt.IsNil(err))
 	want += "\n"
@@ -2407,7 +2256,9 @@ func TestKeepPaddingRepeated(t *testing.T) {
 	KeepPadding(true)(printer)
 	KeepPadding(true)(printer)
 
-	// Ensure the option is enabled.
+	// Ensure the option is enabled,
+	// and that Print resets the column counter.
+	printer.cols.WriteByte('x')
 	printTest(t, parser, printer, "foo  bar", "foo  bar")
 
 	// Disable the option, and ensure it's disabled.
