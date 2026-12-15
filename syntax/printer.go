@@ -865,6 +865,10 @@ func (p *Printer) rightParen(pos Pos) {
 	if p.rightParenNewline(pos) {
 		p.dedentUnused()
 		p.newlines(pos)
+	} else {
+		// The newline wanted after the last nested statement
+		// is not wanted after the parenthesis.
+		p.wantNewline = false
 	}
 	p.w.WriteByte(')')
 	p.wantSpace = spaceRequired

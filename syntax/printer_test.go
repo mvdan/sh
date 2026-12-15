@@ -88,6 +88,7 @@ func TestPrintZsh(t *testing.T) {
 		{"if a & then; elif b & then; else; fi", "if a&then;elif b&then;else;fi"},
 		{"while a & do; done", "while a&do;done"},
 		{"echo ${${x:-$((a +\nb))}}", "echo ${${x:-$((a+b))}}"},
+		{"repeat \"$(\n\tfoo\n)\"\ndo\n\tbar\ndone", "repeat \"$(foo)\";do\nbar\ndone"},
 	} {
 		t.Run("", func(t *testing.T) {
 			printTest(t, parser, minifier, tc.in, tc.want)
@@ -2088,6 +2089,16 @@ func TestPrintMinify(t *testing.T) {
 		{
 			"foo <<EOF \\\n\t# comment\nbody\nEOF",
 			"foo <<EOF\nbody\nEOF",
+		},
+		// A substitution ending a loop's header on one line
+		// does not move "do" to the next line.
+		{
+			"for i in \"$(\nfoo\n)\"\ndo\nbar\ndone",
+			"for i in \"$(foo)\";do\nbar\ndone",
+		},
+		{
+			"select i in a <(\nfoo\n) b\ndo\nbar\ndone",
+			"select i in a <(foo) b;do\nbar\ndone",
 		},
 		{
 			"case x # c\nin 1) foo ;; esac",
