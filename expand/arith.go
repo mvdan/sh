@@ -369,7 +369,7 @@ func (e *expander) arithmVar(expr syntax.ArithmExpr) (string, syntax.ArithmExpr,
 		}
 		idx = &syntax.Word{Parts: []syntax.WordPart{&syntax.SglQuoted{Value: key}}}
 	}
-	str, _, err := e.varInd(vr, idx)
+	str, _, err := e.varInd(name, vr, idx, false)
 	return name, idx, str, err
 }
 

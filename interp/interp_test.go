@@ -4464,31 +4464,31 @@ done <<< 2`,
 	},
 	{
 		`a=(b); echo ${a[-2]}`,
-		"negative array index\n #JUSTERR",
+		"\n #JUSTERR",
 	},
 	{
 		`a=(b); echo ${a[-2]} x; echo st=$?`,
-		"negative array index\nst=0\n #IGNORE bash runs echo with an empty element",
+		"x\nst=0\n #JUSTERR",
 	},
 	{
 		`a=(b); echo $((a[-2] + 1))`,
-		"negative array index\nexit status 1 #IGNORE bash takes the element as zero",
+		"1\n #JUSTERR",
 	},
 	{
 		`a=(b); echo ${a[-2]-def}`,
-		"negative array index\n #IGNORE bash takes the element as unset",
+		"def\n #JUSTERR",
 	},
 	{
 		`a=(b); echo ${#a[-2]}; echo after $?`,
-		"negative array index\nafter 0\n #IGNORE bash abandons the current command list",
+		"a: bad array subscript\nexit status 1 #JUSTERR",
 	},
 	{
 		`a=(b); (echo ${#a[-2]}; echo in); echo after $?`,
-		"negative array index\nin\nafter 0\n #IGNORE bash abandons the current command list",
+		"a: bad array subscript\nafter 1\n #JUSTERR",
 	},
 	{
 		"a=(b)\necho ${#a[-2]}; echo same\necho after $?",
-		"negative array index\nsame\nafter 0\n #IGNORE bash abandons the current command list",
+		"a: bad array subscript\nafter 1\n #JUSTERR",
 	},
 	{
 		`a=([0]=' x ' [1]=' y '); for v in "${a[@]}"; do echo "$v"; done`,

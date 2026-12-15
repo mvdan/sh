@@ -175,7 +175,7 @@ func (e *expander) resolveParam(pe *syntax.ParamExp) (param, error) {
 		p.index = nil
 		return p, nil
 	}
-	str, set, err := e.varInd(p.vr, p.index)
+	str, set, err := e.varInd(p.name, p.vr, p.index, false)
 	if err != nil {
 		return p, err
 	}
@@ -310,7 +310,7 @@ func (e *expander) operandWord(pe *syntax.ParamExp, p *param) (*syntax.Word, boo
 			null = e.joinsNull(elems, star)
 		}
 	} else {
-		str, isSet, err := e.varInd(p.vr, p.index)
+		str, isSet, err := e.varInd(p.name, p.vr, p.index, false)
 		if err != nil {
 			return nil, false, err
 		}
@@ -360,7 +360,7 @@ func (e *expander) paramExpResolved(pe *syntax.ParamExp, p param, quoted bool) (
 		// so that ${a[@]-x} works on an empty array.
 		set = len(elems) > 0
 	} else {
-		str, set, err = e.varInd(vr, index)
+		str, set, err = e.varInd(name, vr, index, pe.Length)
 		if err != nil {
 			return "", err
 		}
@@ -821,8 +821,9 @@ func (e *expander) caseConvElems(op syntax.ParExpOperator, arg string, elems []s
 
 // varInd expands an indexed variable expansion like ${a[i]}, also reporting
 // whether the resulting element is set, which may be false for missing array
-// elements such as the holes in a sparse array.
-func (e *expander) varInd(vr Variable, idx syntax.ArithmExpr) (string, bool, error) {
+// elements such as the holes in a sparse array. length is set for the length
+// of an element like ${#a[i]}.
+func (e *expander) varInd(name string, vr Variable, idx syntax.ArithmExpr, length bool) (string, bool, error) {
 	if idx == nil {
 		switch vr.Kind {
 		case Indexed:
@@ -857,7 +858,13 @@ func (e *expander) varInd(vr Variable, idx syntax.ArithmExpr) (string, bool, err
 		}
 		i, ok := internal.IndexedAbs(vr.List, vr.Indexes, i)
 		if !ok {
-			return "", false, fmt.Errorf("negative array index")
+			// Like Bash, an element before the start of the array is unset,
+			// and its length is an error which abandons the current commands.
+			// Bash also prints a bad subscript error for the former.
+			if length {
+				return "", false, internal.Fatalf("%s: bad array subscript", name)
+			}
+			return "", false, nil
 		}
 		if str, ok := vr.indexedVal(i); ok {
 			return str, true, nil
