@@ -1862,9 +1862,23 @@ var fileTests = []fileTestCase{
 			Parens:   true,
 			Name:     lit("foo"),
 			Body:     stmt(subshell(litStmt("a"))),
+		}, LangBash|LangZsh),
+		langErr("1:1: `function` declarations are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:16: `function` bodies other than blocks are a bash/zsh feature; tried parsing as LANG", LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"function foo() { a; } && b"},
+		langFile(&FuncDecl{
+			RsrvWord: true,
+			Parens:   true,
+			Name:     lit("foo"),
+			Body: stmt(&BinaryCmd{
+				Op: AndStmt,
+				X:  stmt(block(litStmt("a"))),
+				Y:  litStmt("b"),
+			}),
 		}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `function` declarations are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirm(LangMirBSDKorn, "mksh requires a block as the body of `function foo`"),
 	),
 	// Bash requires a function body to be a compound command,
 	// while other shells also accept simple commands.
@@ -1936,10 +1950,10 @@ var fileTests = []fileTestCase{
 			Parens:   true,
 			Name:     lit("foo"),
 			Body:     litStmt("echo", "hi"),
-		}, LangZsh|LangMirBSDKorn),
+		}, LangZsh),
 		langErr("1:16: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", LangBash),
 		langErr("1:1: `function` declarations are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirm(LangMirBSDKorn, "mksh requires a block as the body of `function foo`"),
+		langErr("1:16: `function` bodies other than blocks are a bash/zsh feature; tried parsing as LANG", LangMirBSDKorn),
 	),
 	// Only mksh accepts a negated body after `foo()`, and only zsh after
 	// `function foo()`.

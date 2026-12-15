@@ -3724,12 +3724,18 @@ func (p *Parser) funcDecl(s *Stmt, pos Pos, long, withParens bool, names ...*Lit
 		}
 		p.checkLang(p.pos, langs, "negated function bodies")
 	}
+	// Check the body's first token, as the statement may continue
+	// with operators, as in `f() { :; } && echo`.
 	compound := isBashCompound(p.tok, p.val)
+	block := p.tok == _LitWord && p.val == "{"
 	if fd.Body = p.getStmt(false, false); fd.Body == nil {
 		p.followErr(fd.Pos(), "foo()", noQuote("a statement"))
 	} else if tc, ok := fd.Body.Cmd.(*TryClause); ok {
 		// Zsh only allows `always` after a block which is a statement by itself.
 		p.posErr(tc.AlwaysPos, "`always` cannot follow a function body")
+	} else if long && !block && p.lang.in(LangMirBSDKorn) {
+		// mksh requires a block after `function foo`, with or without parentheses.
+		p.checkLang(fd.Body.Pos(), langBashLike|LangZsh, "`function` bodies other than blocks")
 	} else if !compound {
 		// Bash requires a compound command; other shells accept `f() echo hi`.
 		p.checkLang(fd.Body.Pos(), LangPOSIX|LangMirBSDKorn|LangZsh, "non-compound function bodies")
