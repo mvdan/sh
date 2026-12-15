@@ -1359,6 +1359,24 @@ var runTests = []runTest{
 		"for i in 1 2; do for j in a b; do echo $i $j; continue 2; done; done",
 		"1 a\n2 a\n",
 	},
+	// A count beyond the enclosing loops stops at the outermost one,
+	// and a function call cannot reach the loops of its caller.
+	{
+		"for i in 1; do break 5; done; for j in a b; do echo $j; done",
+		"a\n #IGNORE the leftover count breaks the next loop",
+	},
+	{
+		"for i in 1; do continue 5; done; for j in a b; do echo $j; done",
+		"a\n #IGNORE the leftover count breaks the next loop",
+	},
+	{
+		"f() { for k in x y; do echo $k; continue 3; done; }; for i in 1 2; do f; echo $i; done",
+		"x\n #IGNORE the count reaches the caller's loop",
+	},
+	{
+		"f() { break; }; for i in 1 2; do f; echo $i; done",
+		" #IGNORE break reaches the caller's loop",
+	},
 	{
 		"for ((i=0; i<3; i++)); do echo $i; done",
 		"0\n1\n2\n",
