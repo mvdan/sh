@@ -96,9 +96,6 @@ func TestParseConfirm(t *testing.T) {
 					}
 				}
 			}
-			if lang == LangZsh {
-				return // TODO: we don't confirm errors with zsh yet
-			}
 			for i, c := range errorCases {
 				want := c.byLangIndex[lang.index()]
 				if want == "" {
@@ -618,6 +615,7 @@ var errorCases = []errorCase{
 	errCase(
 		";\x80",
 		langErr("1:2: invalid UTF-8 encoding"),
+		flipConfirm(LangZsh), // zsh allows empty commands
 	),
 	errCase(
 		"${a\x80",
@@ -769,6 +767,7 @@ var errorCases = []errorCase{
 	errCase(
 		";",
 		langErr("1:1: `;` can only immediately follow a statement"),
+		flipConfirm(LangZsh), // zsh allows empty commands
 	),
 	errCase(
 		"{ ; }",
@@ -778,11 +777,12 @@ var errorCases = []errorCase{
 	errCase(
 		`"foo"(){ :; }`,
 		langErr("1:1: invalid func name"),
-		flipConfirm(LangMirBSDKorn), // TODO: support non-literal func names
+		flipConfirm(LangMirBSDKorn|LangZsh), // TODO: support non-literal func names
 	),
 	errCase(
 		`foo$bar(){ :; }`,
 		langErr("1:1: invalid func name"),
+		flipConfirm(LangZsh), // TODO: support non-literal func names
 	),
 	errCase(
 		"{",
@@ -844,6 +844,7 @@ var errorCases = []errorCase{
 	errCase(
 		"echo & ; bar",
 		langErr("1:8: `;` can only immediately follow a statement"),
+		flipConfirm(LangZsh), // zsh allows empty commands
 	),
 	errCase(
 		"foo;;",
@@ -932,6 +933,7 @@ var errorCases = []errorCase{
 	errCase(
 		"echo &&",
 		langErr("1:6: `&&` must be followed by a statement"),
+		flipConfirm(LangZsh), // zsh allows empty commands
 	),
 	errCase(
 		"echo |",
@@ -940,6 +942,7 @@ var errorCases = []errorCase{
 	errCase(
 		"echo ||",
 		langErr("1:6: `||` must be followed by a statement"),
+		flipConfirm(LangZsh), // zsh allows empty commands
 	),
 	errCase(
 		"echo | #bar",
@@ -948,10 +951,12 @@ var errorCases = []errorCase{
 	errCase(
 		"echo && #bar",
 		langErr("1:6: `&&` must be followed by a statement"),
+		flipConfirm(LangZsh), // zsh allows empty commands
 	),
 	errCase(
 		"`echo &&`",
 		langErr("1:7: `&&` must be followed by a statement"),
+		flipConfirm(LangZsh), // zsh allows empty commands
 	),
 	errCase(
 		"`echo |`",
@@ -1139,6 +1144,7 @@ var errorCases = []errorCase{
 		"for i",
 		langErr("1:1: `for foo` must be followed by `in`, `do`, `;`, or a newline", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
 		langErr("1:1: `for foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
+		flipConfirm(LangZsh), // zsh allows a missing loop body at EOF
 	),
 	errCase(
 		"for i in;",
@@ -1179,6 +1185,7 @@ var errorCases = []errorCase{
 		"for in 1 2 3; do echo $i; done",
 		langErr("1:1: `for foo` must be followed by `in`, `do`, `;`, or a newline", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
 		langErr("1:1: `for foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
+		flipConfirm(LangZsh), // zsh reads `in 1 2 3` as the names of the loop variables
 	),
 	errCase(
 		"select",
@@ -1188,6 +1195,7 @@ var errorCases = []errorCase{
 		"select i",
 		langErr("1:1: `select foo` must be followed by `in`, `do`, `;`, or a newline", LangBash|LangMirBSDKorn),
 		langErr("1:1: `select foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
+		flipConfirm(LangZsh), // zsh allows a missing loop body at EOF
 	),
 	errCase(
 		"select i in;",
@@ -1300,6 +1308,7 @@ var errorCases = []errorCase{
 	errCase(
 		"echo foo &\n;",
 		langErr("2:1: `;` can only immediately follow a statement"),
+		flipConfirm(LangZsh), // zsh allows empty commands
 	),
 	errCase(
 		"echo $(foo",
@@ -1408,7 +1417,7 @@ var errorCases = []errorCase{
 	errCase(
 		"echo $(((a)+=b))",
 		langErr("1:12: `+=` must follow a name"),
-		flipConfirm(LangMirBSDKorn),
+		flipConfirm(LangMirBSDKorn|LangZsh), // mksh and zsh assign to a parenthesized name
 	),
 	errCase(
 		"echo $((1=2))",
@@ -1446,6 +1455,7 @@ var errorCases = []errorCase{
 		"echo ${à}",
 		langErr("1:8: invalid parameter name"),
 		langErr("1:8: not a valid parameter expansion operator: `à`", LangZsh), // not great, but seems like an edge case
+		flipConfirm(LangZsh), // zsh allows non-ASCII letters in names
 	),
 	errCase(
 		"echo ${1a}",
@@ -1599,6 +1609,7 @@ var errorCases = []errorCase{
 	errCase(
 		"echo foo\n;",
 		langErr("2:1: `;` can only immediately follow a statement"),
+		flipConfirm(LangZsh), // zsh allows empty commands
 	),
 	errCase(
 		"<<$ <<0\n$(<<$<<",
@@ -1770,7 +1781,7 @@ var errorCases = []errorCase{
 	errCase(
 		"let $0++",
 		langErr("1:7: `++` must follow a name", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm(LangBash|LangMirBSDKorn), // `$0` expands to a name at run time
+		flipConfirm(LangBash|LangMirBSDKorn|LangZsh), // `$0` expands to a name at run time
 	),
 	errCase(
 		"let --(a)",
@@ -1918,6 +1929,7 @@ var errorCases = []errorCase{
 	errCase(
 		"declare 0=${o}",
 		langErr("1:9: invalid var name", LangBash|LangZsh),
+		flipConfirm(LangZsh), // zsh can assign to positional parameters
 	),
 	errCase(
 		"declare ab=${o})",
@@ -1927,6 +1939,7 @@ var errorCases = []errorCase{
 		"export ab=$0(",
 		langErr("1:13: `export` must be followed by names or assignments", LangBash),
 		langErr("1:13: reached EOF without matching `(` with `)`", LangZsh),
+		flipConfirm(LangZsh), // zsh treats an unmatched `(` as a literal
 	),
 	errCase(
 		"declare {x,y}=(1 2)",
@@ -1940,6 +1953,7 @@ var errorCases = []errorCase{
 		"a=([)",
 		langErr("1:4: `[` must be followed by an expression", LangBash),
 		langErr("1:4: reached EOF without matching `[` with `]`", LangZsh),
+		flipConfirm(LangZsh), // zsh treats an unmatched `[` as a literal
 	),
 	errCase(
 		"a=([i)",
@@ -1982,6 +1996,7 @@ var errorCases = []errorCase{
 		"function",
 		langErr("1:1: `function` must be followed by a name", LangBash|LangMirBSDKorn),
 		langErr("1:1: `foo()` must be followed by a statement", LangZsh),
+		flipConfirm(LangZsh), // zsh allows a missing function body at EOF
 	),
 	errCase(
 		"function foo(",
@@ -1996,10 +2011,12 @@ var errorCases = []errorCase{
 		`function "foo"(){}`,
 		langErr("1:1: `function` must be followed by a name", LangBash|LangMirBSDKorn),
 		langErr("1:10: invalid func name", LangZsh),
+		flipConfirm(LangZsh), // TODO: support non-literal func names
 	),
 	errCase(
 		"function foo()",
 		langErr("1:1: `foo()` must be followed by a statement", LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm(LangZsh), // zsh allows a missing function body at EOF
 	),
 	errCase(
 		">f function foo { a; }",
@@ -2047,7 +2064,7 @@ var errorCases = []errorCase{
 	errCase(
 		"echo $((a[]))",
 		langErr("1:10: `[` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm(LangMirBSDKorn), // wrong?
+		flipConfirm(LangMirBSDKorn|LangZsh), // mksh and zsh only reject an empty subscript at run time, if at all
 	),
 	errCase(
 		"echo $((x$t[",
