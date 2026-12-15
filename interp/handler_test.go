@@ -35,6 +35,9 @@ func TestWithHandlerContext(t *testing.T) {
 	qt.Assert(t, qt.Equals(got.Dir, want.Dir))
 	qt.Assert(t, qt.IsTrue(got.Stdin == stdin))
 	qt.Assert(t, qt.Equals(got.LastExitStatus, want.LastExitStatus))
+
+	qt.Assert(t, qt.PanicMatches(func() { interp.HandlerCtx(t.Context()) },
+		"interp.HandlerCtx: no HandlerContext in ctx"))
 }
 
 // execCaptureStdout runs the next handler with its standard output captured,
@@ -62,6 +65,16 @@ func execFreshContext(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 			Stdout: hc.Stdout,
 			Stderr: hc.Stderr,
 		}), args)
+	}
+}
+
+// execPrintStatusPos prints the last exit status and the position
+// which the handler sees, replacing the default handler.
+func execPrintStatusPos(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+	return func(ctx context.Context, args []string) error {
+		hc := interp.HandlerCtx(ctx)
+		fmt.Fprintf(hc.Stdout, "%d %d:%d\n", hc.LastExitStatus, hc.Pos.Line(), hc.Pos.Col())
+		return nil
 	}
 }
 
@@ -325,6 +338,14 @@ var modCases = []struct {
 		},
 		src:  "GOSH_CMD=print_ok $GOSH_PROG",
 		want: "exec ok\n",
+	},
+	{
+		name: "ExecStatusPos",
+		opts: []interp.RunnerOption{
+			interp.ExecHandlers(execPrintStatusPos),
+		},
+		src:  "false\n  foo; (exit 3); foo",
+		want: "1 2:3\n3 2:18\n",
 	},
 	{
 		name: "ExecPrintWouldExec",
@@ -610,6 +631,14 @@ var modCases = []struct {
 		want: "blocklisted: glob\n",
 	},
 	{
+		name: "GlobDeprecated",
+		opts: []interp.RunnerOption{
+			interp.ReadDirHandler(interp.DefaultReadDirHandler()),
+		},
+		src:  ">b; >a; echo *",
+		want: "a b\n",
+	},
+	{
 		name: "AccessForbidWrite",
 		opts: []interp.RunnerOption{
 			interp.AccessHandler(blocklistWriteAccess),
@@ -750,6 +779,23 @@ func TestExecHandlersAppend(t *testing.T) {
 			qt.Assert(t, qt.DeepEquals(calls, test.want))
 		})
 	}
+}
+
+func TestExecHandler(t *testing.T) {
+	t.Parallel()
+
+	h := execPrint(nil)
+	got := runOutput(t, parse(t, nil, "foo bar"), interp.ExecHandler(h))
+	qt.Assert(t, qt.Equals(got, "would run: [foo bar]\n"))
+
+	// It cannot be mixed with ExecHandlers, in either order.
+	const mixed = "interp.ExecHandler should be replaced with interp.ExecHandlers, not mixed"
+	qt.Assert(t, qt.PanicMatches(func() {
+		interp.New(interp.ExecHandlers(execCaptureStdout), interp.ExecHandler(h))
+	}, mixed))
+	qt.Assert(t, qt.PanicMatches(func() {
+		interp.New(interp.ExecHandler(h), interp.ExecHandlers(execCaptureStdout))
+	}, mixed))
 }
 
 func TestExitError(t *testing.T) {

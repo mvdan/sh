@@ -473,3 +473,38 @@ func TestRunnerDirSymlink(t *testing.T) {
 	got := runOutput(t, parse(t, nil, "echo $PWD $PWD/*"), interp.Dir(altDir))
 	qt.Assert(t, qt.Equals(got, altDir+" "+altDir+"/realfile\n"))
 }
+
+func TestLookPathDir(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	qt.Assert(t, qt.IsNil(os.Mkdir(bin, 0o777)))
+	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(bin, "prog"), nil, 0o777)))
+	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(bin, "noexec"), nil, 0o666)))
+	tests := []struct {
+		cwd, path, file string
+		want, wantErr   string
+	}{
+		{dir, bin, "prog", filepath.Join(bin, "prog"), ""},
+		{dir, bin, "bin/prog", filepath.Join(bin, "prog"), ""},
+		{dir, bin, filepath.Join(bin, "prog"), filepath.Join(bin, "prog"), ""},
+		{dir, "/nonexistent:" + bin, "prog", filepath.Join(bin, "prog"), ""},
+		// An empty $PATH searches the current directory.
+		{bin, "", "prog", filepath.Join(bin, "prog"), ""},
+		{dir, "", "prog", "", `"prog": executable file not found in \$PATH`},
+		{dir, bin, "noexec", "", `"noexec": executable file not found in \$PATH`},
+		{dir, bin, "missing", "", `"missing": executable file not found in \$PATH`},
+		{dir, bin, "bin/noexec", "", "permission denied"},
+		{dir, bin, "./bin", "", "is a directory"},
+	}
+	for _, test := range tests {
+		got, err := interp.LookPathDir(test.cwd, expand.ListEnviron("PATH="+test.path), test.file)
+		if test.wantErr != "" {
+			qt.Assert(t, qt.ErrorMatches(err, test.wantErr), qt.Commentf("file: %q", test.file))
+		} else {
+			qt.Assert(t, qt.IsNil(err))
+		}
+		qt.Assert(t, qt.Equals(got, test.want))
+	}
+}

@@ -7701,6 +7701,12 @@ func TestRunnerOpts(t *testing.T) {
 			"foo\n",
 		},
 		{
+			"Interactive",
+			opts(interp.Interactive(true)),
+			"alias f='echo x'\nf",
+			"x\n",
+		},
+		{
 			"BashOptsExpandAliases",
 			opts(interp.BashOpts("-s", "expand_aliases")),
 			"alias f='echo x'\nf",
@@ -8226,6 +8232,39 @@ func TestRunnerSubshell(t *testing.T) {
 	// A copy starts with the variables of the original.
 	r4 := r1.Subshell()
 	qt.Assert(t, qt.Equals(r4.Vars["PARENT"].String(), "foo"))
+}
+
+// TestRunnerSubshellConcurrent checks that copies made via Subshell can run
+// alongside the original, each modifying state which starts as a copy,
+// as the race detector would otherwise catch.
+func TestRunnerSubshellConcurrent(t *testing.T) {
+	t.Parallel()
+
+	r, err := interp.New(interp.Dir(t.TempDir()))
+	qt.Assert(t, qt.IsNil(err))
+	ctx := runCtx(t)
+	setup := parse(t, nil, `shopt -s expand_aliases; alias a='echo alias'; f() { echo func; }
+arr=(x y); declare -A assoc=([k]=v)`)
+	qt.Assert(t, qt.IsNil(r.Run(ctx, setup)))
+
+	file := parse(t, nil, `a; f; echo "${arr[*]}" "${assoc[k]}"
+alias a='echo changed'; unalias a; f() { :; }; unset -f f
+arr+=(z); assoc[k]=changed; cd ..; shopt -s nullglob; enable -n echo`)
+	runners := []*interp.Runner{r}
+	for range 4 {
+		runners = append(runners, r.Subshell())
+	}
+	var wg sync.WaitGroup
+	for _, r := range runners {
+		wg.Go(func() {
+			var b bytes.Buffer
+			qt.Check(t, qt.IsNil(interp.StdIO(nil, &b, &b)(r)))
+			qt.Check(t, qt.IsNil(r.Run(ctx, file)))
+			qt.Check(t, qt.Equals(b.String(), "alias\nfunc\nx y v\n"))
+			r.Reset()
+		})
+	}
+	wg.Wait()
 }
 
 func TestRunnerSubshellReset(t *testing.T) {
