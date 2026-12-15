@@ -352,6 +352,9 @@ var externalShells = map[LangVariant]externalShell{
 
 var extGlobRe = regexp.MustCompile(`[@?*+!]\(`)
 
+// notFoundRe matches the errors of bash, dash, mksh, and zsh for a missing command.
+var notFoundRe = regexp.MustCompile(`command not found|: (inaccessible or )?not found$`)
+
 func confirmParse(in, cmd string, wantErr bool) func(*testing.T) {
 	return func(t *testing.T) {
 		t.Helper()
@@ -362,17 +365,14 @@ func confirmParse(in, cmd string, wantErr bool) func(*testing.T) {
 			t.Skip("shells do not generally support CRLF line endings")
 		}
 		if cmd == "bash" && extGlobRe.MatchString(in) {
-			// otherwise bash refuses to parse these
-			// properly. Also avoid -n since that too makes
-			// bash bail.
-			in = "shopt -s extglob\n" + in
-		} else if !wantErr {
+			// Otherwise bash refuses to parse these.
+			opts = append(opts, "-O", "extglob")
+		}
+		if !wantErr {
 			// -n makes bash accept invalid inputs like
 			// "let" or "`{`", so only use it in
 			// non-erroring tests. Should be safe to not use
 			// -n anyway since these are supposed to just fail.
-			// also, -n will break if we are using extglob
-			// as extglob is not actually applied.
 			opts = append(opts, "-n")
 		}
 
@@ -388,33 +388,33 @@ func confirmParse(in, cmd string, wantErr bool) func(*testing.T) {
 		var stderrBuf strings.Builder
 		cmd.Stderr = &stderrBuf
 		err := cmd.Run()
-
+		if _, ok := err.(*exec.ExitError); err != nil && !ok {
+			t.Fatal(err)
+		}
 		if cmd.ProcessState.ExitCode() == -1 {
 			t.Fatalf("shell terminated by signal: %v", err)
 		}
 
-		// bash sometimes likes to error on an input via stderr
-		// while forgetting to set the exit code to non-zero. Fun.
+		// Shells report parse errors on stderr, sometimes with a zero exit status.
+		// A non-zero exit status alone does not mean a parse error:
+		// without -n, it may come from running the commands,
+		// and zsh -n exits with 1 on a lone `!`.
 		// Note that we do not treat warnings as errors.
 		stderrLines := strings.Split(stderrBuf.String(), "\n")
 		for i, line := range stderrLines {
 			stderrLines[i] = strings.TrimSpace(line)
 		}
 		stderrLines = slices.DeleteFunc(stderrLines, func(line string) bool {
-			return line == "" || strings.Contains(line, "warning:")
+			return line == "" || strings.Contains(line, "warning:") ||
+				// Without -n, the shells run the commands; missing ones are not parse errors.
+				(wantErr && notFoundRe.MatchString(line))
 		})
-		if stderr := strings.Join(stderrLines, "\n"); stderr != "" {
-			if err == nil {
-				err = fmt.Errorf("non-fatal error: %s", stderr)
-			} else {
-				err = fmt.Errorf("%v: %s", err, stderr)
-			}
-		}
+		stderr := strings.Join(stderrLines, "\n")
 
-		if wantErr && err == nil {
+		if wantErr && stderr == "" {
 			t.Fatalf("Expected error in %q", strings.Join(cmd.Args, " "))
-		} else if !wantErr && err != nil {
-			t.Fatalf("Unexpected error in %q: %v", strings.Join(cmd.Args, " "), err)
+		} else if !wantErr && stderr != "" {
+			t.Fatalf("Unexpected error in %q: %s", strings.Join(cmd.Args, " "), stderr)
 		}
 	}
 }
@@ -592,6 +592,7 @@ var errorCases = []errorCase{
 	errCase(
 		`${ foo }`,
 		langErr("1:1: reached EOF without matching `${` with `}`", LangMirBSDKorn),
+		flipConfirm(LangMirBSDKorn), // mksh closes on `}` without a preceding `;`
 	),
 	errCase(
 		`${|`,
@@ -604,6 +605,7 @@ var errorCases = []errorCase{
 	errCase(
 		`${|foo }`,
 		langErr("1:1: reached EOF without matching `${` with `}`", LangMirBSDKorn),
+		flipConfirm(LangMirBSDKorn), // mksh closes on `}` without a preceding `;`
 	),
 	errCase(
 		`${ { foo; }bar; }`,
@@ -958,6 +960,7 @@ var errorCases = []errorCase{
 	errCase(
 		"echo | ! true",
 		langErr("1:8: `!` can only be used in full statements"),
+		flipConfirm(LangMirBSDKorn), // mksh allows negating any command in a pipeline
 	),
 	errCase(
 		"echo >",
@@ -1720,6 +1723,7 @@ var errorCases = []errorCase{
 		"((foo",
 		langErr("1:1: reached EOF without matching `((` with `))`", LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:2: reached EOF without matching `(` with `)`", LangPOSIX),
+		flipConfirm(LangMirBSDKorn), // mksh closes `((` at EOF
 	),
 	errCase(
 		"echo ((foo",
@@ -1766,6 +1770,7 @@ var errorCases = []errorCase{
 	errCase(
 		"let $0++",
 		langErr("1:7: `++` must follow a name", LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm(LangBash|LangMirBSDKorn), // `$0` expands to a name at run time
 	),
 	errCase(
 		"let --(a)",
@@ -2028,15 +2033,18 @@ var errorCases = []errorCase{
 		"a[",
 		langErr("1:2: `[` must be followed by an expression", LangBash|LangMirBSDKorn),
 		langErr("1:2: reached EOF without matching `[` with `]`", LangZsh),
+		flipConfirm(LangMirBSDKorn), // mksh runs `a[` as a command
 	),
 	errCase(
 		"a[b",
 		langErr("1:2: reached EOF without matching `[` with `]`", LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm(LangMirBSDKorn), // mksh runs `a[` as a command
 	),
 	errCase(
 		"a[[",
 		langErr("1:3: `[` must follow a name like a[i]", LangBash|LangMirBSDKorn),
 		langErr("1:2: reached EOF without matching `[` with `]`", LangZsh),
+		flipConfirm(LangMirBSDKorn), // mksh runs `a[` as a command
 	),
 	errCase(
 		"echo $((a[))",

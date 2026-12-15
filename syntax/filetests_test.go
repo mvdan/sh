@@ -2978,7 +2978,6 @@ var fileTests = []fileTestCase{
 			Negated: true,
 			Cmd:     litCall("foo"),
 		}),
-		langSkip(LangZsh), // fails to confirm?
 	),
 	// A lone `!` negates nothing, so it exits with status 1.
 	fileTest(
@@ -3066,7 +3065,6 @@ var fileTests = []fileTestCase{
 			},
 			Y: litStmt("bar"),
 		}),
-		langSkip(LangZsh), // fails to confirm?
 	),
 	fileTest(
 		[]string{"! foo | bar"},
@@ -3078,7 +3076,6 @@ var fileTests = []fileTestCase{
 			},
 			Negated: true,
 		}),
-		langSkip(LangZsh), // fails to confirm?
 	),
 	fileTest(
 		[]string{
