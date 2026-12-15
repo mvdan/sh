@@ -1,6 +1,6 @@
 go test fuzz v1
 string("ec!!ho ${(")
-byte('\x01')
+byte('\x00')
 bool(true)
 string("")
 bool(false)

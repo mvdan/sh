@@ -4,7 +4,6 @@
 package syntax
 
 import (
-	"io"
 	"os/exec"
 	"strings"
 	"testing"
@@ -17,18 +16,18 @@ func FuzzQuote(f *testing.F) {
 		f.Skipf("requires bash to verify quoted strings")
 	}
 
-	// Keep in sync with ExampleQuote.
-	f.Add("foo", uint8(LangBash))
-	f.Add("bar $baz", uint8(LangBash))
-	f.Add(`"won't"`, uint8(LangBash))
-	f.Add(`~/home`, uint8(LangBash))
-	f.Add("#1304", uint8(LangBash))
-	f.Add("name=value", uint8(LangBash))
-	f.Add(`glob-*`, uint8(LangBash))
-	f.Add("invalid-\xe2'", uint8(LangBash))
-	f.Add("nonprint-\x0b\x1b", uint8(LangBash))
-	f.Fuzz(func(t *testing.T, s string, langVariant uint8) {
-		lang := LangVariant(langVariant)
+	seen := make(map[string]bool)
+	for _, test := range quoteTests {
+		if seen[test.str] {
+			continue // already seeded in every language
+		}
+		seen[test.str] = true
+		for lang := range langResolvedVariants.bits() {
+			f.Add(test.str, uint8(lang.index()))
+		}
+	}
+	f.Fuzz(func(t *testing.T, s string, langIndex uint8) {
+		lang := LangVariant(1) << (langIndex % langResolvedVariantsCount)
 		quoted, err := Quote(s, lang)
 		if err != nil {
 			// Cannot be quoted; not interesting.
@@ -41,18 +40,21 @@ func FuzzQuote(f *testing.F) {
 		}
 		external.require(t)
 
-		// Verify that our parser ends up with a simple command with one word.
-		f, err := NewParser(Variant(lang)).Parse(strings.NewReader(quoted), "")
+		// Verify that our parser sees the command run below as a simple command
+		// whose last argument is one word. Note that a lone quoted word
+		// such as "typeset" may parse as a different command.
+		src := "printf %s " + quoted
+		f, err := NewParser(Variant(lang)).Parse(strings.NewReader(src), "")
 		if err != nil {
 			t.Fatalf("parse error on %q quoted as %s: %v", s, quoted, err)
 		}
 		qt.Assert(t, qt.Equals(len(f.Stmts), 1), qt.Commentf("in: %q, quoted: %s", s, quoted))
 		call, ok := f.Stmts[0].Cmd.(*CallExpr)
 		qt.Assert(t, qt.IsTrue(ok), qt.Commentf("in: %q, quoted: %s", s, quoted))
-		qt.Assert(t, qt.Equals(len(call.Args), 1), qt.Commentf("in: %q, quoted: %s", s, quoted))
+		qt.Assert(t, qt.Equals(len(call.Args), 3), qt.Commentf("in: %q, quoted: %s", s, quoted))
 
 		// Also check that the single word only uses literals or quoted strings.
-		Walk(call.Args[0], func(node Node) bool {
+		Walk(call.Args[2], func(node Node) bool {
 			switch node.(type) {
 			case nil, *Word, *Lit, *SglQuoted, *DblQuoted:
 			default:
@@ -64,7 +66,7 @@ func FuzzQuote(f *testing.F) {
 		// The process below shouldn't run arbitrary code,
 		// since our parser checks above should catch the use of ';' or '$',
 		// in the case that Quote were too naive to quote them.
-		out, err := exec.Command(external.cmd, "-c", "printf %s "+quoted).CombinedOutput()
+		out, err := exec.Command(external.cmd, "-c", src).CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s error on %q quoted as %s: %v: %s", external.cmd, s, quoted, err, out)
 		}
@@ -77,42 +79,47 @@ func FuzzQuote(f *testing.F) {
 }
 
 func FuzzParsePrint(f *testing.F) {
-	add := func(src string, variant LangVariant, stopAt string) {
-		// For now, default to just KeepComments.
-		f.Add(src, uint8(variant), true, stopAt, false,
-			uint8(0), false, false, false, false, false, false, false, false)
+	add := func(src string, lang LangVariant, stopAt string, opts printerOptions) {
+		f.Add(src, uint8(lang.index()), true, stopAt, false,
+			uint8(opts.indentSpaces), opts.binNextLine, opts.swtCaseIndent,
+			opts.spaceRedirects, opts.keepPadding, opts.minify, opts.singleLine,
+			opts.funcNextLine, opts.blockNextLine)
 	}
 
 	for _, table := range printTables {
+		opts := NewPrinter(table.opts...).printerOptions
 		for _, test := range table.cases {
-			add(test.in, table.variant(), "")
+			add(test.in, table.variant(), "", opts)
 		}
 	}
 	for _, test := range fileTests {
-		for _, in := range test.inputs {
-			for lang := range langResolvedVariants.bits() {
-				if test.byLangIndex[lang.index()] != nil {
-					add(in, lang, "")
+		// Seed each input in the first language which parses it,
+		// as TestPrintRoundTrip already checks every language.
+		for lang := range langResolvedVariants.bits() {
+			if _, ok := test.byLangIndex[lang.index()].(*File); ok {
+				for _, in := range test.inputs {
+					add(in, lang, "", printerOptions{})
 				}
+				break
 			}
 		}
 	}
 	for _, test := range stopAtTests {
-		add(test.in, LangBash, test.stop)
+		add(test.in, LangBash, test.stop, printerOptions{})
 	}
 
 	f.Fuzz(func(t *testing.T,
 		src string,
 
 		// parser options
-		langVariant uint8,
+		langIndex uint8, // modulo the number of languages
 		keepComments bool,
 		stopAt string,
 
 		simplify bool,
 
 		// printer options
-		indent uint8, // 0-255
+		indent uint8, // modulo 17
 		binaryNextLine bool,
 		switchCaseIndent bool,
 		spaceRedirects bool,
@@ -122,16 +129,14 @@ func FuzzParsePrint(f *testing.F) {
 		functionNextLine bool,
 		blockNextLine bool,
 	) {
-		lang := LangVariant(langVariant)
-		if lang.count() != 1 || !lang.in(langResolvedVariants) {
-			t.Skip()
-		}
-		if indent > 16 {
-			t.Skip() // more indentation won't really be interesting
-		}
+		lang := LangVariant(1) << (langIndex % langResolvedVariantsCount)
+		indent %= 17 // more indentation won't really be interesting
 		if len(stopAt) > 4 || strings.ContainsAny(stopAt, " \t\n\r") {
 			t.Skip() // StopAt panics on these
 		}
+		// Some options cannot be used together.
+		singleLine = singleLine && !minify
+		functionNextLine = functionNextLine && !blockNextLine
 
 		opts := []ParserOption{Variant(lang), KeepComments(keepComments)}
 		if stopAt != "" {
@@ -162,19 +167,20 @@ func FuzzParsePrint(f *testing.F) {
 			Simplify(prog)
 		}
 
-		printer := NewPrinter()
-		Indent(uint(indent))(printer)
-		BinaryNextLine(binaryNextLine)(printer)
-		SwitchCaseIndent(switchCaseIndent)(printer)
-		SpaceRedirects(spaceRedirects)(printer)
-		KeepPadding(keepPadding)(printer)
-		Minify(minify)(printer)
-		SingleLine(singleLine)(printer)
-		FunctionNextLine(functionNextLine)(printer)
-		BlockNextLine(blockNextLine)(printer)
-
-		if err := printer.Print(io.Discard, prog); err != nil {
-			t.Skip() // e.g. invalid option
+		printer := NewPrinter(
+			Indent(uint(indent)),
+			BinaryNextLine(binaryNextLine),
+			SwitchCaseIndent(switchCaseIndent),
+			SpaceRedirects(spaceRedirects),
+			KeepPadding(keepPadding),
+			Minify(minify),
+			SingleLine(singleLine),
+			FunctionNextLine(functionNextLine),
+			BlockNextLine(blockNextLine),
+		)
+		// The deprecated KeepPadding often moves the padding.
+		if _, err := checkPrint(parser, printer, src, prog, !keepPadding); err != nil {
+			t.Fatal(err)
 		}
 	})
 }

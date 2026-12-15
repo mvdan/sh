@@ -42,7 +42,7 @@ func TestNilFields(t *testing.T) {
 	eachFileTestInput(func(p *Parser, lang LangVariant, in string) {
 		f, err := p.Parse(strings.NewReader(in), "")
 		qt.Assert(t, qt.IsNil(err), qt.Commentf("%s: %q", lang, in))
-		reachableValues(reflect.ValueOf(f), "File", recordNil)
+		reachableValues(reflect.ValueOf(f), "", recordNil)
 	})
 
 	// Whether the documentation of each field says that it can be nil.

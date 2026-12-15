@@ -165,7 +165,8 @@ func eachPrintTableInput(fn func(p *Parser, lang LangVariant, in string)) {
 
 // reachableValues calls fn with v and each value reachable from it via
 // non-nil pointers and interfaces, slices, and struct fields,
-// along with the name of the struct field which holds each value.
+// along with the name of the struct field which holds each value,
+// unless field is empty, which skips building the names.
 func reachableValues(v reflect.Value, field string, fn func(v reflect.Value, field string)) {
 	if (v.Kind() == reflect.Interface || v.Kind() == reflect.Pointer) && v.IsNil() {
 		return
@@ -183,8 +184,11 @@ func reachableValues(v reflect.Value, field string, fn func(v reflect.Value, fie
 			reachableValues(elem, field, fn)
 		}
 	case reflect.Struct:
-		for sf, fv := range v.Fields() {
-			reachableValues(fv, v.Type().Name()+"."+sf.Name, fn)
+		for i := range v.NumField() {
+			if field != "" {
+				field = v.Type().Name() + "." + v.Type().Field(i).Name
+			}
+			reachableValues(v.Field(i), field, fn)
 		}
 	}
 }

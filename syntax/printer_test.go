@@ -8,14 +8,20 @@ import (
 	"cmp"
 	"fmt"
 	"os"
-	"regexp"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/go-quicktest/qt"
+	gocmp "github.com/google/go-cmp/cmp"
 )
 
+// TestPrintFiles checks that the canonical input of each parser test case
+// prints as itself. [TestPrintRoundTrip] checks that every input prints
+// as an equivalent program, including in languages which parse an input
+// differently than the case's first tree, such as `((foo))` printing as
+// `( (foo))` in POSIX.
 func TestPrintFiles(t *testing.T) {
 	t.Parallel()
 	for lang := range langResolvedVariants.bits() {
@@ -25,8 +31,6 @@ func TestPrintFiles(t *testing.T) {
 			for _, c := range slices.Concat(fileTests, fileTestsKeepComments) {
 				want, _ := c.byLangIndex[lang.index()].(*File)
 				if want == nil || want != c.printFile {
-					// Skip languages which parse the input differently.
-					// For example, `((foo))` prints as `( (foo))` only when in POSIX.
 					continue
 				}
 				t.Run("", func(t *testing.T) {
@@ -2102,90 +2106,284 @@ func TestWriteErr(t *testing.T) {
 	qt.Assert(t, qt.Equals(err, errBadWriter))
 }
 
-func TestPrintOptionsNotBroken(t *testing.T) {
-	t.Parallel()
-	singleLineException := regexp.MustCompile(`#|<<|'|"`)
-	checkSingleLine := func(t *testing.T, got string) {
-		if singleLineException.MatchString(got) {
-			return
-		}
-		got = strings.TrimSuffix(got, "\n") // trailing newline is expected
-		qt.Assert(t, qt.Not(qt.StringContains(got, "\n")))
-	}
+// printConfigs are the printer options with which [TestPrintRoundTrip]
+// prints every test input.
+var printConfigs = []printConfig{
+	{"Default", nil},
+	{"Indent2", []PrinterOption{Indent(2)}},
+	{"BinaryNextLine", []PrinterOption{BinaryNextLine(true)}},
+	{"SwitchCaseIndent", []PrinterOption{SwitchCaseIndent(true)}},
+	{"SpaceRedirects", []PrinterOption{SpaceRedirects(true)}},
+	{"Minify", []PrinterOption{Minify(true)}},
+	{"SingleLine", []PrinterOption{SingleLine(true)}},
+	{"FunctionNextLine", []PrinterOption{FunctionNextLine(true)}},
+	{"BlockNextLine", []PrinterOption{BlockNextLine(true)}},
+	{"All", []PrinterOption{
+		Indent(2), BinaryNextLine(true), SwitchCaseIndent(true),
+		SpaceRedirects(true), BlockNextLine(true),
+	}},
+	{"AllMinify", []PrinterOption{
+		Indent(2), BinaryNextLine(true), SwitchCaseIndent(true),
+		SpaceRedirects(true), FunctionNextLine(true), Minify(true),
+	}},
+	{"BinaryNextLineSingleLine", []PrinterOption{BinaryNextLine(true), SingleLine(true)}},
+	{"KeepPadding", []PrinterOption{KeepPadding(true)}},
+}
 
-	for _, opts := range []struct {
-		name string
-		list []PrinterOption
-	}{
-		{"Minify", []PrinterOption{Minify(true)}},
-		{"SingleLine", []PrinterOption{SingleLine(true)}},
-	} {
-		printer := NewPrinter(opts.list...)
-		for lang := range langResolvedVariants.bits() {
-			parser := NewParser(Variant(lang), KeepComments(true))
-			for _, tc := range fileTests {
-				want, _ := tc.byLangIndex[lang.index()].(*File)
-				if want == nil {
-					continue
+type printConfig struct {
+	name string
+	opts []PrinterOption
+}
+
+// TestPrintRoundTrip checks every input of the parser and printer tests
+// with [checkPrint] under each of [printConfigs].
+func TestPrintRoundTrip(t *testing.T) {
+	t.Parallel()
+	for _, cfg := range printConfigs {
+		t.Run(cfg.name, func(t *testing.T) {
+			t.Parallel()
+			printer := NewPrinter(cfg.opts...)
+			check := func(parser *Parser, lang LangVariant, in string) {
+				f, err := parser.Parse(strings.NewReader(in), "")
+				if err != nil {
+					t.Errorf("%s: %q: %v", lang, in, err)
+					return
 				}
-				t.Run(fmt.Sprintf("File%s/%s", opts.name, lang), func(t *testing.T) {
-					in := tc.inputs[0]
-					t.Logf("input: %s", in)
-					prog, err := parser.Parse(strings.NewReader(in), "")
-					if err != nil {
-						t.Skipf("skipping due to error; TestParsePass should catch this")
-					}
-					got, err := strPrint(printer, prog)
-					qt.Assert(t, qt.IsNil(err))
-					if opts.name == "SingleLine" {
-						checkSingleLine(t, got)
-					}
-					_, err = parser.Parse(strings.NewReader(got), "")
-					qt.Assert(t, qt.IsNil(err), qt.Commentf("program was broken\noriginal:\n%s\nfinal:\n%s", in, got))
-				})
+				// The deprecated KeepPadding often moves the padding.
+				if _, err := checkPrint(parser, printer, in, f, !printer.keepPadding); err != nil {
+					t.Errorf("%s: %q: %v", lang, in, err)
+				}
 			}
-		}
-		parser := NewParser(KeepComments(true))
-		for _, table := range printTables {
-			if table.lang != 0 || table.opts != nil {
-				continue
-			}
-			for _, tc := range table.cases {
-				t.Run(fmt.Sprintf("Print%s", opts.name), func(t *testing.T) {
-					prog, err := parser.Parse(strings.NewReader(tc.in), "")
-					if err != nil {
-						t.Skipf("skipping due to error; TestPrintTable should catch this")
-					}
-					got, err := strPrint(printer, prog)
-					qt.Assert(t, qt.IsNil(err))
-					if opts.name == "SingleLine" {
-						checkSingleLine(t, got)
-					}
-					_, err = parser.Parse(strings.NewReader(got), "")
-					qt.Assert(t, qt.IsNil(err), qt.Commentf("program was broken\noriginal:\n%s\nfinal:\n%s", tc.in, got))
-				})
-			}
-		}
+			eachFileTestInput(check)
+			eachPrintTableInput(check)
+		})
 	}
 }
 
+// printDivergences lists the inputs, by language, whose printed output
+// is known not to parse back, along with the reason.
+var printDivergences = map[langInput]string{
+	{LangMirBSDKorn, "while\ndo exit\ndone"}: "the printer ends empty lists with `;`, which mksh rejects",
+}
+
+type langInput struct {
+	lang LangVariant
+	in   string
+}
+
+// checkPrint prints f, which parser parsed from in, and checks that the output
+// parses back to the same syntax tree, which prints the same output again if stable.
+// SingleLine output must also pass [checkSingleLine].
+// The trees are compared after [normalizePrinted], which modifies f.
+// Only printing is checked for the inputs in [printDivergences].
+func checkPrint(parser *Parser, printer *Printer, in string, f *File, stable bool) (string, error) {
+	out, err := strPrint(printer, f)
+	if err != nil {
+		return "", fmt.Errorf("cannot print: %v", err)
+	}
+	if _, ok := printDivergences[langInput{parser.lang, in}]; ok {
+		return out, nil
+	}
+	f2, err := parser.Parse(strings.NewReader(out), "")
+	if err != nil {
+		return out, fmt.Errorf("cannot parse output %q: %v", out, err)
+	}
+	out2, err := strPrint(printer, f2)
+	if err != nil {
+		return out, fmt.Errorf("cannot print output %q: %v", out, err)
+	}
+	if out2 != out && stable {
+		return out, fmt.Errorf("output %q prints differently as %q", out, out2)
+	}
+	if printer.singleLine {
+		if err := checkSingleLine(out, f2); err != nil {
+			return out, err
+		}
+	}
+	normalizePrinted(f)
+	normalizePrinted(f2)
+	if !reflect.DeepEqual(f, f2) {
+		return out, fmt.Errorf("output %q has a different syntax tree (-input +output):\n%s",
+			out, gocmp.Diff(f, f2, cmpOpt))
+	}
+	return out, nil
+}
+
+// checkSingleLine checks that out, which parses as f, only has the newlines
+// which SingleLine must keep: the final one, those in quotes and heredoc bodies,
+// and up to two around each comment and heredoc body.
+func checkSingleLine(out string, f *File) error {
+	b := []byte(out)
+	blank := func(node Node) {
+		for i := node.Pos().Offset(); i < node.End().Offset(); i++ {
+			if b[i] == '\n' {
+				b[i] = ' '
+			}
+		}
+	}
+	allowed := 1
+	for node := range Preorder(f) {
+		switch node := node.(type) {
+		case *Comment:
+			allowed += 2
+		case *CaseClause:
+			if len(node.Items) == 0 {
+				allowed++ // as `case x in; esac` is invalid
+			}
+		case *SglQuoted, *DblQuoted:
+			blank(node)
+		case *Redirect:
+			if node.Op == Hdoc || node.Op == DashHdoc {
+				allowed += 2
+				if node.Hdoc != nil {
+					blank(node.Hdoc)
+				}
+			}
+		}
+	}
+	if n := bytes.Count(b, []byte("\n")); n > allowed {
+		return fmt.Errorf("output %q has %d newlines rather than up to %d", out, n, allowed)
+	}
+	return nil
+}
+
+var commentsType = reflect.TypeFor[[]Comment]()
+
+// normalizePrinted modifies a syntax tree to drop what printing it may change
+// without changing the program:
+//   - positions and comments
+//   - style-only fields, such as [CmdSubst.Backquotes] or [ParamExp.Short]
+//   - a lone trailing backslash, which the printer escapes
+//   - the missing newline in a heredoc body ended by EOF or a backquote
+//   - the leading tabs on the lines of a "<<-" heredoc body
+//   - literals split by escaped newlines, which SingleLine joins
+//   - redirects before a function declaration, which print after its body
+func normalizePrinted(f *File) {
+	var last *Lit // the last literal, which a lone backslash may end
+	var visit func(Node) bool
+	visit = func(node Node) bool {
+		switch node := node.(type) {
+		case *Lit:
+			if last == nil || node.End().After(last.End()) {
+				last = node
+			}
+		case *Redirect:
+			if _, quoted := unquotedWordBytes(node.Word); quoted && node.Hdoc != nil {
+				// Backslashes are literal in the body.
+				Walk(node.Word, visit)
+				return false
+			}
+		}
+		return true
+	}
+	Walk(f, visit)
+	if last != nil {
+		if n := len(last.Value) - len(strings.TrimRight(last.Value, `\`)); n%2 == 1 {
+			last.Value += `\`
+		}
+	}
+	for node := range Preorder(f) {
+		r, ok := node.(*Redirect)
+		if !ok {
+			continue
+		}
+		if hdocNeedsNewline(r) {
+			parts := r.Hdoc.Parts
+			if lit, ok := parts[len(parts)-1].(*Lit); ok {
+				lit.Value += "\n"
+			} else {
+				r.Hdoc.Parts = append(parts, &Lit{Value: "\n"})
+			}
+		}
+		if r.Op == DashHdoc && r.Hdoc != nil {
+			trimHdocTabs(r.Hdoc)
+		}
+	}
+	reachableValues(reflect.ValueOf(f), "", func(v reflect.Value, _ string) {
+		switch v.Type() {
+		case posType, commentsType:
+			v.SetZero()
+			return
+		}
+		if v.Kind() != reflect.Pointer {
+			return
+		}
+		switch node := v.Interface().(type) {
+		case *Stmt:
+			if fn, ok := node.Cmd.(*FuncDecl); ok && len(node.Redirs) > 0 {
+				fn.Body.Redirs = append(fn.Body.Redirs, node.Redirs...)
+				node.Redirs = nil
+			}
+		case *CmdSubst:
+			node.Backquotes = false
+		case *ForClause:
+			node.Braces, node.Foreach, node.Short = false, false, false
+		case *WhileClause:
+			node.Braces, node.Short = false, false
+		case *RepeatClause:
+			node.Braces, node.Short = false, false
+		case *CaseClause:
+			node.Braces = false
+		case *ArithmExp:
+			node.Bracket = false
+		case *ParamExp:
+			node.Short = false
+		case *Word:
+			node.Parts = joinLits(node.Parts)
+		case *DblQuoted:
+			node.Parts = joinLits(node.Parts)
+		}
+	})
+}
+
+// trimHdocTabs drops the leading tabs on each line of a heredoc body.
+func trimHdocTabs(body *Word) {
+	lineStart := true
+	for _, part := range body.Parts {
+		lit, ok := part.(*Lit)
+		if !ok {
+			lineStart = false
+			continue
+		}
+		lines := strings.Split(lit.Value, "\n")
+		for i, line := range lines {
+			if i > 0 || lineStart {
+				lines[i] = strings.TrimLeft(line, "\t")
+			}
+		}
+		lit.Value = strings.Join(lines, "\n")
+		lineStart = strings.HasSuffix(lit.Value, "\n")
+	}
+}
+
+// joinLits joins adjacent literals into one, dropping empty ones.
+func joinLits(parts []WordPart) []WordPart {
+	var joined []WordPart
+	for _, part := range parts {
+		lit, ok := part.(*Lit)
+		if ok && lit.Value == "" {
+			continue
+		}
+		if ok && len(joined) > 0 {
+			if prev, ok := joined[len(joined)-1].(*Lit); ok {
+				joined[len(joined)-1] = &Lit{Value: prev.Value + lit.Value}
+				continue
+			}
+		}
+		joined = append(joined, part)
+	}
+	return joined
+}
+
+// printTest checks that in prints as want and a newline, with [checkPrint].
 func printTest(t *testing.T, parser *Parser, printer *Printer, in, want string) {
 	t.Helper()
 	t.Logf("input: %q", in)
-	prog, err := parser.Parse(strings.NewReader(in), "")
+	f, err := parser.Parse(strings.NewReader(in), "")
 	qt.Assert(t, qt.IsNil(err))
-	want += "\n"
-	got, err := strPrint(printer, prog)
+	got, err := checkPrint(parser, printer, in, f, true)
 	qt.Assert(t, qt.IsNil(err))
-	qt.Assert(t, qt.Equals(got, want))
-
-	// With the "want" output string, including the added trailing newline,
-	// make sure that it's idempotent when formatted again.
-	progAgain, err := parser.Parse(strings.NewReader(want), "")
-	qt.Assert(t, qt.IsNil(err), qt.Commentf("result is not valid shell"))
-	gotAgain, err := strPrint(printer, progAgain)
-	qt.Assert(t, qt.IsNil(err))
-	qt.Assert(t, qt.Equals(gotAgain, want), qt.Commentf("re-print mismatch"))
+	qt.Assert(t, qt.Equals(got, want+"\n"))
 }
 
 func TestPrintNodeTypes(t *testing.T) {

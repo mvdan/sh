@@ -9,42 +9,53 @@ import (
 	"github.com/go-quicktest/qt"
 )
 
+var quoteTests = [...]struct {
+	str  string
+	lang LangVariant
+	want any // string or *QuoteError
+}{
+	// The inputs of ExampleQuote.
+	{"foo", LangBash, `foo`},
+	{"bar $baz", LangBash, `'bar $baz'`},
+	{`"won't"`, LangBash, `"\"won't\""`},
+	{"~/home", LangBash, `'~/home'`},
+	{"#1304", LangBash, `'#1304'`},
+	{"name=value", LangBash, `'name=value'`},
+	{"for", LangBash, `'for'`},
+	{"glob-*", LangBash, `'glob-*'`},
+	{"invalid-\xe2'", LangBash, `$'invalid-\xe2\''`},
+	{"nonprint-\x0b\x1b", LangBash, `$'nonprint-\v\x1b'`},
+
+	{"", LangBash, `''`},
+	{"if", LangBash, `'if'`},
+	{"elif", LangBash, `'elif'`},
+	{"repeat", LangBash, `repeat`},
+	{"repeat", LangZsh, `'repeat'`},
+	{"end", LangBash, `end`},
+	{"end", LangZsh, `'end'`},
+	{"typeset", LangBash, `typeset`},
+	{"typeset", LangZsh, `typeset`},
+	{"a]b", LangBash, `'a]b'`},
+	{"a}b", LangBash, `'a}b'`},
+	{"\a", LangBash, `$'\a'`},
+	{"\b", LangBash, `$'\b'`},
+	{"\f", LangBash, `$'\f'`},
+	{"\n", LangBash, `$'\n'`},
+	{"\r", LangBash, `$'\r'`},
+	{"\t", LangBash, `$'\t'`},
+	{"\v", LangBash, `$'\v'`},
+	{"null\x00", LangBash, &QuoteError{4, quoteErrNull}},
+	{"posix\x1b", LangPOSIX, &QuoteError{5, quoteErrPOSIX}},
+	{"posix\n", LangPOSIX, &QuoteError{5, quoteErrPOSIX}},
+	{"mksh16\U00086199", LangMirBSDKorn, &QuoteError{6, quoteErrMksh}},
+	{"\x1b\x1caaa", LangBash, `$'\x1b\x1caaa'`},
+	{"\x1b\x1caaa", LangMirBSDKorn, `$'\x1b\x1c'$'aaa'`},
+	{"\xff\x00", LangBash, &QuoteError{1, quoteErrNull}},
+}
+
 func TestQuote(t *testing.T) {
 	t.Parallel()
-	tests := [...]struct {
-		str  string
-		lang LangVariant
-		want any
-	}{
-		{"", LangBash, `''`},
-		{"foo", LangBash, `foo`},
-		{"if", LangBash, `'if'`},
-		{"elif", LangBash, `'elif'`},
-		{"repeat", LangBash, `repeat`},
-		{"repeat", LangZsh, `'repeat'`},
-		{"end", LangBash, `end`},
-		{"end", LangZsh, `'end'`},
-		{"typeset", LangBash, `typeset`},
-		{"typeset", LangZsh, `typeset`},
-		{"a]b", LangBash, `'a]b'`},
-		{"a}b", LangBash, `'a}b'`},
-		{"\a", LangBash, `$'\a'`},
-		{"\b", LangBash, `$'\b'`},
-		{"\f", LangBash, `$'\f'`},
-		{"\n", LangBash, `$'\n'`},
-		{"\r", LangBash, `$'\r'`},
-		{"\t", LangBash, `$'\t'`},
-		{"\v", LangBash, `$'\v'`},
-		{"null\x00", LangBash, &QuoteError{4, quoteErrNull}},
-		{"posix\x1b", LangPOSIX, &QuoteError{5, quoteErrPOSIX}},
-		{"posix\n", LangPOSIX, &QuoteError{5, quoteErrPOSIX}},
-		{"mksh16\U00086199", LangMirBSDKorn, &QuoteError{6, quoteErrMksh}},
-		{"\x1b\x1caaa", LangBash, `$'\x1b\x1caaa'`},
-		{"\x1b\x1caaa", LangMirBSDKorn, `$'\x1b\x1c'$'aaa'`},
-		{"\xff\x00", LangBash, &QuoteError{1, quoteErrNull}},
-	}
-
-	for _, test := range tests {
+	for _, test := range quoteTests {
 		t.Run("", func(t *testing.T) {
 			t.Parallel()
 
