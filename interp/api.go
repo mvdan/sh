@@ -131,7 +131,12 @@ type Runner struct {
 	inLoop   bool
 	inFunc   bool
 	inSource bool
-	trap     *trapState // set while running a trap callback
+
+	// trapExit and trapErr are the commands set via the trap builtin
+	// for EXIT and ERR, if any.
+	trapExit, trapErr string
+
+	trap *trapState // set while running a trap callback
 
 	// callDepth counts the nested function calls and sourced files,
 	// and evalDepth the nested eval calls,
@@ -212,10 +217,6 @@ type Runner struct {
 	// disabledBuiltins holds the names turned off by `enable -n`, which are
 	// then looked up as external commands like bash does.
 	disabledBuiltins map[string]bool
-
-	// Fake signal callbacks
-	callbackErr  string
-	callbackExit string
 }
 
 // runnerBase is the part of a [Runner] which [Runner.Reset] keeps
@@ -1347,7 +1348,7 @@ func (r *Runner) Run(ctx context.Context, node syntax.Node) error {
 	// Running an entire file implies an exit; a statement or command
 	// only exits the shell via the exit builtin, errexit, and so on.
 	if _, ok := node.(*syntax.File); ok || r.exit.exiting {
-		r.trapCallback(ctx, r.callbackExit, "exit")
+		r.trapCallback(ctx, r.trapExit, "exit")
 		if len(r.keptFiles) > 0 {
 			r.closeKeptFiles()
 			r.stdin, r.stdout, r.stderr = r.origStdin, r.origStdout, r.origStderr
@@ -1474,7 +1475,7 @@ func (r *Runner) subshell(background bool) *Runner {
 	r2.Vars = make(map[string]expand.Variable)
 
 	if r.opts[optErrTrace] {
-		r2.callbackErr = r.callbackErr
+		r2.trapErr = r.trapErr
 	}
 	r2.dirStack = append(r2.dirBootstrap[:0], r.dirStack...)
 	r2.fillExpandConfig(r.ectx)

@@ -635,7 +635,7 @@ func (r *Runner) stmtSync(ctx context.Context, st *syntax.Stmt) {
 	r.jobStmt = 0
 	// Like Bash, only run the ERR trap if it was set before the command ran,
 	// and skip it for a background job's or pipeline element's own status.
-	errTrap := r.callbackErr != "" && job == 0
+	errTrap := r.trapErr != "" && job == 0
 	oldIn, oldOut, oldErr := r.stdin, r.stdout, r.stderr
 	n := len(r.holds)
 	defer func() { r.releaseHolds(n) }()
@@ -688,7 +688,7 @@ func (r *Runner) stmtSync(ctx context.Context, st *syntax.Stmt) {
 		// and errexit, unless it was exempt from them.
 	} else if !r.exit.ok() && !r.noErrExit {
 		if errTrap {
-			r.trapCallback(ctx, r.callbackErr, "error")
+			r.trapCallback(ctx, r.trapErr, "error")
 		}
 		// If the "errexit" option is set and a command failed, exit the shell. Exceptions:
 		//
@@ -1895,16 +1895,16 @@ func (r *Runner) call(ctx context.Context, pos syntax.Pos, args []string, temp *
 
 		// Without errtrace, the ERR trap is not inherited by functions,
 		// and it is restored afterward unless the function set a new one.
-		oldErr := r.callbackErr
+		oldErr := r.trapErr
 		errTrace := r.opts[optErrTrace]
 		if !errTrace {
-			r.callbackErr = ""
+			r.trapErr = ""
 		}
 
 		r.stmt(ctx, body)
 
-		if !errTrace && r.callbackErr == "" {
-			r.callbackErr = oldErr
+		if !errTrace && r.trapErr == "" {
+			r.trapErr = oldErr
 		}
 		r.writeEnv = origEnv
 

@@ -1118,11 +1118,11 @@ dispatch:
 		switch len(args) {
 		case 0:
 			// Print non-default signals
-			if r.callbackExit != "" {
-				r.outf("trap -- %q EXIT\n", r.callbackExit)
+			if r.trapExit != "" {
+				r.outf("trap -- %q EXIT\n", r.trapExit)
 			}
-			if r.callbackErr != "" {
-				r.outf("trap -- %q ERR\n", r.callbackErr)
+			if r.trapErr != "" {
+				r.outf("trap -- %q ERR\n", r.trapErr)
 			}
 		case 1:
 			// assume it's a signal, the default will be restored
@@ -1138,9 +1138,9 @@ dispatch:
 		for _, arg := range args {
 			switch arg {
 			case "ERR":
-				r.callbackErr = callback
+				r.trapErr = callback
 			case "EXIT":
-				r.callbackExit = callback
+				r.trapExit = callback
 			default:
 				return failf(2, "trap: %s: invalid signal specification\n", arg)
 			}
