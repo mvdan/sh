@@ -106,11 +106,6 @@ type Runner struct {
 
 	handlers
 
-	// execMiddlewares grows with calls to [ExecHandlers],
-	// and is used to construct execHandler when Reset is first called.
-	// The slice is needed to preserve the relative order of middlewares.
-	execMiddlewares []func(ExecHandlerFunc) ExecHandlerFunc
-
 	// holds are held by the statements being run here or by a parent;
 	// see [stmtHold]. Only a background subshell acquires its own.
 	holds []*stmtHold
@@ -261,6 +256,10 @@ type handlers struct {
 	statHandler      StatHandlerFunc
 	accessHandler    AccessHandlerFunc
 	procSubstHandler ProcSubstHandlerFunc
+
+	// execMiddlewares grows with calls to [ExecHandlers], which rebuild
+	// execHandler from it so that the middlewares keep their relative order.
+	execMiddlewares []func(ExecHandlerFunc) ExecHandlerFunc
 
 	// execHandlerIsDefault records whether execHandler is [DefaultExecHandler]
 	// with no middleware, in which case background statements can expect it
@@ -468,6 +467,7 @@ func New(opts ...RunnerOption) (*Runner, error) {
 	r := &Runner{
 		usedNew: true,
 		handlers: handlers{
+			execHandler:          DefaultExecHandler(2 * time.Second),
 			execHandlerIsDefault: true,
 			openHandler:          DefaultOpenHandler(),
 			readDirHandler:       DefaultReadDirHandler2(),
@@ -743,12 +743,16 @@ func CallHandler(f CallHandlerFunc) RunnerOption {
 
 // ExecHandler sets one command execution handler,
 // which replaces [DefaultExecHandler](2 * time.Second).
+// It cannot be combined with [ExecHandlers].
 //
 // Deprecated: use [ExecHandlers] instead, which allows chaining handlers more easily
 // like middleware functions. To replace the default handler like this option does,
 // use a middleware which returns f without calling "next".
 func ExecHandler(f ExecHandlerFunc) RunnerOption {
 	return func(r *Runner) error {
+		if len(r.execMiddlewares) > 0 {
+			panic(mixedExecHandlers)
+		}
 		r.execHandlerIsDefault = false
 		r.execHandler = f
 		return nil
@@ -777,11 +781,26 @@ func ExecHandler(f ExecHandlerFunc) RunnerOption {
 // after calling "next"; it can pass "next" other streams via [WithHandlerContext].
 func ExecHandlers(middlewares ...func(next ExecHandlerFunc) ExecHandlerFunc) RunnerOption {
 	return func(r *Runner) error {
+		if len(middlewares) == 0 {
+			return nil
+		}
+		if !r.execHandlerIsDefault && len(r.execMiddlewares) == 0 {
+			panic(mixedExecHandlers)
+		}
 		r.execHandlerIsDefault = false
-		r.execMiddlewares = append(r.execMiddlewares, middlewares...)
+		// Copy the slice, as subshells share it.
+		r.execMiddlewares = slices.Concat(r.execMiddlewares, middlewares)
+		// Middlewares are chained from first to last, and each can call the
+		// next in the chain, so we need to construct the chain backwards.
+		r.execHandler = DefaultExecHandler(2 * time.Second)
+		for _, mw := range slices.Backward(r.execMiddlewares) {
+			r.execHandler = mw(r.execHandler)
+		}
 		return nil
 	}
 }
+
+const mixedExecHandlers = "interp.ExecHandler should be replaced with interp.ExecHandlers, not mixed"
 
 // OpenHandler sets file open handler. See [OpenHandlerFunc] for more info.
 func OpenHandler(f OpenHandlerFunc) RunnerOption {
@@ -1123,17 +1142,6 @@ func (r *Runner) Reset() {
 		r.origStdout = r.stdout
 		r.origStderr = r.stderr
 
-		if r.execHandler != nil && len(r.execMiddlewares) > 0 {
-			panic("interp.ExecHandler should be replaced with interp.ExecHandlers, not mixed")
-		}
-		if r.execHandler == nil {
-			r.execHandler = DefaultExecHandler(2 * time.Second)
-		}
-		// Middlewares are chained from first to last, and each can call the
-		// next in the chain, so we need to construct the chain backwards.
-		for _, mw := range slices.Backward(r.execMiddlewares) {
-			r.execHandler = mw(r.execHandler)
-		}
 		// Fill tempDir; only need to do this once given that Env will not change.
 		if dir := r.Env.Get("TMPDIR").String(); filepath.IsAbs(dir) {
 			r.tempDir = dir

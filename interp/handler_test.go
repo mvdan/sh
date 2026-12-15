@@ -810,7 +810,7 @@ func TestExecHandlersAppend(t *testing.T) {
 				record("last")(r)
 				return r
 			},
-			want: []string{"first"}, // the late middleware is ignored
+			want: []string{"first", "last"},
 		},
 		{
 			name: "Subshell",
@@ -819,7 +819,7 @@ func TestExecHandlersAppend(t *testing.T) {
 				record("last")(r2)
 				return r2
 			},
-			want: []string{"first"}, // the late middleware is ignored
+			want: []string{"first", "last"},
 		},
 		{
 			name: "SubshellParent",
