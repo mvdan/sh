@@ -2150,6 +2150,20 @@ func TestPrintSingleLine(t *testing.T) {
 			"<<-EOF\n\t$(a\n\tb)\nEOF",
 			"<<-EOF\n\t$(a; b)\nEOF",
 		},
+		// The bodies of heredocs within a substitution
+		// are dropped or moved after it.
+		{
+			"f <<-A\n\ta $(\n\t\tg <<-B\n\t\t\tb1\n\t\t\tb2\n\t\tB\n\t)\nA",
+			"f <<-A\n\ta $(g <<-B)\nA",
+		},
+		{
+			"x <<-A\n\t$(cat <<-B\n\tfoo\n\tB\n\t)\nA\nfoo",
+			"x <<-A; foo\n\t$(cat <<-B)\nA",
+		},
+		{
+			"echo $(cat <<EOF\nfoo\nEOF\n); bar",
+			"echo $(cat <<EOF); bar\nfoo\nEOF",
+		},
 	}
 	parser := NewParser(KeepComments(true))
 	printer := NewPrinter(SingleLine(true))
