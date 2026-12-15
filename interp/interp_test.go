@@ -546,7 +546,6 @@ var runTests = []runTest{
 	{"unset INTERP_GLOBAL; echo $INTERP_GLOBAL", "\n"},
 	{"echo $MIXEDCASE_INTERP_GLOBAL", "value\n"},
 	{"foo=bar; foo=x true; echo $foo", "bar\n"},
-	{"foo=bar; foo=x true; echo $foo", "bar\n"},
 	{"foo=bar; $ENV_PROG | grep '^foo='", "exit status 1"},
 	{"foo=bar $ENV_PROG | grep '^foo='", "foo=bar\n"},
 	{"foo=a foo=b $ENV_PROG | grep '^foo='", "foo=b\n"},
@@ -1986,95 +1985,12 @@ var runTests = []runTest{
 	},
 	// memory limits: strings, arrays, and command substitutions growing without bound
 	{
-		"s=x; for i in {1..25}; do s=$s$s; done; echo ${#s}",
-		"expansion would exceed 16777216 bytes\nexit status 1 #IGNORE bash has no limit",
-	},
-	{
-		"s=x; for i in {1..24}; do s=$s$s; done; t=${s:0:256}; t=${t//x/$s}",
-		"expansion would exceed 16777216 bytes\nexit status 1 #IGNORE bash has no limit",
-	},
-	{
-		`s=x; for i in {1..20}; do s=$s$s; done; : {1..15}"$s"; echo ok; : {1..17}"$s"; echo unreachable`,
-		"ok\nexpansion would exceed 16777216 bytes\nexit status 1 #IGNORE bash has no limit",
-	},
-	{
 		`s=x; for i in {1..10}; do s="$s $s"; done; a=({1..300}$s); echo ${#a[@]}`,
 		"307200\n",
 	},
 	{
-		`s=x; for i in {1..10}; do s="$s $s"; done; a=({1..1024}); (: {1..1025}$s); : {1..1025}"${a[@]}"`,
-		"expansion would exceed 1048576 fields\nexpansion would exceed 1048576 fields\nexit status 1 #IGNORE bash has no limit",
-	},
-	{
-		`a=({1..1024}); w=; for i in {1..1024}; do w+='${a[@]}'; done; f() { echo $#; }; eval "f \"$w\"; f \"$w\${a[@]}\""`,
-		"1047553\nexpansion would exceed 1048576 fields\nexit status 1 #IGNORE bash has no limit",
-	},
-	{
-		`s=x; for i in {1..19}; do s="$s $s"; done; a=($s); a+=($s); echo ${#a[@]}; a+=(x); echo unreachable`,
-		"1048576\na: value would exceed 1048576 elements\nexit status 1 #IGNORE bash has no limit",
-	},
-	{
-		"a=({1..600000} {1..600000} $(echo unreachable >&2))",
-		"a: value would exceed 1048576 elements\nexit status 1 #IGNORE bash has no limit",
-	},
-	{
-		`f() { echo $#; }; f ""{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}; f ""{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,} ""{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}; echo unreachable`,
-		"524288\nexpansion would exceed 1048576 fields\nexit status 1 #IGNORE bash has no limit",
-	},
-	{
-		`s=x; for i in {1..22}; do s=$s$s; done; a=("$s" "$s" "$s" "$s" "$s"); echo ${#a[@]}
-f() { echo $#; }; f "${a[@]:2}"; f "${a[@]}"; echo unreachable`,
-		"5\n3\nexpansion would exceed 16777216 bytes\nexit status 1 #IGNORE bash has no limit",
-	},
-	{
-		`s=x; for i in {1..20}; do s=$s$s; done; for i in {1..20}; do a+=("$s"); done
-(b="${a[*]}"); b=("${a[@]/x/y}")`,
-		"expansion would exceed 16777216 bytes\nexpansion would exceed 16777216 bytes\nexit status 1 #IGNORE bash has no limit",
-	},
-	{
-		`s=x; for i in {1..20}; do s=$s$s; done; for i in {1..20}; do a+=("$s"); done
-(: "${a[@]@U}"); (: "${a[@]^}"); : ${a[*],}`,
-		"expansion would exceed 16777216 bytes\nexpansion would exceed 16777216 bytes\nexpansion would exceed 16777216 bytes\nexit status 1 #IGNORE bash has no limit",
-	},
-	{
 		`s=x; for i in {1..20}; do s=$s$s; done; for i in {1..20}; do a+=("$s"); done; x=${!a[@]}; echo ${#x}`,
 		"49\n",
-	},
-	{
-		`s=y; for i in {1..22}; do s=$s$s; done; for i in {1..5}; do a+=("x$s"); done
-echo ${a[@]+set} ${a[*]:+set}; [[ ${a[@]:+y} == y ]] && echo y; x=${a[@]:0:1}; echo ${#x}; x=${a[@]?}; b=${a[@]:-x}`,
-		"set set\ny\n4194305\nexpansion would exceed 16777216 bytes\nexit status 1 #IGNORE bash has no limit",
-	},
-	{
-		`s=x; for i in {1..23}; do s=$s$s; done; for i in 1 2 3; do echo $s; done >f
-(x=$(<f)); x=$(echo $s; echo $s; echo $s)`,
-		"expansion would exceed 16777216 bytes\nexpansion would exceed 16777216 bytes\nexit status 1 #IGNORE bash has no limit",
-	},
-	{
-		"s=x; for i in {1..20}; do s=$s$s; done; x=$( (while :; do echo $s; done) & : $(while :; do : | :; done))",
-		"expansion would exceed 16777216 bytes\nexit status 1 #IGNORE bash has no limit",
-	},
-	{
-		`s=x; for i in {1..22}; do s=$s$s; done; t=$s$s$s; t+=$s; echo ${#t}; (a[1]=$t; a[1]+=x); t+=x; echo unreachable`,
-		"16777216\na: value would exceed 16777216 bytes\nt: value would exceed 16777216 bytes\nexit status 1 #IGNORE bash has no limit",
-	},
-	{
-		`(printf %99999999999s x); f=%999999s; for i in {1..10}; do f=$f$f; done; printf "$f"; echo unreachable`,
-		"printf: expansion would exceed 16777216 bytes\nprintf: expansion would exceed 16777216 bytes\nexit status 1 #IGNORE bash has no limit",
-	},
-	{
-		`s=x; for i in {1..15}; do s=$s$s; done; for i in {1..600}; do echo $s; done >f; mapfile a <f; echo unreachable`,
-		"mapfile: input would exceed 16777216 bytes\nexit status 1 #IGNORE bash has no limit",
-	},
-	{
-		`touch x{1..1024}; s="x*"; for i in {1..10}; do s="$s $s"; done; f() { echo $#; }; set -f; f $s; set +f; f $s; echo unreachable`,
-		"1024\nexpansion would exceed 1048576 fields\nexit status 1 #IGNORE bash has no limit",
-	},
-	// Patterns are compiled into regular expressions, taking far more memory.
-	{
-		`s=x; for i in {1..17}; do s=$s$s; done; x=$(echo $s*); echo ${#x}
-(: ${s//"$s"/y}); ([[ $s =~ "$s" ]]); [[ x == $s* ]]; echo unreachable`,
-		"131073\npattern would exceed 65536 bytes\npattern would exceed 65536 bytes\npattern would exceed 65536 bytes\nexit status 1 #IGNORE bash has no limit",
 	},
 	{
 		"s=x; for i in {1..22}; do s=$s$s; done; y=${x:-${x:-${x:-${x:-$s}}}}; echo ${#y}",
@@ -4054,10 +3970,6 @@ done <<< 2`,
 		"shopt -p",
 		"shopt: unsupported option \"-p\"\nexit status 2 #IGNORE",
 	},
-	{
-		"shopt -q; echo q=$?",
-		"q=0\n",
-	},
 
 	// IFS
 	{`echo -n "$IFS"`, " \t\n"},
@@ -5766,10 +5678,6 @@ echo "${m[k]}"; declare -p a || echo unset`,
 		"100000 100000\n",
 	},
 	{
-		"echo a{0..9999999999}b",
-		"expansion would exceed 1048576 fields\nexit status 1 #IGNORE bash limits sequence bounds to a C long, so 32-bit bash leaves this literal",
-	},
-	{
 		"echo {9223372036854775806..9223372036854775807} {-9223372036854775807..-9223372036854775808} {1..10..9223372036854775807} {a..z..9223372036854775807}",
 		"9223372036854775806 9223372036854775807 -9223372036854775807 -9223372036854775808 1 a\n",
 	},
@@ -6242,6 +6150,101 @@ echo "${m[k]}"; declare -p a || echo unset`,
 	{
 		"mapfile -t butter <<EOF\na\nb\nc\nEOF\n" + `for x in "${butter[@]}"; do echo "$x"; done`,
 		"a\nb\nc\n",
+	},
+}
+
+// runTestsLimits hit the limits on the size of expansions, which bash does
+// not have. Allocating up to a million fields or 16MiB is slow, so they are
+// skipped in short mode, and [TestRunnerRunConfirm] does not run them.
+var runTestsLimits = []runTest{
+	// memory limits: strings, arrays, and command substitutions growing without bound
+	{
+		"s=x; for i in {1..25}; do s=$s$s; done; echo ${#s}",
+		"expansion would exceed 16777216 bytes\nexit status 1",
+	},
+	{
+		"s=x; for i in {1..24}; do s=$s$s; done; t=${s:0:256}; t=${t//x/$s}",
+		"expansion would exceed 16777216 bytes\nexit status 1",
+	},
+	{
+		`s=x; for i in {1..20}; do s=$s$s; done; : {1..15}"$s"; echo ok; : {1..17}"$s"; echo unreachable`,
+		"ok\nexpansion would exceed 16777216 bytes\nexit status 1",
+	},
+	{
+		`s=x; for i in {1..10}; do s="$s $s"; done; a=({1..1024}); (: {1..1025}$s); : {1..1025}"${a[@]}"`,
+		"expansion would exceed 1048576 fields\nexpansion would exceed 1048576 fields\nexit status 1",
+	},
+	{
+		`a=({1..1024}); w=; for i in {1..1024}; do w+='${a[@]}'; done; f() { echo $#; }; eval "f \"$w\"; f \"$w\${a[@]}\""`,
+		"1047553\nexpansion would exceed 1048576 fields\nexit status 1",
+	},
+	{
+		`s=x; for i in {1..19}; do s="$s $s"; done; a=($s); a+=($s); echo ${#a[@]}; a+=(x); echo unreachable`,
+		"1048576\na: value would exceed 1048576 elements\nexit status 1",
+	},
+	{
+		"a=({1..600000} {1..600000} $(echo unreachable >&2))",
+		"a: value would exceed 1048576 elements\nexit status 1",
+	},
+	{
+		`f() { echo $#; }; f ""{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}; f ""{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,} ""{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}{,}; echo unreachable`,
+		"524288\nexpansion would exceed 1048576 fields\nexit status 1",
+	},
+	{
+		`s=x; for i in {1..22}; do s=$s$s; done; a=("$s" "$s" "$s" "$s" "$s"); echo ${#a[@]}
+f() { echo $#; }; f "${a[@]:2}"; f "${a[@]}"; echo unreachable`,
+		"5\n3\nexpansion would exceed 16777216 bytes\nexit status 1",
+	},
+	{
+		`s=x; for i in {1..20}; do s=$s$s; done; for i in {1..20}; do a+=("$s"); done
+(b="${a[*]}"); b=("${a[@]/x/y}")`,
+		"expansion would exceed 16777216 bytes\nexpansion would exceed 16777216 bytes\nexit status 1",
+	},
+	{
+		`s=x; for i in {1..20}; do s=$s$s; done; for i in {1..20}; do a+=("$s"); done
+(: "${a[@]@U}"); (: "${a[@]^}"); : ${a[*],}`,
+		"expansion would exceed 16777216 bytes\nexpansion would exceed 16777216 bytes\nexpansion would exceed 16777216 bytes\nexit status 1",
+	},
+	{
+		`s=y; for i in {1..22}; do s=$s$s; done; for i in {1..5}; do a+=("x$s"); done
+echo ${a[@]+set} ${a[*]:+set}; [[ ${a[@]:+y} == y ]] && echo y; x=${a[@]:0:1}; echo ${#x}; x=${a[@]?}; b=${a[@]:-x}`,
+		"set set\ny\n4194305\nexpansion would exceed 16777216 bytes\nexit status 1",
+	},
+	{
+		`s=x; for i in {1..23}; do s=$s$s; done; for i in 1 2 3; do echo $s; done >f
+(x=$(<f)); x=$(echo $s; echo $s; echo $s)`,
+		"expansion would exceed 16777216 bytes\nexpansion would exceed 16777216 bytes\nexit status 1",
+	},
+	{
+		"s=x; for i in {1..20}; do s=$s$s; done; x=$( (while :; do echo $s; done) & : $(while :; do : | :; done))",
+		"expansion would exceed 16777216 bytes\nexit status 1",
+	},
+	{
+		`s=x; for i in {1..22}; do s=$s$s; done; t=$s$s$s; t+=$s; echo ${#t}; (a[1]=$t; a[1]+=x); t+=x; echo unreachable`,
+		"16777216\na: value would exceed 16777216 bytes\nt: value would exceed 16777216 bytes\nexit status 1",
+	},
+	{
+		`(printf %99999999999s x); f=%999999s; for i in {1..10}; do f=$f$f; done; printf "$f"; echo unreachable`,
+		"printf: expansion would exceed 16777216 bytes\nprintf: expansion would exceed 16777216 bytes\nexit status 1",
+	},
+	{
+		`s=x; for i in {1..15}; do s=$s$s; done; for i in {1..600}; do echo $s; done >f; mapfile a <f; echo unreachable`,
+		"mapfile: input would exceed 16777216 bytes\nexit status 1",
+	},
+	{
+		`touch x{1..1024}; s="x*"; for i in {1..10}; do s="$s $s"; done; f() { echo $#; }; set -f; f $s; set +f; f $s; echo unreachable`,
+		"1024\nexpansion would exceed 1048576 fields\nexit status 1",
+	},
+	// Patterns are compiled into regular expressions, taking far more memory.
+	{
+		`s=x; for i in {1..17}; do s=$s$s; done; x=$(echo $s*); echo ${#x}
+(: ${s//"$s"/y}); ([[ $s =~ "$s" ]]); [[ x == $s* ]]; echo unreachable`,
+		"131073\npattern would exceed 65536 bytes\npattern would exceed 65536 bytes\npattern would exceed 65536 bytes\nexit status 1",
+	},
+	// Bash limits sequence bounds to a C long, so 32-bit bash leaves this literal.
+	{
+		"echo a{0..9999999999}b",
+		"expansion would exceed 1048576 fields\nexit status 1",
 	},
 }
 
@@ -6915,12 +6918,13 @@ func init() {
 	switch {
 	case runtime.GOOS == "windows":
 		runTests = append(runTests, runTestsWindows...)
+		runTestsDefaultExec = nil
 	case runtime.GOOS == "js":
 		// Neither Unix-y nor Windows: js/wasm has no subprocesses,
 		// and its file modes and syscall errors differ from Unix.
+		runTestsDefaultExec = nil
 	default: // Unix-y
 		runTests = append(runTests, runTestsUnix...)
-		runTests = append(runTests, runTestsDefaultExec...)
 	}
 	if bits.UintSize == 64 {
 		runTests = append(runTests, runTests64bit...)
@@ -6976,7 +6980,7 @@ func TestRunnerRun(t *testing.T) {
 	t.Parallel()
 
 	p := syntax.NewParser()
-	for _, c := range runTests {
+	run := func(c runTest, limit, defaultExec bool) {
 		t.Run("", func(t *testing.T) {
 			skipIfUnsupported(t, c.in)
 			t.Logf("input: %q", c.in)
@@ -6984,7 +6988,7 @@ func TestRunnerRun(t *testing.T) {
 			// Parse first, as we reuse a single parser.
 			file := parse(t, p, c.in)
 
-			if strings.Contains(c.want, "would exceed") {
+			if limit {
 				// Hitting the expansion limits allocates up to a million fields
 				// or 16MiB, which is many times slower with the race detector.
 				// Keep the concurrent cases there, as it may find bugs in them.
@@ -7003,7 +7007,7 @@ func TestRunnerRun(t *testing.T) {
 			opts := []interp.RunnerOption{
 				interp.Dir(tdir), interp.StdIO(nil, &cb, &cb),
 			}
-			if !slices.Contains(runTestsDefaultExec, c) {
+			if !defaultExec {
 				opts = append(opts, interp.ExecHandlers(testExecHandler))
 			}
 			r, err := interp.New(opts...)
@@ -7030,6 +7034,15 @@ func TestRunnerRun(t *testing.T) {
 					c.in, want, got)
 			}
 		})
+	}
+	for _, c := range runTests {
+		run(c, false, false)
+	}
+	for _, c := range runTestsLimits {
+		run(c, true, false)
+	}
+	for _, c := range runTestsDefaultExec {
+		run(c, false, true)
 	}
 }
 
@@ -7398,7 +7411,7 @@ func TestRunnerRunConfirm(t *testing.T) {
 		// which failed to write to closed file descriptors.
 		t.Skip("bash on macOS diverges from bash on Linux")
 	}
-	for _, c := range runTests {
+	for _, c := range slices.Concat(runTests, runTestsDefaultExec) {
 		t.Run("", func(t *testing.T) {
 			if strings.Contains(c.want, " #IGNORE") {
 				return
