@@ -78,9 +78,6 @@ type Runner struct {
 	// absolute path. It can only be set via [Dir].
 	Dir string
 
-	// tempDir is either $TMPDIR from [Runner.Env], or [os.TempDir].
-	tempDir string
-
 	// umask is the file mode creation mask, as set by the umask builtin.
 	// It starts at 022 regardless of the process umask, which the kernel
 	// still applies on top, and only affects files created by redirections,
@@ -104,15 +101,11 @@ type Runner struct {
 	// with a parent shell; see [Runner.subshell].
 	sharedFuncs, sharedAlias bool
 
-	handlers
+	runnerBase
 
 	// holds are held by the statements being run here or by a parent;
 	// see [stmtHold]. Only a background subshell acquires its own.
 	holds []*stmtHold
-
-	// procSubsts tracks this runner's active process substitutions;
-	// see [procSubstRegistry]. It must be non-nil.
-	procSubsts *procSubstRegistry
 
 	stdin  stdinFile // e.g. the read end of a pipe
 	stdout io.Writer
@@ -125,8 +118,6 @@ type Runner struct {
 	// used so that Reset is automatically called when running any program
 	// or node for the first time on a Runner.
 	didReset bool
-
-	usedNew bool
 
 	filename string // only if Node was a File
 
@@ -177,17 +168,6 @@ type Runner struct {
 	// subshells do not share nor inherit the background PIDs they can wait for.
 	bgProcs []bgProc
 
-	// bgJobs counts the goroutines for background shells and process
-	// substitutions, which may outlive [Runner.Run]; see [Runner.WaitBackground].
-	// Copies made via [Runner.Subshell] have their own, as they may start
-	// jobs while this runner waits, and so does a job, to wait for the jobs
-	// started within it. It must be non-nil.
-	bgJobs *sync.WaitGroup
-
-	// jobsCtx, when non-nil, is the context which ends background jobs
-	// instead of the one given to Run; see [BackgroundContext].
-	jobsCtx context.Context
-
 	// pipeProcSubsts holds the done channels of the process substitutions
 	// started by the last command of a pipeline, which runs in a subshell.
 	// They are not jobs of this shell, but a plain wait still waits for them.
@@ -211,13 +191,6 @@ type Runner struct {
 	cmdSubst *cmdSubstWriter
 
 	opts runnerOpts
-
-	origDir    string
-	origParams []string
-	origOpts   runnerOpts
-	origStdin  stdinFile
-	origStdout io.Writer
-	origStderr io.Writer
 
 	// Most scripts don't use pushd/popd, so make space for the initial PWD
 	// without requiring an extra allocation.
@@ -243,6 +216,41 @@ type Runner struct {
 	// Fake signal callbacks
 	callbackErr  string
 	callbackExit string
+}
+
+// runnerBase is the part of a [Runner] which [Runner.Reset] keeps
+// and which subshells copy.
+type runnerBase struct {
+	handlers
+
+	// tempDir is either $TMPDIR from [Runner.Env], or [os.TempDir].
+	tempDir string
+
+	// procSubsts tracks this runner's active process substitutions;
+	// see [procSubstRegistry]. It must be non-nil.
+	procSubsts *procSubstRegistry
+
+	// bgJobs counts the goroutines for background shells and process
+	// substitutions, which may outlive [Runner.Run]; see [Runner.WaitBackground].
+	// Copies made via [Runner.Subshell] have their own, as they may start
+	// jobs while this runner waits, and so does a job, to wait for the jobs
+	// started within it. It must be non-nil.
+	bgJobs *sync.WaitGroup
+
+	// jobsCtx, when non-nil, is the context which ends background jobs
+	// instead of the one given to Run; see [BackgroundContext].
+	jobsCtx context.Context
+
+	// The state recorded by the first reset, which later resets go back to.
+	// Run and process substitutions also use the original streams.
+	origDir    string
+	origParams []string
+	origOpts   runnerOpts
+	origStdin  stdinFile
+	origStdout io.Writer
+	origStderr io.Writer
+
+	usedNew bool
 }
 
 // handlers are the handler functions of a [Runner],
@@ -465,18 +473,20 @@ func (a alias) String() string {
 // standard output writer means that the output will be discarded.
 func New(opts ...RunnerOption) (*Runner, error) {
 	r := &Runner{
-		usedNew: true,
-		handlers: handlers{
-			execHandler:          DefaultExecHandler(2 * time.Second),
-			execHandlerIsDefault: true,
-			openHandler:          DefaultOpenHandler(),
-			readDirHandler:       DefaultReadDirHandler2(),
-			statHandler:          DefaultStatHandler(),
-			accessHandler:        DefaultAccessHandler(),
-			procSubstHandler:     DefaultProcSubstHandler(),
+		runnerBase: runnerBase{
+			handlers: handlers{
+				execHandler:          DefaultExecHandler(2 * time.Second),
+				execHandlerIsDefault: true,
+				openHandler:          DefaultOpenHandler(),
+				readDirHandler:       DefaultReadDirHandler2(),
+				statHandler:          DefaultStatHandler(),
+				accessHandler:        DefaultAccessHandler(),
+				procSubstHandler:     DefaultProcSubstHandler(),
+			},
+			procSubsts: &procSubstRegistry{},
+			bgJobs:     new(sync.WaitGroup),
+			usedNew:    true,
 		},
-		procSubsts: &procSubstRegistry{},
-		bgJobs:     new(sync.WaitGroup),
 
 		// Options like Params("-o") may print before StdIO is applied.
 		stdout: io.Discard,
@@ -1154,12 +1164,8 @@ func (r *Runner) Reset() {
 	// reset the internal state
 	*r = Runner{
 		Env:        r.Env,
-		tempDir:    r.tempDir,
+		runnerBase: r.runnerBase,
 		umask:      0o022,
-		handlers:   r.handlers,
-		procSubsts: r.procSubsts,
-		bgJobs:     r.bgJobs,
-		jobsCtx:    r.jobsCtx,
 		holds:      r.holds, // only set mid-statement, for a nested shell
 
 		// These can be set by functions like [Dir] or [Params], but
@@ -1172,18 +1178,10 @@ func (r *Runner) Reset() {
 		stdout: r.origStdout,
 		stderr: r.origStderr,
 
-		origDir:    r.origDir,
-		origParams: r.origParams,
-		origOpts:   r.origOpts,
-		origStdin:  r.origStdin,
-		origStdout: r.origStdout,
-		origStderr: r.origStderr,
-
 		// emptied below, to reuse the space
 		Vars: r.Vars,
 
 		dirStack: r.dirStack[:0],
-		usedNew:  r.usedNew,
 	}
 	// Ensure we stop referencing any pointers before we reuse bgProcs.
 	clear(r.bgProcs)
@@ -1441,14 +1439,10 @@ func (r *Runner) subshell(background bool) *Runner {
 	// sensitive ones like [errgroup.Group], and to do deep copies of slices.
 	r2 := &Runner{
 		Env:        r.Env,
+		runnerBase: r.runnerBase,
 		Dir:        r.Dir,
-		tempDir:    r.tempDir,
 		umask:      r.umask,
 		Params:     r.Params,
-		handlers:   r.handlers,
-		procSubsts: r.procSubsts,
-		bgJobs:     r.bgJobs,
-		jobsCtx:    r.jobsCtx,
 		stdin:      r.stdin,
 		stdout:     r.stdout,
 		stderr:     r.stderr,
@@ -1456,7 +1450,6 @@ func (r *Runner) subshell(background bool) *Runner {
 		inFunc:     r.inFunc,
 		inSource:   r.inSource,
 		opts:       r.opts,
-		usedNew:    r.usedNew,
 		exit:       r.exit,
 		lastExit:   r.lastExit,
 		callDepth:  r.callDepth,
@@ -1464,15 +1457,6 @@ func (r *Runner) subshell(background bool) *Runner {
 		stmtDepth:  r.stmtDepth,
 		holds:      r.inheritedHolds(),
 		cmdSubst:   r.cmdSubst,
-
-		// Used by Reset, by Run after redirections by the exec builtin,
-		// and by process substitutions.
-		origDir:    r.origDir,
-		origParams: r.origParams,
-		origOpts:   r.origOpts,
-		origStdin:  r.origStdin,
-		origStdout: r.origStdout,
-		origStderr: r.origStderr,
 	}
 	// Variables, funcs, and aliases might be modified. A subshell which
 	// does not run alongside the parent shell only copies them once it
