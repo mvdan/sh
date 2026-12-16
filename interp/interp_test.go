@@ -233,17 +233,17 @@ var runTests = []runTest{
 	{"help -sm true", "NAME\n    true - Return a successful result.\n\nSYNOPSIS\n    true\n\nDESCRIPTION\n    Return a successful result.\n\n #IGNORE bash prints a longer description"},
 	{"help -s ec*", "echo: echo [-neE] [arg ...]\n #IGNORE bash prints a `Shell commands matching keyword' header"},
 	{"help nosuchthing", "help: no help topics match `nosuchthing'.  Try `help help'.\nexit status 1 #IGNORE bash also suggests man and info"},
-	{"help -q", "help: -q: invalid option\nhelp: usage: help [-dms] [pattern ...]\nexit status 2 #IGNORE bash prefixes its errors with `bash: line N:'"},
+	{"help -q", "help: -q: invalid option\nhelp: usage: help [-dms] [pattern ...]\nexit status 2"},
 	// a builtin we recognize but do not implement is starred, so that help is
 	// an honest statement of what this shell can do
 	{"help -s ulimit", "ulimit: ulimit [-SHabcdefiklmnpqrstuvxPRT] [limit]\n"},
 	{"help ulimit", "ulimit: ulimit [-SHabcdefiklmnpqrstuvxPRT] [limit]\n    Modify or display shell resource limits.\n    (recognized by this shell but not implemented)\n\n #IGNORE bash implements ulimit"},
 
 	// times
-	{"times", "0m0.000s 0m0.000s\n0m0.000s 0m0.000s\n #IGNORE we report zeros; bash reports real CPU time"},
+	{"times", "0m0.000s 0m0.000s\n0m0.000s 0m0.000s\n #SKIP we report zeros; bash reports real CPU time, which may happen to be zero"},
 
 	// umask
-	{"umask", "0022\n #IGNORE bash starts from the process umask"},
+	{"umask", "0022\n #SKIP bash starts from the process umask"},
 	{"umask 022; umask", "0022\n"},
 	{"umask 022; umask -S", "u=rwx,g=rx,o=rx\n"},
 	{"umask 022; umask -p", "umask 0022\n"},
@@ -272,7 +272,7 @@ var runTests = []runTest{
 
 	// A lone dash is an operand rather than an invalid option.
 	{"umask -; echo $?", "0\n"},
-	{"type -", "type: -: not found\nexit status 1 #JUSTERR"},
+	{"type -", "type: -: not found\nexit status 1"},
 	{"jobs -", "jobs: -: no such job\nexit status 1 #JUSTERR"},
 	{"shopt -", "shopt: invalid option name \"-\"\nexit status 1 #JUSTERR"},
 	{"trap 'echo x' EXIT; trap - EXIT", ""},
@@ -280,8 +280,8 @@ var runTests = []runTest{
 	{"set -- + a; echo \"$@\"", "+ a\n"},
 	{"set -- x; set -; echo \"$@\"", "x\n"},
 	{"set - -e x; printf '<%s>' \"$@\"", "<-e><x>"},
-	{"declare -x - a", "declare: `-': not a valid identifier\nexit status 1 #JUSTERR"},
-	{"declare +", "declare: `+': not a valid identifier\nexit status 1 #JUSTERR"},
+	{"declare -x - a", "declare: `-': not a valid identifier\nexit status 1"},
+	{"declare +", "declare: `+': not a valid identifier\nexit status 1"},
 
 	// exit status codes
 	{"exit 1", "exit status 1"},
@@ -306,7 +306,7 @@ var runTests = []runTest{
 	{"continue", "continue is only useful in a loop\n #JUSTERR"},
 	{"cd a b", "usage: cd [dir]\nexit status 2 #JUSTERR"},
 	{"shift a", "usage: shift [n]\nexit status 2 #JUSTERR"},
-	{"set -- a b; shift -1; echo $? $@", "shift: -1: shift count out of range\n1 a b\n #JUSTERR"},
+	{"set -- a b; shift -1; echo $? $@", "shift: -1: shift count out of range\n1 a b\n"},
 	// Shifting past the end fails silently, leaving the parameters alone.
 	{"set -- a b; shift 5; echo $? $#; shift 2; echo $? $#; shift; echo $? $#", "1 2\n0 0\n1 0\n"},
 	{
@@ -342,9 +342,9 @@ var runTests = []runTest{
 
 	// we don't need to follow bash error strings
 	{"exit a", "invalid exit status code: \"a\"\nexit status 2 #JUSTERR"},
-	{"exit 1 2", "exit: too many arguments\nexit status 2 #JUSTERR"},
+	{"exit 1 2", "exit: too many arguments\nexit status 2"},
 	{"f() { return a; }; f", "invalid return status code: \"a\"\nexit status 2 #JUSTERR"},
-	{"exit 1 2\necho next $?", "exit: too many arguments\nnext 2\n #JUSTERR"},
+	{"exit 1 2\necho next $?", "exit: too many arguments\nnext 2\n"},
 	{"exit 1 2; echo same\necho next $?", "exit: too many arguments\nsame\nnext 0\n #IGNORE bash abandons the current command list"},
 	{"f() { return 1 2; echo in; }; f\necho next $?", "return: too many arguments\nin\nnext 0\n #IGNORE bash abandons the current command list"},
 	{"return 1 2; echo same\necho next $?", "return: can only `return' from a function or sourced script\nsame\nnext 0\n #IGNORE bash abandons the current command list"},
@@ -369,7 +369,7 @@ var runTests = []runTest{
 	{"printf foo", "foo"},
 	{"printf %%", "%"},
 	{"printf %", "missing format char\nexit status 1 #JUSTERR"},
-	{"printf %; echo foo", "missing format char\nfoo\n #IGNORE"},
+	{"printf %; echo foo", "missing format char\nfoo\n #JUSTERR"},
 	{"printf %1", "missing format char\nexit status 1 #JUSTERR"},
 	{"printf %+", "missing format char\nexit status 1 #JUSTERR"},
 	{"printf %B foo", "invalid format char: B\nexit status 1 #JUSTERR"},
@@ -486,7 +486,7 @@ var runTests = []runTest{
 	},
 	{
 		"echo $(GOSH_CMD=foo_null_bar $GOSH_PROG)",
-		"foobar\n #IGNORE",
+		"foobar\n #IGNORE bash prints a warning to stderr",
 	},
 
 	// escaped chars
@@ -615,7 +615,7 @@ var runTests = []runTest{
 	{"case $- in *e*) echo yes ;; *) echo no ;; esac", "no\n"},
 	{"set -e; case $- in *e*) echo yes ;; *) echo no ;; esac", "yes\n"},
 	// Bash's $- also holds flags which we don't support, such as h and B.
-	{"set -aefu; echo $-", "aefu\n #IGNORE"},
+	{"set -aefu; echo $-", "aefu\n #IGNORE bash enables more options by default"},
 	{"[[ $$ -eq $PPID ]]", "exit status 1"},
 	{"[[ $RANDOM -eq $RANDOM ]]", "exit status 1"}, // 1 in 32k chance of a collision, 0.003%
 	{
@@ -631,7 +631,7 @@ var runTests = []runTest{
 		// A failed assignment must not seed, so that RANDOM keeps its
 		// attributes like any other variable.
 		"readonly RANDOM; RANDOM=99; echo $?",
-		"RANDOM: readonly variable\nexit status 1 #JUSTERR",
+		"RANDOM: readonly variable\nexit status 1",
 	},
 	// Bash treats a local or temporary RANDOM as a plain variable. Ours
 	// always expands to random numbers, a known divergence which is not
@@ -668,17 +668,17 @@ var runTests = []runTest{
 	{`set -- 1 2 3 4 5 6 7 8 9 10 11; echo "${10:-d}" ${10-d} ${12-d} ${#10} ${10:1}`, "10 10 d 2 0\n"},
 	{
 		"set --; echo ${1=x}; echo after",
-		"$1: cannot assign in this way\nexit status 1 #JUSTERR",
+		"$1: cannot assign in this way\nexit status 1",
 	},
 	{
 		"echo ${@=x}; echo after",
-		"$@: cannot assign in this way\nexit status 1 #JUSTERR",
+		"$@: cannot assign in this way\nexit status 1",
 	},
 	// ++ and -- on a number rather than a variable apply the sign twice.
 	{"x=5; echo $((--x)) $x $((--5)) $((++5)) $((- -5)); echo after", "4 4 5 5 5\nafter\n"},
 	{
 		"echo ${!a}; echo more",
-		"a: invalid indirect expansion\nexit status 1 #JUSTERR",
+		"a: invalid indirect expansion\nexit status 1",
 	},
 	{
 		"a=b; echo ${!a}; b=c; echo ${!a}",
@@ -775,7 +775,7 @@ var runTests = []runTest{
 	},
 	{
 		`echo "${a:?'q'}"`,
-		"a: q\nexit status 1 #JUSTERR",
+		"a: q\nexit status 1",
 	},
 	{
 		`echo "${b:-a\}}" "${b:-'a\}'}" "${b:-"a\}"}" "a\}"; c=; echo "${c:=\}}" "$c"`,
@@ -803,7 +803,7 @@ var runTests = []runTest{
 	},
 	{
 		"set -u; echo ${1}",
-		"1: unbound variable\nexit status 1 #JUSTERR",
+		"1: unbound variable\nexit status 1",
 	},
 	{
 		"echo ${a-b}; echo $a; a=; echo ${a-b}; a=c; echo ${a-b}",
@@ -827,15 +827,15 @@ var runTests = []runTest{
 	},
 	{
 		"a=b; echo ${a:?err1}; a=; echo ${a:?err2}; unset a; echo ${a:?err3}",
-		"b\na: err2\nexit status 1 #JUSTERR",
+		"b\na: err2\nexit status 1",
 	},
 	{
 		"a=b; echo ${a?err1}; a=; echo ${a?err2}; unset a; echo ${a?err3}",
-		"b\n\na: err3\nexit status 1 #JUSTERR",
+		"b\n\na: err3\nexit status 1",
 	},
 	{
 		"echo ${a:?%s}",
-		"a: %s\nexit status 1 #JUSTERR",
+		"a: %s\nexit status 1",
 	},
 	{
 		"x=aaabccc; echo ${x#*a}; echo ${x##*a}",
@@ -1091,7 +1091,7 @@ var runTests = []runTest{
 	{`command export z=5; builtin declare w=7; $ENV_PROG | grep '^z='; echo $w`, "z=5\n7\n"},
 	{`x=1 \export x; echo "[$x]"; y=1 \declare y; echo "[$y]"; z=1 command readonly z; echo "[$z]"`, "[1]\n[]\n[1]\n"},
 	{`\let 0; echo $?; \let 2>/dev/null; echo $?`, "1\n1\n"},
-	{`\local x=1`, "local: can only be used in a function\nexit status 1 #JUSTERR"},
+	{`\local x=1`, "local: can only be used in a function\nexit status 1"},
 
 	// declare -f and declare -p
 	{
@@ -1383,15 +1383,15 @@ var runTests = []runTest{
 	// A count which is not positive fails and breaks out of all loops.
 	{
 		"for i in 1 2; do for j in a b; do break 0; echo no; done; echo no; done; echo $?",
-		"break: 0: loop count out of range\n1\n #JUSTERR",
+		"break: 0: loop count out of range\n1\n",
 	},
 	{
 		"for i in 1 2; do for j in a b; do continue -3; echo no; done; echo no; done; echo $?",
-		"continue: -3: loop count out of range\n1\n #JUSTERR",
+		"continue: -3: loop count out of range\n1\n",
 	},
 	{
 		"f() { for j in a b; do break 0; done; echo $?; }; for i in 1 2; do f; done",
-		"break: 0: loop count out of range\n1\nbreak: 0: loop count out of range\n1\n #JUSTERR",
+		"break: 0: loop count out of range\n1\nbreak: 0: loop count out of range\n1\n",
 	},
 	{
 		"for ((i=0; i<3; i++)); do echo $i; done",
@@ -1416,11 +1416,11 @@ var runTests = []runTest{
 	},
 	{
 		"readonly i; for ((i=0; i<3; i++)); do echo $i; done",
-		"i: readonly variable\nexit status 1 #JUSTERR",
+		"i: readonly variable\nexit status 1",
 	},
 	{
 		"readonly i; ((i=3)); echo $?; echo $i",
-		"i: readonly variable\n1\n\n #JUSTERR",
+		"i: readonly variable\n1\n\n",
 	},
 	{
 		"for ((i=5; i>0; i--)); do echo $i; break; done",
@@ -1685,10 +1685,10 @@ var runTests = []runTest{
 
 	// dirs/pushd/popd
 	{"set -- $(dirs); echo $# ${#DIRSTACK[@]}", "1 1\n"},
-	{"pushd", "pushd: no other directory\nexit status 1 #JUSTERR"},
+	{"pushd", "pushd: no other directory\nexit status 1"},
 	{"pushd -n", ""},
-	{"pushd foo bar", "pushd: too many arguments\nexit status 2 #JUSTERR"},
-	{"pushd does-not-exist; set -- $(dirs); echo $#", "pushd: no such file or directory: \"does-not-exist\"\n1\n #IGNORE"},
+	{"pushd foo bar", "pushd: too many arguments\nexit status 2 #IGNORE bash returns 1"},
+	{"pushd does-not-exist; set -- $(dirs); echo $#", "pushd: no such file or directory: \"does-not-exist\"\n1\n #JUSTERR"},
 	{"mkdir a; pushd a >/dev/null; set -- $(dirs); echo $#", "2\n"},
 	{"mkdir a; set -- $(pushd a); echo $#", "2\n"},
 	{`mkdir a; cd a; [[ $(dirs) == "$PWD" ]]`, ""},
@@ -1722,8 +1722,8 @@ var runTests = []runTest{
 		`old=$(dirs); mkdir a; pushd -n a >/dev/null; pushd >/dev/null; set -- $(dirs); [[ $1 == "$old" ]]`,
 		"exit status 1",
 	},
-	{"popd", "popd: directory stack empty\nexit status 1 #JUSTERR"},
-	{"popd -n", "popd: directory stack empty\nexit status 1 #JUSTERR"},
+	{"popd", "popd: directory stack empty\nexit status 1"},
+	{"popd -n", "popd: directory stack empty\nexit status 1"},
 	{"popd foo", "popd: invalid argument\nexit status 2 #JUSTERR"},
 	{"old=$(dirs); mkdir a; pushd a >/dev/null; set -- $(popd); echo $#", "1\n"},
 	{
@@ -1799,7 +1799,7 @@ var runTests = []runTest{
 	// alias (note the input newlines)
 	{
 		"alias foo; alias foo=echo; alias foo; alias foo=; alias foo",
-		"alias: \"foo\" not found\nalias foo='echo'\nalias foo=''\n #IGNORE",
+		"alias: \"foo\" not found\nalias foo='echo'\nalias foo=''\n #JUSTERR",
 	},
 	{
 		"shopt -s expand_aliases; alias foo=echo\nfoo foo; foo bar",
@@ -1968,20 +1968,20 @@ var runTests = []runTest{
 	},
 
 	// return
-	{"return", "return: can only `return' from a function or sourced script\nexit status 2 #JUSTERR"},
+	{"return", "return: can only `return' from a function or sourced script\nexit status 2"},
 	{"f() { return; }; f", ""},
 	{"f() { return 2; }; f", "exit status 2"},
 	{
 		"f() { f; }; f; echo unreachable",
-		"f: maximum nesting level exceeded (1000) #IGNORE bash has no limit by default",
+		"f: maximum nesting level exceeded (1000) #SKIP bash has no limit by default, so it may crash or hang",
 	},
 	{
 		"echo 'source ./a' >a; source ./a; echo unreachable",
-		"source: maximum nesting level exceeded (1000) #IGNORE bash has no limit by default",
+		"source: maximum nesting level exceeded (1000) #SKIP bash has no limit by default, so it may crash or hang",
 	},
 	{
 		`x='eval "$x"'; eval "$x"; echo unreachable`,
-		"eval: maximum nesting level exceeded (1000) #IGNORE bash has no limit by default",
+		"eval: maximum nesting level exceeded (1000) #SKIP bash has no limit by default, so it may crash or hang",
 	},
 	// memory limits: strings, arrays, and command substitutions growing without bound
 	{
@@ -2002,28 +2002,28 @@ var runTests = []runTest{
 	},
 	{
 		`o='{ ' c='}; '; for i in {1..10}; do o=$o$o c=$c$c; done; eval "f() { $o f; $c }"; f; echo unreachable`,
-		"statement nesting is deeper than 10000 levels #IGNORE bash has no limit by default",
+		"statement nesting is deeper than 10000 levels #SKIP bash has no limit by default, so it may crash or hang",
 	},
 	{
 		`o='(' c=')'; for i in {1..12}; do o=$o$o c=$c$c; done; eval "f() { echo \$(( $o\$(f)$c )); }"; f 2>err
 read -r l <err; echo "$l"`,
-		"0\nstatement nesting is deeper than 10000 levels\n #IGNORE bash has no limit by default",
+		"0\nstatement nesting is deeper than 10000 levels\n #SKIP bash has no limit by default, so it may crash or hang",
 	},
 	{
 		`o='${x:-' c='}'; for i in {1..13}; do o=$o$o c=$c$c; done; eval "f() { echo \"$o\$(f)$c\"; }"; f 2>err; read -r l <err; echo "$l"`,
-		"statement nesting is deeper than 10000 levels\n #IGNORE bash has no limit by default",
+		"statement nesting is deeper than 10000 levels\n #SKIP bash has no limit by default, so it may crash or hang",
 	},
 	{
 		`o='! '; for i in {1..13}; do o=$o$o; done; eval "f() { [[ $o\$(f) ]]; }"; f 2>err; read -r l <err; echo "$l"`,
-		"statement nesting is deeper than 10000 levels\n #IGNORE bash has no limit by default",
+		"statement nesting is deeper than 10000 levels\n #SKIP bash has no limit by default, so it may crash or hang",
 	},
 	{
 		`o='${x:-' c='}'; for i in {1..13}; do o=$o$o c=$c$c; done; eval "f() { echo \"$o\$(<\"\$(f)\")$c\"; }"; f 2>err; read -r l <err; echo "$l"`,
-		"statement nesting is deeper than 10000 levels\n #IGNORE bash has no limit by default",
+		"statement nesting is deeper than 10000 levels\n #SKIP bash has no limit by default, so it may crash or hang",
 	},
 	{
 		`o={ c=,c}; for i in {1..13}; do o=$o$o c=$c$c; done; eval "f() { echo $o{a,b\$(f)}$c; }"; f 2>err; read -r l <err; echo "$l"`,
-		"statement nesting is deeper than 10000 levels\n #IGNORE bash has no limit by default",
+		"statement nesting is deeper than 10000 levels\n #SKIP bash has no limit by default, so it may crash or hang",
 	},
 	{
 		`f() { if (($1 > 0)); then echo $(( $(f $(($1 - 1))) + 1 )); else echo 0; fi; }; f 200`,
@@ -2066,7 +2066,7 @@ read -r l <err; echo "$l"`,
 	{"f() { false; return; }; f; echo $?", "1\n"},
 	{"echo 'false; return' >a; source ./a", "exit status 1"},
 	{"echo 'return' >a; source ./a", ""},
-	{"echo 'return' >a; source ./a; return", "return: can only `return' from a function or sourced script\nexit status 2 #JUSTERR"},
+	{"echo 'return' >a; source ./a; return", "return: can only `return' from a function or sourced script\nexit status 2"},
 	{"echo 'return 2' >a; source ./a", "exit status 2"},
 	{"echo 'echo foo; return; echo bar' >a; source ./a", "foo\n"},
 
@@ -2181,15 +2181,15 @@ read -r l <err; echo "$l"`,
 	},
 	{
 		"echo foo 5>a",
-		"unsupported redirect fd: 5\nexit status 1 #IGNORE",
+		"unsupported redirect fd: 5\nexit status 1 #IGNORE only fds 0 to 2 can be redirected",
 	},
 	{
 		"echo foo >|a",
-		"unhandled redirect op: >|\nexit status 1 #IGNORE",
+		"unhandled redirect op: >|\nexit status 1 #IGNORE the >| redirect is not supported",
 	},
 	{
 		"echo foo >a; read -r line <>a",
-		"unhandled redirect op: <>\nexit status 1 #IGNORE",
+		"unhandled redirect op: <>\nexit status 1 #IGNORE the <> redirect is not supported",
 	},
 	{
 		"echo foo >&1 | sed 's/o/a/g'",
@@ -2593,7 +2593,7 @@ read -r l <err; echo "$l"`,
 	{"sleep 10 & jobs >/dev/null; kill %1; wait %1; jobs -n", ""},
 	{"sleep 10 & jobs >/dev/null; kill %1; while kill -0 $! 2>/dev/null; do sleep 0.01; done; jobs -n; jobs -n", "[1]+  Terminated                 sleep 10\n"},
 	{"true & wait $!; jobs -n; sleep 10 & disown; jobs -n; kill $!", ""},
-	{"sleep 10 & sleep 10 & kill %sleep; echo $?; kill %1 %2", "kill: sleep: ambiguous job spec\n1\n #JUSTERR"},
+	{"sleep 10 & sleep 10 & kill %sleep; echo $?; kill %1 %2", "kill: sleep: ambiguous job spec\n1\n"},
 	{"sleep 10 & sleep 10 & jobs %1; kill %+ %-; wait %1; echo $?; wait %2; echo $?", "[1]-  Running                    sleep 10 &\n143\n143\n"},
 	{"sleep 10 & p=$!; kill $p; wait $p; echo $?", "143\n"},
 	{"sleep 10 & kill -s TERM %1; wait %1; echo $?", "143\n"},
@@ -2601,14 +2601,14 @@ read -r l <err; echo "$l"`,
 	{"sleep 10 & kill -0 %1; echo $?; kill %1", "0\n"},
 	{"f() { until [ -e go ]; do sleep 0.01; done; false; }; f & >go; while kill -0 $! 2>/dev/null; do sleep 0.01; done; jobs; jobs", "[1]+  Exit 1                     f\n"},
 	{"true & wait; sleep 10 & jobs; kill %%", "[2]+  Running                    sleep 10 &\n #IGNORE bash reuses job numbers"},
-	{"sleep 0.1 & disown; jobs; wait; echo $?; kill %1", "0\nkill: %1: no such job\nexit status 1 #JUSTERR"},
-	{"kill %9", "kill: %9: no such job\nexit status 1 #JUSTERR"},
-	{"kill 1", "kill: 1: no such job\nexit status 1 #IGNORE only our own jobs can be signalled"},
-	{"wait %9", "wait: %9: no such job\nexit status 127 #JUSTERR"},
+	{"sleep 0.1 & disown; jobs; wait; echo $?; kill %1", "0\nkill: %1: no such job\nexit status 1"},
+	{"kill %9", "kill: %9: no such job\nexit status 1"},
+	{"kill 1", "kill: 1: no such job\nexit status 1 #SKIP only our own jobs can be signalled; bash would signal init"},
+	{"wait %9", "wait: %9: no such job\nexit status 127"},
 	{"kill", "kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]\nexit status 2"},
 	{"kill -l 9; kill -l TERM", "KILL\n15\n"},
 	{"kill -l NOPE; kill -STOP %1", "kill: NOPE: invalid signal specification\nkill: STOP: invalid signal specification\nexit status 1 #JUSTERR"},
-	{"fg; sleep 0.01 & bg", "fg: no job control\nbg: no job control\nexit status 1 #JUSTERR"},
+	{"fg; sleep 0.01 & bg", "fg: no job control\nbg: no job control\nexit status 1"},
 	// The parent and child shells should not cause data races when setting env vars.
 	// Note that we can't use `echo $var`, as it seems to write newlines separately,
 	// which can cause them to get mixed up between concurrent subshells.
@@ -3576,7 +3576,7 @@ read -r l <err; echo "$l"`,
 	},
 	{
 		"echo $a; set -u; echo $a; echo extra",
-		"\na: unbound variable\nexit status 1 #JUSTERR",
+		"\na: unbound variable\nexit status 1",
 	},
 	{
 		"foo=bar; set -u; echo ${foo/bar/}",
@@ -3588,11 +3588,11 @@ read -r l <err; echo "$l"`,
 	},
 	{
 		"set -u; echo ${foo/bar/}",
-		"foo: unbound variable\nexit status 1 #JUSTERR",
+		"foo: unbound variable\nexit status 1",
 	},
 	{
 		"set -u; echo ${foo#bar}",
-		"foo: unbound variable\nexit status 1 #JUSTERR",
+		"foo: unbound variable\nexit status 1",
 	},
 	{
 		"set -u; foo=(bar); echo $foo; echo ${foo[3]}",
@@ -3609,7 +3609,7 @@ read -r l <err; echo "$l"`,
 	},
 	{
 		"set -u; echo ${#foo}",
-		"foo: unbound variable\nexit status 1 #JUSTERR",
+		"foo: unbound variable\nexit status 1",
 	},
 	{
 		"set -u; echo ${foo+bar}",
@@ -3637,11 +3637,11 @@ read -r l <err; echo "$l"`,
 	},
 	{
 		"set -u; echo ${foo?bar}",
-		"foo: bar\nexit status 1 #JUSTERR",
+		"foo: bar\nexit status 1",
 	},
 	{
 		"set -u; echo ${foo:?bar}",
-		"foo: bar\nexit status 1 #JUSTERR",
+		"foo: bar\nexit status 1",
 	},
 	{
 		`set -u; declare -a a; declare -A m; f() { local -a l; echo "${l[@]}" ok; }; echo "${a[@]}" "${m[@]}" ok; f`,
@@ -3676,7 +3676,7 @@ set +o noglob
 set +o nounset
 set +o xtrace
 set +o pipefail
- #IGNORE`,
+ #IGNORE bash has more options`,
 	},
 	{`set - foobar; echo $@; set -; echo $@`, "foobar\nfoobar\n"},
 	{
@@ -3734,11 +3734,11 @@ set +o pipefail
 	{"f() { local x=1; readonly x; }; f; x=2; echo $x", "2\n"},
 	{
 		"readonly r=1; f() { local r=2; echo \"f $r\"; }; f; echo st=$?",
-		"local: r: readonly variable\nf 1\nst=0\n #JUSTERR",
+		"local: r: readonly variable\nf 1\nst=0\n",
 	},
 	{
 		"f() { local x=1; readonly x; local x=2; echo st=$? $x; }; f",
-		"local: x: readonly variable\nst=1 1\n #JUSTERR",
+		"local: x: readonly variable\nst=1 1\n",
 	},
 	// Bash expands all scalar values before any assignment, and then
 	// applies them in order, whereas an array is assigned as soon as it is
@@ -3757,11 +3757,11 @@ set +o pipefail
 	// Flags may be combined, and -- ends them.
 	{"declare -rx y=1; declare -p y", "declare -rx y=1\n #IGNORE declare -p quotes values differently"},
 	{"declare -- x=1; echo $x", "1\n"},
-	{"declare -- -y; echo $?; declare -r -- -x >/dev/null; echo $?", "declare: `-y': not a valid identifier\n1\ndeclare: `-x': not a valid identifier\n1\n #JUSTERR"},
-	{"f() { local -- -y; echo $?; }; f; export -- -y; echo $?; readonly -- -y; echo $?", "local: `-y': not a valid identifier\n1\nexport: `-y': not a valid identifier\n1\nreadonly: `-y': not a valid identifier\n1\n #JUSTERR"},
+	{"declare -- -y; echo $?; declare -r -- -x >/dev/null; echo $?", "declare: `-y': not a valid identifier\n1\ndeclare: `-x': not a valid identifier\n1\n"},
+	{"f() { local -- -y; echo $?; }; f; export -- -y; echo $?; readonly -- -y; echo $?", "local: `-y': not a valid identifier\n1\nexport: `-y': not a valid identifier\n1\nreadonly: `-y': not a valid identifier\n1\n"},
 	{
 		"declare -ar a=(1); a[1]=2; echo after",
-		"a: readonly variable\nexit status 1 #JUSTERR",
+		"a: readonly variable\nexit status 1",
 	},
 	// Prefix assignments form a temporary environment for the command,
 	// which a function sees as its caller's scope.
@@ -3803,7 +3803,7 @@ set +o pipefail
 	{`x=0; f() { x=1 eval 'local x; echo "[$x]"; local x=2; echo "[$x]"'; echo "[$x]"; }; f; echo "[$x]"`, "[]\n[2]\n[0]\n[0]\n #IGNORE a new local starts empty; not worth implementing"},
 	{
 		"readonly r=1; r=2 echo hi; echo st=$?",
-		"r: readonly variable\nhi\nst=0\n #JUSTERR",
+		"r: readonly variable\nhi\nst=0\n",
 	},
 	// A local variable without a value does not hide an exported
 	// variable from a program, even in a pipeline.
@@ -3873,7 +3873,7 @@ done <<< 2`,
 	{"shopt extglob | grep 'off' | wc -l | tr -d ' '", "1\n"},
 	{
 		"shopt inherit_errexit",
-		"inherit_errexit\ton\t(\"off\" not supported)\n #JUSTERR",
+		"inherit_errexit\ton\t(\"off\" not supported)\n #IGNORE disabling inherit_errexit is not supported",
 	},
 	{
 		"shopt -o -s pipefail; shopt -o pipefail | grep -q 'on$'",
@@ -3893,15 +3893,15 @@ done <<< 2`,
 	},
 	{
 		"shopt -o -s extglob",
-		"shopt: invalid option name \"extglob\"\nexit status 1 #JUSTERR",
+		"shopt: invalid option name \"extglob\"\nexit status 1 #IGNORE bash prints the error but exits with status 0",
 	},
 	{
 		"shopt -s login_shell",
-		"shopt: unsupported option \"login_shell\"\nexit status 1 #IGNORE",
+		"shopt: unsupported option \"login_shell\"\nexit status 1 #IGNORE the login_shell option is not supported",
 	},
 	{
 		"shopt -s interactive_comments",
-		"shopt: unsupported option \"interactive_comments\"\nexit status 1 #IGNORE",
+		"shopt: unsupported option \"interactive_comments\"\nexit status 1 #IGNORE the interactive_comments option is not supported",
 	},
 	{
 		"shopt -s nosuchname",
@@ -3909,7 +3909,7 @@ done <<< 2`,
 	},
 	{
 		"shopt -o -s nosuchname",
-		"shopt: invalid option name \"nosuchname\"\nexit status 1 #JUSTERR",
+		"shopt: invalid option name \"nosuchname\"\nexit status 1 #IGNORE bash prints the error but exits with status 0",
 	},
 	// shopt -q queries option states without printing
 	{
@@ -3968,7 +3968,7 @@ done <<< 2`,
 	},
 	{
 		"shopt -p",
-		"shopt: unsupported option \"-p\"\nexit status 2 #IGNORE",
+		"shopt: unsupported option \"-p\"\nexit status 2 #IGNORE shopt -p is not supported",
 	},
 
 	// IFS
@@ -4059,15 +4059,15 @@ done <<< 2`,
 	// type
 	{"type", ""},
 	{"type for", "for is a shell keyword\n"},
-	{"type +x", "type: +x: not found\nexit status 1 #JUSTERR"},
+	{"type +x", "type: +x: not found\nexit status 1"},
 	{"type echo", "echo is a shell builtin\n"},
 	{"echo() { :; }; type echo | grep 'is a function'", "echo is a function\n"},
 	{"type $PATH_PROG | grep -q -E ' is (/|[A-Z]:)'", ""},
-	{"type noexist", "type: noexist: not found\nexit status 1 #JUSTERR"},
+	{"type noexist", "type: noexist: not found\nexit status 1"},
 	{"type -o echo", "type: invalid option \"-o\"\nexit status 2 #JUSTERR"},
-	{"PATH=/; type $PATH_PROG", "type: " + pathProg + ": not found\nexit status 1 #JUSTERR"},
+	{"PATH=/; type $PATH_PROG", "type: " + pathProg + ": not found\nexit status 1"},
 	{"shopt -s expand_aliases; alias interp_foo='bar baz'\ntype interp_foo", "interp_foo is aliased to `bar baz'\n"},
-	{"alias interp_foo='bar baz'\ntype interp_foo", "type: interp_foo: not found\nexit status 1 #JUSTERR"},
+	{"alias interp_foo='bar baz'\ntype interp_foo", "type: interp_foo: not found\nexit status 1"},
 	{"type -p $PATH_PROG | grep -q -E '^(/|[A-Z]:)'", ""},
 	{"PATH=/; type -p $PATH_PROG", "exit status 1"},
 	// type -p only prints files, unlike type -P, which always searches PATH.
@@ -4106,12 +4106,12 @@ done <<< 2`,
 	{"trap 'echo on_err' ERR; i=0; while [ $i -lt 1 ]; do i=1; false; done; echo $?", "on_err\n1\n"},
 	{"trap 'echo at_exit' EXIT; trap - EXIT; echo OK", "OK\n"},
 	{"set -e; trap 'echo A' ERR EXIT; false; echo FAIL", "A\nA\nexit status 1"},
-	{"trap 'foobar' UNKNOWN", "trap: UNKNOWN: invalid signal specification\nexit status 1 #JUSTERR"},
+	{"trap 'foobar' UNKNOWN", "trap: UNKNOWN: invalid signal specification\nexit status 1"},
 	// TODO: like Bash, subshells should list the parent's traps until they set their own.
 	// {"trap 'echo on_err' ERR; trap | cat", "trap -- 'echo on_err' ERR\n"},
 	{"trap 'false' ERR EXIT; false", "exit status 1"},
 	// A parse error in one trap callback must not disable later ones.
-	{"trap '(' ERR; false; trap 'echo ok' ERR; false; :", "errortrap: error trap:1:1: `(` must be followed by a statement list\nok\n #IGNORE"},
+	{"trap '(' ERR; false; trap 'echo ok' ERR; false; :", "errortrap: error trap:1:1: `(` must be followed by a statement list\nok\n #JUSTERR"},
 	// On entry to a trap, "$?" is the status of the command which triggered it.
 	{"trap 'echo err $?' ERR; false; echo after $?", "err 1\nafter 1\n"},
 	{"trap 'echo exit $?' EXIT; false", "exit 1\nexit status 1"},
@@ -4177,7 +4177,7 @@ done <<< 2`,
 	// An error within a trap exits with the status from before the trap.
 	{"exec 2>/dev/null; trap 'set -u; echo $y; echo no' EXIT; exit 3", "exit status 3"},
 	{"exec 2>/dev/null; trap 'echo ${y?}; echo no' EXIT; true", ""},
-	{"exec 2>/dev/null; trap 'echo ${y?}; echo no' ERR; false; echo no", "exit status 1 #IGNORE bash exits with status 127"},
+	{"exec 2>/dev/null; trap 'echo ${y?}; echo no' ERR; false; echo no", "exit status 1"},
 
 	// eval
 	{"eval", ""},
@@ -4614,19 +4614,19 @@ done <<< 2`,
 	{"declare -A A; A=(a 1 b); echo ${A[b]-unset}", "\n"},
 	{
 		"a=(1 2); declare -A a; echo st=$?; declare -p a",
-		"declare: a: cannot convert indexed to associative array\nst=1\ndeclare -a a=([0]=1 [1]=2)\n #JUSTERR",
+		"declare: a: cannot convert indexed to associative array\nst=1\ndeclare -a a=([0]=1 [1]=2)\n #IGNORE declare -p quotes values differently",
 	},
 	{
 		"declare -A m=([k]=v); declare -a m; echo st=$?; declare -p m",
-		"declare: m: cannot convert associative to indexed array\nst=1\ndeclare -A m=([k]=v)\n #JUSTERR",
+		"declare: m: cannot convert associative to indexed array\nst=1\ndeclare -A m=([k]=v)\n #IGNORE declare -p quotes values differently",
 	},
 	{
 		"a=(1); a[-5]=x; echo after",
-		"a[-5]: bad array subscript\nexit status 1 #JUSTERR",
+		"a[-5]: bad array subscript\nexit status 1",
 	},
 	{
 		"declare -A A; A=([k]=v w); echo after",
-		"A: w: must use subscript when assigning associative array\nexit status 1 #JUSTERR",
+		"A: w: must use subscript when assigning associative array\nexit status 1",
 	},
 	// A subshell modifies a copy of an array.
 	{"a=(x y); (a+=Z); echo ${a[@]}", "x y\n"},
@@ -4678,7 +4678,7 @@ done <<< 2`,
 	{"a=(1 2 3); echo ${a[-1]} ${a[-3]}", "3 1\n"},
 	{"a=(x); unset 'a[]'; echo $?; declare -p a", "0\ndeclare -a a=([0]=x)\n #IGNORE declare -p quotes values differently"},
 	{"s=x; unset 's[0]'; echo ${s-unset}", "unset\n"},
-	{"s=x; unset 's[5]'; echo $s", "unset: s: not an array variable\nx\n #JUSTERR"},
+	{"s=x; unset 's[5]'; echo $s", "unset: s: not an array variable\nx\n"},
 	{"a=([5]=x); (a[2]=y; echo ${!a[@]}); echo ${!a[@]}", "2 5\n5\n"},
 	{"a=([1]=y [0]=x); declare -p a", "declare -a a=([0]=x [1]=y)\n #IGNORE declare -p quotes values differently"},
 	{"declare -n r=a; a=(1 2 3); unset 'r[1]'; echo ${!a[@]}", "0 2\n"},
@@ -4695,12 +4695,12 @@ done <<< 2`,
 	{"a=x=y; declare $a; echo $a $x", "x=y y\n"},
 	{"a='x=(y)'; declare $a; echo $a $x", "x=(y) (y)\n"},
 	{"a='x=b y=c'; declare $a; echo $x $y", "b c\n"},
-	{"declare =bar", "declare: `=bar': not a valid identifier\nexit status 1 #JUSTERR"},
-	{"declare $unset=$unset", "declare: `=': not a valid identifier\nexit status 1 #JUSTERR"},
+	{"declare =bar", "declare: `=bar': not a valid identifier\nexit status 1"},
+	{"declare $unset=$unset", "declare: `=': not a valid identifier\nexit status 1"},
 	// Flags are only parsed before the first name, and other names are
 	// still declared after an invalid one.
-	{`declare x=1 -r z=3; echo "$? $x $z"; x=2; echo $x`, "declare: `-r': not a valid identifier\n1 1 3\n2\n #JUSTERR"},
-	{`v=1y=2; declare -x a=1 "$v" -r b=2; echo $?; declare -p a b`, "declare: `1y=2': not a valid identifier\ndeclare: `-r': not a valid identifier\n1\ndeclare -x a=1\ndeclare -x b=2\n #JUSTERR"},
+	{`declare x=1 -r z=3; echo "$? $x $z"; x=2; echo $x`, "declare: `-r': not a valid identifier\n1 1 3\n2\n"},
+	{`v=1y=2; declare -x a=1 "$v" -r b=2; echo $?; declare -p a b`, "declare: `1y=2': not a valid identifier\ndeclare: `-r': not a valid identifier\n1\ndeclare -x a=1\ndeclare -x b=2\n #IGNORE declare -p quotes values differently"},
 
 	// export
 	{"declare foo=bar; $ENV_PROG | grep '^foo='", "exit status 1"},
@@ -4725,7 +4725,7 @@ done <<< 2`,
 	// local
 	{
 		"local a=b",
-		"local: can only be used in a function\nexit status 1 #JUSTERR",
+		"local: can only be used in a function\nexit status 1",
 	},
 	{
 		"local a=b 2>/dev/null; echo $a",
@@ -4733,7 +4733,7 @@ done <<< 2`,
 	},
 	{
 		"{ local a=b; }",
-		"local: can only be used in a function\nexit status 1 #JUSTERR",
+		"local: can only be used in a function\nexit status 1",
 	},
 	{
 		"echo 'local a=b' >a; source ./a",
@@ -4851,7 +4851,7 @@ done <<< 2`,
 	// name references
 	{"declare -n foo=bar; bar=etc; [[ -R foo ]]", ""},
 	{"declare -n foo=bar; bar=etc; [ -R foo ]", ""},
-	{"nameref foo=bar; bar=etc; [[ -R foo ]]", " #IGNORE"},
+	{"nameref foo=bar; bar=etc; [[ -R foo ]]", " #IGNORE nameref is an mksh builtin which bash lacks"},
 	{"declare foo=bar; bar=etc; [[ -R foo ]]", "exit status 1"},
 	{
 		"declare -n foo=bar; bar=etc; echo $foo; bar=zzz; echo $foo",
@@ -4871,7 +4871,7 @@ done <<< 2`,
 	},
 	{
 		"declare -n foo=bar bar=foo; echo $foo",
-		"\n #IGNORE",
+		"\n #IGNORE bash warns about the circular name reference",
 	},
 	{
 		"declare -n foo=bar; echo $foo",
@@ -4903,7 +4903,7 @@ done <<< 2`,
 	},
 	{
 		"declare -n foo=bar; set -u; echo ${foo}",
-		"foo: unbound variable\nexit status 1 #JUSTERR",
+		"foo: unbound variable\nexit status 1",
 	},
 	{
 		"declare -n foo=bar; set -u; echo ${foo:=value}; echo $foo; echo $bar",
@@ -4928,23 +4928,23 @@ done <<< 2`,
 	{"a=(1 2); unset -n 'a[0]'; echo \"${a[@]}\"", "1 2\n"},
 	{"interp_f() { :; }; unset -n interp_f; type -t interp_f", "function\n"},
 	{"readonly a=1; unset -n a 2>/dev/null; echo $?", "1\n"},
-	{"f() { :; }; unset -fv f", "unset: cannot simultaneously unset a function and a variable\nexit status 1 #JUSTERR"},
+	{"f() { :; }; unset -fv f", "unset: cannot simultaneously unset a function and a variable\nexit status 1"},
 	{"unset -x a", "unset: invalid option \"-x\"\nexit status 2 #JUSTERR"},
 	{
 		"declare -n r=x; x=1; readonly r; x=2; echo after",
-		"x: readonly variable\nexit status 1 #JUSTERR",
+		"x: readonly variable\nexit status 1",
 	},
 	{
 		"declare -n r=r; echo st=$?",
-		"declare: r: nameref variable self references not allowed\nst=1\n #JUSTERR",
+		"declare: r: nameref variable self references not allowed\nst=1\n",
 	},
 	{
 		"declare -n r='a b'; echo st=$?",
-		"declare: `a b': invalid variable name for name reference\nst=1\n #JUSTERR",
+		"declare: `a b': invalid variable name for name reference\nst=1\n",
 	},
 	{
 		"declare -n r; declare -n r='a b'; echo st=$?",
-		"declare: `a b': invalid variable name for name reference\nst=1\n #JUSTERR",
+		"declare: `a b': invalid variable name for name reference\nst=1\n",
 	},
 	{
 		"echo ${!@}-${!*}; set -- foo; echo ${!@}-${!*}-${!1}; foo=value; echo ${!@}-${!*}-${!1}",
@@ -4965,15 +4965,15 @@ done <<< 2`,
 	},
 	{
 		`unset n; echo "${!n:-d}"; echo after`,
-		"n: invalid indirect expansion\nexit status 1 #JUSTERR",
+		"n: invalid indirect expansion\nexit status 1",
 	},
 	{
 		`n=""; echo "${!n}"; echo after`,
-		": invalid variable name\nexit status 1 #JUSTERR",
+		": invalid variable name\nexit status 1",
 	},
 	{
 		`n="a b"; echo "${!n}"; echo after`,
-		"a b: invalid variable name\nexit status 1 #JUSTERR",
+		"a b: invalid variable name\nexit status 1",
 	},
 	// An indirect expansion may name an array element or a list.
 	{`a=(p q); n="a[1]"; echo "${!n}"; n="a[@]"; printf "<%s>" "${!n}" "${!n@U}"; echo`, "q\n<p><q><P><Q>\n"},
@@ -4992,11 +4992,11 @@ done <<< 2`,
 	// Setting the target of a nameref checks that it is a valid name.
 	{
 		"declare -n r=x; for r in 'bad name' b; do echo in; done; echo st=$?; declare -p r",
-		"`bad name': not a valid identifier\nst=1\ndeclare -n r=x\n #JUSTERR",
+		"`bad name': not a valid identifier\nst=1\ndeclare -n r=x\n #IGNORE declare -p quotes values differently",
 	},
 	{
 		"declare -n r=x; for r in r b; do echo in; done; echo st=$?; declare -p r",
-		"r: nameref variable self references not allowed\nst=1\ndeclare -n r=x\n #JUSTERR",
+		"r: nameref variable self references not allowed\nst=1\ndeclare -n r=x\n #IGNORE declare -p quotes values differently",
 	},
 	{
 		"declare -n r; read r <<< 'bad name'; echo st=$?; declare -p r",
@@ -5004,7 +5004,7 @@ done <<< 2`,
 	},
 	{
 		"declare -n r\nr='bad name'; echo same\ndeclare -p r",
-		"`bad name': not a valid identifier\ndeclare -n r\n #JUSTERR",
+		"`bad name': not a valid identifier\ndeclare -n r\n",
 	},
 	{
 		"a=(x y); declare -n r s\nr='a[1]'; echo same\nr=z; echo \"<$r>\"; declare -p a\nfor s in 'a[0]'; do echo \"<$s>\"; done; echo st=$?",
@@ -5027,11 +5027,11 @@ done <<< 2`,
 	{"readonly foo=bar; readonly bar=foo; export foo bar; echo $bar", "foo\n"},
 	{
 		"a=b; a=c; echo $a; readonly a; a=d",
-		"c\na: readonly variable\nexit status 1 #JUSTERR",
+		"c\na: readonly variable\nexit status 1",
 	},
 	{
 		"declare -r foo=bar; foo=etc",
-		"foo: readonly variable\nexit status 1 #JUSTERR",
+		"foo: readonly variable\nexit status 1",
 	},
 	{
 		"declare -r foo=bar; export foo=",
@@ -5039,15 +5039,15 @@ done <<< 2`,
 	},
 	{
 		"readonly foo=bar; foo=etc",
-		"foo: readonly variable\nexit status 1 #JUSTERR",
+		"foo: readonly variable\nexit status 1",
 	},
 	{
 		"foo() { bar=foo; readonly bar; }; foo; bar=bar",
-		"bar: readonly variable\nexit status 1 #JUSTERR",
+		"bar: readonly variable\nexit status 1",
 	},
 	{
 		"foo() { readonly bar; }; foo; bar=foo",
-		"bar: readonly variable\nexit status 1 #JUSTERR",
+		"bar: readonly variable\nexit status 1",
 	},
 	{
 		"foo() { readonly bar=foo; }; foo; export bar; $ENV_PROG | grep '^bar='",
@@ -5061,7 +5061,7 @@ done <<< 2`,
 	},
 	{
 		"declare -r -x foo=bar; foo=x",
-		"foo: readonly variable\nexit status 1 #JUSTERR",
+		"foo: readonly variable\nexit status 1",
 	},
 	// Builtins which fail to set a variable fail too.
 	{
@@ -5070,23 +5070,23 @@ done <<< 2`,
 	},
 	{
 		"readonly i=0; read i <<< x; echo st=$?",
-		"i: readonly variable\nst=1\n #JUSTERR",
+		"i: readonly variable\nst=1\n",
 	},
 	{
 		"readonly i=0; read -a i <<< x; echo st=$?",
-		"i: readonly variable\nst=1\n #JUSTERR",
+		"i: readonly variable\nst=1\n",
 	},
 	{
 		"readonly i=0; mapfile i <<< x; echo st=$?",
-		"i: readonly variable\nst=1\n #JUSTERR",
+		"i: readonly variable\nst=1\n",
 	},
 	{
 		"readonly i=0; getopts a i -a; echo st=$?",
-		"i: readonly variable\nst=2\n #JUSTERR",
+		"i: readonly variable\nst=2\n",
 	},
 	{
 		"readonly i=0; for i in 1 2; do echo body $i; done; echo st=$?",
-		"i: readonly variable\nst=1\n #JUSTERR",
+		"i: readonly variable\nst=1\n",
 	},
 	{
 		"a=(1 2); unset 'a[-5]'; echo st=$?",
@@ -5094,78 +5094,78 @@ done <<< 2`,
 	},
 	{
 		"s=1; unset 's[1]'; echo st=$?",
-		"unset: s: not an array variable\nst=1\n #JUSTERR",
+		"unset: s: not an array variable\nst=1\n",
 	},
 	// An assignment error abandons the rest of the line, unlike a
 	// failing builtin or arithmetic command.
 	{
 		"readonly i=0; i=1; echo after",
-		"i: readonly variable\nexit status 1 #JUSTERR",
+		"i: readonly variable\nexit status 1",
 	},
 	{
 		"readonly i=0; i+=1; echo after",
-		"i: readonly variable\nexit status 1 #JUSTERR",
+		"i: readonly variable\nexit status 1",
 	},
 	{
 		"readonly a=(1); a[0]=2; echo after",
-		"a: readonly variable\nexit status 1 #JUSTERR",
+		"a: readonly variable\nexit status 1",
 	},
 	{
 		"readonly i=0; i=1 || echo no; echo after",
-		"i: readonly variable\nexit status 1 #JUSTERR",
+		"i: readonly variable\nexit status 1",
 	},
 	{
 		"f() { readonly i=0; i=1; echo in f; }; f; echo after",
-		"i: readonly variable\nexit status 1 #JUSTERR",
+		"i: readonly variable\nexit status 1",
 	},
 	{
 		"(readonly i=0; i=1; echo inner); echo after",
-		"i: readonly variable\nafter\n #JUSTERR",
+		"i: readonly variable\nafter\n",
 	},
 	{
 		"trap 'echo trap' EXIT; readonly i=0; i=1; echo after",
-		"i: readonly variable\ntrap\nexit status 1 #JUSTERR",
+		"i: readonly variable\ntrap\nexit status 1",
 	},
 	{
 		"readonly i; echo ${i=3}; echo after",
-		"i: readonly variable\nexit status 1 #JUSTERR",
+		"i: readonly variable\nexit status 1 #IGNORE bash fails with status 2",
 	},
 	{
 		"readonly i; echo $((i=3)); echo after",
-		"i: readonly variable\nexit status 1 #JUSTERR",
+		"i: readonly variable\nexit status 1",
 	},
 	{
 		"readonly i; ((i=3)); echo after",
-		"i: readonly variable\nafter\n #JUSTERR",
+		"i: readonly variable\nafter\n",
 	},
 	{
 		"readonly i; let i=3; echo after",
-		"i: readonly variable\nafter\n #JUSTERR",
+		"i: readonly variable\nafter\n",
 	},
 	// The script then carries on with the next line.
 	{
 		"readonly i=0\ni=1; echo same\necho after $?",
-		"i: readonly variable\nafter 1\n #JUSTERR",
+		"i: readonly variable\nafter 1\n",
 	},
 	{
 		"readonly i=0\ni=1 <<EOF; echo same\nbody\nEOF\necho after",
-		"i: readonly variable\nafter\n #JUSTERR",
+		"i: readonly variable\nafter\n",
 	},
 	{
 		"readonly i=0\nf() { i=1; echo in f; }\nf || echo no; echo same\necho after",
-		"i: readonly variable\nafter\n #JUSTERR",
+		"i: readonly variable\nafter\n",
 	},
 	{
 		"readonly i=0\n{ i=1\necho same\n}; echo same\necho after",
-		"i: readonly variable\nafter\n #JUSTERR",
+		"i: readonly variable\nafter\n",
 	},
 	{
 		"readonly i=0\neval 'i=1; echo same\necho next'; echo after",
-		"i: readonly variable\nnext\nafter\n #JUSTERR",
+		"i: readonly variable\nnext\nafter\n",
 	},
 	{
 		"readonly i\necho ${i=3}; echo same\necho $((i=3)); echo same\necho after",
-		"i: readonly variable\ni: readonly variable\nafter\n #JUSTERR",
+		"i: readonly variable\ni: readonly variable\nafter\n",
 	},
 	{
 		"x=08\necho $((x)); echo same\necho after",
@@ -5246,27 +5246,27 @@ echo "${m[k]}"; declare -p a || echo unset`,
 	},
 	{
 		"readonly i=0; trap 'echo err' ERR\ni=1\nfalse\necho after",
-		"i: readonly variable\nerr\nafter\n #JUSTERR",
+		"i: readonly variable\nerr\nafter\n",
 	},
 	{
 		"set -e; readonly i=0\ni=1 || echo no\necho after",
-		"i: readonly variable\nexit status 1 #JUSTERR",
+		"i: readonly variable\nexit status 1",
 	},
 	{
 		"((z=${q:?boom})); echo after",
-		"q: boom\nexit status 1 #JUSTERR",
+		"q: boom\nexit status 1",
 	},
 	{
 		"set -u; let x=$y+1; echo after",
-		"y: unbound variable\nexit status 1 #JUSTERR",
+		"y: unbound variable\nexit status 1",
 	},
 	{
 		"q=1bad; for ((i=${!q}; i<1; i++)); do :; done; echo after",
-		"1bad: invalid variable name\nexit status 1 #JUSTERR",
+		"1bad: invalid variable name\nexit status 1",
 	},
 	{
 		"readonly i=0; declare i=2; echo st=$?",
-		"declare: i: readonly variable\nst=1\n #JUSTERR",
+		"declare: i: readonly variable\nst=1\n",
 	},
 
 	// globbing
@@ -5383,7 +5383,7 @@ echo "${m[k]}"; declare -p a || echo unset`,
 	},
 	{
 		"touch az a1z a12z a123z; echo a?([0-9])z",
-		"extended globbing operator used without the \"extglob\" option set\n #JUSTERR",
+		"extended globbing operator used without the \"extglob\" option set\n #IGNORE bash fails to parse it",
 	},
 	{
 		"shopt -s extglob\ntouch az a1z a12z a123z; echo a?([0-9])z",
@@ -5514,7 +5514,7 @@ echo "${m[k]}"; declare -p a || echo unset`,
 	},
 	{
 		"x=a; echo @($x)",
-		"extended globbing operator used without the \"extglob\" option set\n #JUSTERR",
+		"extended globbing operator used without the \"extglob\" option set\n #IGNORE bash fails to parse it",
 	},
 	// Unsupported: multiple groups, glob prefix or suffix, or nesting.
 	{
@@ -5687,11 +5687,11 @@ echo "${m[k]}"; declare -p a || echo unset`,
 	},
 	{
 		`o={ c=,c}; for i in {1..14}; do o=$o$o c=$c$c; done; eval ": $o{a,b}$c"`,
-		"brace expansion is deeper than 10000 levels\n #IGNORE bash has no limit",
+		"brace expansion is deeper than 10000 levels\n #SKIP bash has no limit, so it may run out of memory or time",
 	},
 	{
 		`b={a,b}; for i in {1..14}; do b=$b$b; done; eval ": $b"`,
-		"brace expansion is deeper than 10000 levels\n #IGNORE bash has no limit",
+		"brace expansion is deeper than 10000 levels\n #SKIP bash has no limit, so it may run out of memory or time",
 	},
 
 	// brace expansion in declarations
@@ -5700,7 +5700,7 @@ echo "${m[k]}"; declare -p a || echo unset`,
 	{"declare -x RUN_{VERY_,}EXPENSIVE_TESTS=yes; echo $RUN_EXPENSIVE_TESTS", "yes\n"},
 	{"declare {A,B}_VAR; A_VAR=1; B_VAR=2; echo $A_VAR $B_VAR", "1 2\n"},
 	{"declare {foo=x,bar=y}; echo $foo $bar", "x y\n"},
-	{`declare foo{bar=baz`, "declare: `foo{bar=baz': not a valid identifier\nexit status 1 #JUSTERR"},
+	{`declare foo{bar=baz`, "declare: `foo{bar=baz': not a valid identifier\nexit status 1"},
 	{"{a,b}=value", "\"a=value\": executable file not found in $PATH\nexit status 127 #JUSTERR"},
 
 	// tilde expansion
@@ -5801,13 +5801,13 @@ echo "${m[k]}"; declare -p a || echo unset`,
 	},
 	{
 		"read 0ab",
-		"read: `0ab': not a valid identifier\nexit status 1 #JUSTERR",
+		"read: `0ab': not a valid identifier\nexit status 1",
 	},
 	// An invalid identifier exits with status 1, unlike an invalid option.
 	{"read - <<< x 2>/dev/null; echo $?", "1\n"},
 	{"mapfile - <<< x 2>/dev/null; echo $?", "1\n"},
 	{"getopts a - 2>/dev/null; echo $?", "1\n"},
-	{"readarray 1a <<< x", "readarray: `1a': not a valid identifier\nexit status 1 #JUSTERR"},
+	{"readarray 1a <<< x", "readarray: `1a': not a valid identifier\nexit status 1"},
 	{
 		"read <<< foo; echo $REPLY",
 		"foo\n",
@@ -6060,7 +6060,7 @@ echo "${m[k]}"; declare -p a || echo unset`,
 	},
 	{
 		"getopts a a:b",
-		"getopts: `a:b': not a valid identifier\nexit status 1 #JUSTERR",
+		"getopts: `a:b': not a valid identifier\nexit status 1",
 	},
 	{
 		"getopts abc opt -a; echo $opt; $optarg",
@@ -6068,11 +6068,11 @@ echo "${m[k]}"; declare -p a || echo unset`,
 	},
 	{
 		"getopts abc opt -z",
-		"getopts: illegal option -- \"z\"\n #IGNORE",
+		"getopts: illegal option -- \"z\"\n #JUSTERR",
 	},
 	{
 		"getopts a: opt -a",
-		"getopts: option requires an argument -- \"a\"\n #IGNORE",
+		"getopts: option requires an argument -- \"a\"\n #JUSTERR",
 	},
 	{
 		"getopts :abc opt -z; echo $opt; echo $OPTARG",
@@ -6267,7 +6267,7 @@ var runTestsUnix = []runTest{
 		// where its output is discarded.
 		`x=$( { until [[ -e go ]]; do :; done; echo late | cat; echo "st $?" >st; touch done; } & echo hi )
 touch go; until [[ -e done ]]; do :; done; cat st; echo "$x"`,
-		"st 0\nhi\n #IGNORE bash waits for the job, which never ends",
+		"st 0\nhi\n #SKIP bash waits for the job, which never ends",
 	},
 	{
 		// Like Bash, globstar does not walk symbolic links, which may form loops.
@@ -6456,7 +6456,7 @@ touch go; until [[ -e done ]]; do :; done; cat st; echo "$x"`,
 	},
 	{
 		`[[ -z $GID ]] && echo "GID not set"`,
-		"exit status 1 #JUSTERR #IGNORE",
+		"exit status 1 #IGNORE bash has no GID variable",
 	},
 
 	// Unix-y PATH
@@ -6698,7 +6698,7 @@ hello otter
 		// TODO: bash prints `a+=bar`, that is, the value being appended
 		// rather than the resulting value.
 		`set -x; a=foo; a+=bar`,
-		"+ a=foo\n+ a=foobar\n #IGNORE",
+		"+ a=foo\n+ a=foobar\n #IGNORE bash traces a+=bar as written",
 	},
 	{
 		`set -x; a=(x); a+=(y)`,
@@ -6784,7 +6784,7 @@ let a++; echo $a`,
 	{
 		// Note that bash cannot parse `let (a=3)` at all.
 		`set -x; let (a=3)`,
-		"+ let (a = 3)\n #IGNORE",
+		"+ let (a = 3)\n #IGNORE bash cannot parse let (a=3)",
 	},
 	// functions
 	{
@@ -6976,6 +6976,33 @@ func runsConcurrently(node syntax.Node) bool {
 	return found
 }
 
+var (
+	// anyMarker matches a marker anywhere, to catch misplaced ones.
+	anyMarker = regexp.MustCompile(` #(IGNORE|JUSTERR|SKIP)`)
+	// wantMarker matches the marker which may end a [runTest.want],
+	// recording how bash diverges from it; see [TestRunnerRunConfirm].
+	wantMarker = regexp.MustCompile(anyMarker.String() + `(?: (.+))?$`)
+)
+
+// parseWant splits a [runTest.want] into the output and its marker, if any,
+// replacing ABS_PATH_A with the quoted path to "a" in dir.
+func parseWant(tb testing.TB, want, dir string) (out, marker, reason string) {
+	out = want
+	if m := wantMarker.FindStringSubmatch(want); m != nil {
+		out, marker, reason = strings.TrimSuffix(want, m[0]), m[1], m[2]
+	}
+	if marker != "" && marker != "JUSTERR" && reason == "" {
+		tb.Fatalf("#%s needs a reason in %q", marker, want)
+	}
+	if anyMarker.MatchString(out) {
+		tb.Fatalf("misplaced marker in %q", want)
+	}
+	// Some builtins like "pushd" can show absolute paths as part of error messages.
+	// Allow a very simple search-and-replace for the equivalent to "$PWD/a".
+	out = strings.ReplaceAll(out, "ABS_PATH_A", fmt.Sprintf("%q", filepath.Join(dir, "a")))
+	return out, marker, reason
+}
+
 func TestRunnerRun(t *testing.T) {
 	t.Parallel()
 
@@ -7019,13 +7046,7 @@ func TestRunnerRun(t *testing.T) {
 				cb.WriteString(err.Error())
 			}
 
-			// Some builtins like "pushd" can show absolute paths as part of error messages.
-			// Allow a very simple search-and-replace for the equivalent to "$PWD/a".
-			want := strings.ReplaceAll(c.want, "ABS_PATH_A", fmt.Sprintf("%q", filepath.Join(tdir, "a")))
-
-			if i := strings.Index(want, " #"); i >= 0 {
-				want = want[:i]
-			}
+			want, _, _ := parseWant(t, c.want, tdir)
 			if got := cb.String(); got != want {
 				if len(got) > 200 {
 					got = "…" + got[len(got)-200:]
@@ -7391,6 +7412,15 @@ func testExecHandler(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 	}
 }
 
+// TestRunnerRunConfirm runs the cases of [TestRunnerRun] through bash,
+// which must print their want once the "bash: line N: " prefix of its errors
+// is removed. A want may end with a marker for a known divergence:
+//
+//   - " #JUSTERR": the errors differ, but bash must exit with the same status.
+//   - " #IGNORE reason": the output differs, so the case is skipped,
+//     unless bash's output now matches.
+//   - " #SKIP reason": bash does not run the case at all, as it would be
+//     unsafe, too slow, or dependent on the environment.
 func TestRunnerRunConfirm(t *testing.T) {
 	if testing.Short() {
 		t.Skip("calling bash is slow")
@@ -7413,37 +7443,57 @@ func TestRunnerRunConfirm(t *testing.T) {
 	}
 	for _, c := range slices.Concat(runTests, runTestsDefaultExec) {
 		t.Run("", func(t *testing.T) {
-			if strings.Contains(c.want, " #IGNORE") {
-				return
-			}
 			skipIfUnsupported(t, c.in)
 			t.Parallel()
 			tdir := t.TempDir()
+			want, marker, reason := parseWant(t, c.want, tdir)
+			if marker == "SKIP" {
+				t.Skip(reason)
+			}
 			ctx := runCtx(t)
 			cmd := testenv.Command(ctx, "bash")
 			cmd.Dir = tdir
 			cmd.Stdin = strings.NewReader(c.in)
+			// Bash has no GID variable, unlike the interpreter.
+			cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
+				return strings.HasPrefix(kv, "GID=")
+			})
 			out, err := cmd.CombinedOutput()
-			if strings.Contains(c.want, " #JUSTERR") {
-				// bash sometimes exits with status code 0 and
-				// stderr "bash: ..." for an error
-				fauxErr := bytes.HasPrefix(out, []byte("bash:"))
-				if err == nil && !fauxErr {
-					t.Fatalf("wanted bash to error in %q", c.in)
-				}
-				return
-			}
-			got := string(out)
+			got := bashErrPrefix.ReplaceAllString(string(out), "")
 			if err != nil {
+				if exitErr, ok := err.(*exec.ExitError); !ok || !exitErr.Exited() {
+					t.Fatalf("running bash on %q: %v\n%s", c.in, err, out)
+				}
 				got += err.Error()
 			}
-			if got != c.want {
-				t.Fatalf("wrong bash output in %q:\nwant: %q\ngot:  %q",
-					c.in, c.want, got)
+			if marker != "" && got == want {
+				t.Fatalf("bash output matches in %q; remove #%s", c.in, marker)
+			}
+			switch marker {
+			case "":
+				if got != want {
+					t.Fatalf("wrong bash output in %q:\nwant: %q\ngot:  %q",
+						c.in, want, got)
+				}
+			case "IGNORE":
+				t.Skip(reason)
+			case "JUSTERR":
+				wantStatus, gotStatus := exitStatusSuffix.FindString(want), exitStatusSuffix.FindString(got)
+				if gotStatus != wantStatus {
+					t.Fatalf("wrong bash exit status in %q:\nwant: %q\ngot:  %q",
+						c.in, wantStatus, gotStatus)
+				}
 			}
 		})
 	}
 }
+
+var (
+	// exitStatusSuffix matches the exit status at the end of a test's output.
+	exitStatusSuffix = regexp.MustCompile(`exit status \d+$`)
+	// bashErrPrefix matches the prefix of bash's errors, which we don't print.
+	bashErrPrefix = regexp.MustCompile(`(?m)^bash: (line \d+: )?`)
+)
 
 func TestRunnerOpts(t *testing.T) {
 	t.Parallel()
