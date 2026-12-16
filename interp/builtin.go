@@ -268,7 +268,7 @@ dispatch:
 			}
 			exit.code = uint8(n)
 		default:
-			return failf(1, "exit cannot take multiple arguments\n")
+			return failf(2, "exit: too many arguments\n")
 		}
 		exit.exiting = true
 	case "set":
@@ -575,7 +575,7 @@ dispatch:
 		p := syntax.NewParser()
 		file, err := p.Parse(strings.NewReader(src), "")
 		if err != nil {
-			return failf(1, "eval: %v\n", err)
+			return failf(2, "eval: %v\n", err)
 		}
 		if !r.enterCall(name, &r.evalDepth) {
 			return r.exit
@@ -786,7 +786,7 @@ dispatch:
 		}
 	case "return":
 		if !r.inFunc && !r.inSource {
-			return failf(1, "return: can only be done from a func or sourced script\n")
+			return failf(2, "return: can only `return' from a function or sourced script\n")
 		}
 		switch len(args) {
 		case 0:
@@ -1145,7 +1145,7 @@ dispatch:
 			case "EXIT":
 				r.trapExit = callback
 			default:
-				return failf(2, "trap: %s: invalid signal specification\n", arg)
+				return failf(1, "trap: %s: invalid signal specification\n", arg)
 			}
 		}
 

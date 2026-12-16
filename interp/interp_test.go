@@ -342,12 +342,12 @@ var runTests = []runTest{
 
 	// we don't need to follow bash error strings
 	{"exit a", "invalid exit status code: \"a\"\nexit status 2 #JUSTERR"},
-	{"exit 1 2", "exit cannot take multiple arguments\nexit status 1 #JUSTERR"},
+	{"exit 1 2", "exit: too many arguments\nexit status 2 #JUSTERR"},
 	{"f() { return a; }; f", "invalid return status code: \"a\"\nexit status 2 #JUSTERR"},
-	{"exit 1 2\necho next $?", "exit cannot take multiple arguments\nnext 1\n #IGNORE bash fails with status 2"},
-	{"exit 1 2; echo same\necho next $?", "exit cannot take multiple arguments\nsame\nnext 0\n #IGNORE bash abandons the current command list"},
+	{"exit 1 2\necho next $?", "exit: too many arguments\nnext 2\n #JUSTERR"},
+	{"exit 1 2; echo same\necho next $?", "exit: too many arguments\nsame\nnext 0\n #IGNORE bash abandons the current command list"},
 	{"f() { return 1 2; echo in; }; f\necho next $?", "return: too many arguments\nin\nnext 0\n #IGNORE bash abandons the current command list"},
-	{"return 1 2; echo same\necho next $?", "return: can only be done from a func or sourced script\nsame\nnext 0\n #IGNORE bash abandons the current command list"},
+	{"return 1 2; echo same\necho next $?", "return: can only `return' from a function or sourced script\nsame\nnext 0\n #IGNORE bash abandons the current command list"},
 
 	// echo
 	{"echo", "\n"},
@@ -1969,7 +1969,7 @@ var runTests = []runTest{
 	},
 
 	// return
-	{"return", "return: can only be done from a func or sourced script\nexit status 1 #JUSTERR"},
+	{"return", "return: can only `return' from a function or sourced script\nexit status 2 #JUSTERR"},
 	{"f() { return; }; f", ""},
 	{"f() { return 2; }; f", "exit status 2"},
 	{
@@ -2150,7 +2150,7 @@ read -r l <err; echo "$l"`,
 	{"f() { false; return; }; f; echo $?", "1\n"},
 	{"echo 'false; return' >a; source ./a", "exit status 1"},
 	{"echo 'return' >a; source ./a", ""},
-	{"echo 'return' >a; source ./a; return", "return: can only be done from a func or sourced script\nexit status 1 #JUSTERR"},
+	{"echo 'return' >a; source ./a; return", "return: can only `return' from a function or sourced script\nexit status 2 #JUSTERR"},
 	{"echo 'return 2' >a; source ./a", "exit status 2"},
 	{"echo 'echo foo; return; echo bar' >a; source ./a", "foo\n"},
 
@@ -4194,7 +4194,7 @@ done <<< 2`,
 	{"trap 'echo on_err' ERR; i=0; while [ $i -lt 1 ]; do i=1; false; done; echo $?", "on_err\n1\n"},
 	{"trap 'echo at_exit' EXIT; trap - EXIT; echo OK", "OK\n"},
 	{"set -e; trap 'echo A' ERR EXIT; false; echo FAIL", "A\nA\nexit status 1"},
-	{"trap 'foobar' UNKNOWN", "trap: UNKNOWN: invalid signal specification\nexit status 2 #JUSTERR"},
+	{"trap 'foobar' UNKNOWN", "trap: UNKNOWN: invalid signal specification\nexit status 1 #JUSTERR"},
 	// TODO: like Bash, subshells should list the parent's traps until they set their own.
 	// {"trap 'echo on_err' ERR; trap | cat", "trap -- 'echo on_err' ERR\n"},
 	{"trap 'false' ERR EXIT; false", "exit status 1"},
@@ -4273,7 +4273,7 @@ done <<< 2`,
 	{"eval echo foo", "foo\n"},
 	{"eval 'echo foo'", "foo\n"},
 	{"eval 'exit 1'", "exit status 1"},
-	{"eval '(x'", "eval: 1:1: reached EOF without matching `(` with `)`\nexit status 1 #JUSTERR"},
+	{"eval '(x'", "eval: 1:1: reached EOF without matching `(` with `)`\nexit status 2 #JUSTERR"},
 	{"set a b; eval 'echo $@'", "a b\n"},
 	{"eval 'a=foo'; echo $a", "foo\n"},
 	{`a=b eval "echo $a"`, "\n"},
