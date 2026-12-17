@@ -6923,6 +6923,19 @@ var fileTestsHeredoc = []fileTestCase{
 		langErr("1:3: unclosed here-document `EOF`", LangMirBSDKorn),
 		// Note that this fails on external shells as they treat ")" as part of the heredoc.
 	),
+	// A literal `$` in the delimiter, as in `a$` or `$/b`.
+	fileTest(
+		[]string{"$(cat <<a$\nfoo\na$\n)"},
+		langErr("1:1: reached EOF without matching `$(` with `)`", LangBash|LangPOSIX|LangZsh),
+		langErr("1:7: unclosed here-document `a$`", LangMirBSDKorn),
+		flipConfirm(langResolvedVariants, "we do not close a heredoc whose delimiter has a literal `$`"),
+	),
+	fileTest(
+		[]string{"$(cat <<-$/b\n\t$/b\n)"},
+		langErr("1:1: reached EOF without matching `$(` with `)`", LangBash|LangPOSIX|LangZsh),
+		langErr("1:7: unclosed here-document `$/b`", LangMirBSDKorn),
+		flipConfirm(langResolvedVariants, "we do not close a heredoc whose delimiter has a literal `$`"),
+	),
 	fileTest(
 		[]string{"`<<EOF\nNOTEOF`"},
 		langErr("1:2: unclosed here-document `EOF`", LangMirBSDKorn),
