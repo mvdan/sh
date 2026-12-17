@@ -272,7 +272,13 @@ func (p *Parser) nextKeepSpaces() {
 		}
 	case hdocBody, hdocBodyTabs:
 		switch r {
-		case '`', '$':
+		case '$':
+			if p.tok == _Newl && p.dollarInStop([]byte{'$'}) {
+				p.advanceLitHdoc(r)
+				break
+			}
+			fallthrough
+		case '`':
 			p.tok = p.dqToken(r)
 		default:
 			p.advanceLitHdoc(r)
@@ -532,10 +538,12 @@ func (p *Parser) atStopWord(r rune) bool {
 	}
 	var buf [utf8.UTFMax]byte
 	rest, ok := bytes.CutPrefix(p.stopAt, utf8.AppendRune(buf[:0], r))
-	if !ok {
-		return false
-	}
-	for i, b := range rest {
+	return ok && p.peekHasPrefix(rest)
+}
+
+// peekHasPrefix reports whether the bytes after [Parser.r] start with prefix.
+func (p *Parser) peekHasPrefix(prefix []byte) bool {
+	for i, b := range prefix {
 		if p.peekAt(i) != int(b) {
 			return false
 		}
@@ -1559,7 +1567,12 @@ func (p *Parser) advanceLitHdoc(r rune) {
 			atLineStart = false
 		}
 		switch r {
-		case escNewl, '$':
+		case '$':
+			if lineStart && p.dollarInStop(p.litBytes()[lStart:]) {
+				break // a literal '$' in the closing word
+			}
+			fallthrough
+		case escNewl:
 			p.val = p.endLit()
 			return
 		case '\\': // escaped byte follows
@@ -1644,6 +1657,23 @@ func (p *Parser) quotedHdocWord() *Word {
 		return p.wordOne(p.lit(pos, val))
 	}
 	return nil
+}
+
+// dollarInStop reports whether a heredoc line so far, ending at a '$' in [Parser.r],
+// continues with the rest of the innermost heredoc's stop word and then ends,
+// so that the '$' is a literal part of its closing word.
+func (p *Parser) dollarInStop(line []byte) bool {
+	rest, ok := bytes.CutPrefix(p.hdocStops[len(p.hdocStops)-1], line)
+	if !ok || !p.peekHasPrefix(rest) {
+		return false
+	}
+	switch p.peekAt(len(rest)) {
+	case '\n', peekEOF:
+		return true
+	case '`':
+		return p.backquoteEnd()
+	}
+	return false
 }
 
 // closesHdoc reports whether the line in [Parser.litBytes] from lStart,

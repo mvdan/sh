@@ -6925,16 +6925,40 @@ var fileTestsHeredoc = []fileTestCase{
 	),
 	// A literal `$` in the delimiter, as in `a$` or `$/b`.
 	fileTest(
-		[]string{"$(cat <<a$\nfoo\na$\n)"},
-		langErr("1:1: reached EOF without matching `$(` with `)`", LangBash|LangPOSIX|LangZsh),
-		langErr("1:7: unclosed here-document `a$`", LangMirBSDKorn),
-		flipConfirm(langResolvedVariants, "we do not close a heredoc whose delimiter has a literal `$`"),
+		[]string{"$(cat <<a$\nfoo\na$\n)", "`cat <<a$\nfoo\na$`"},
+		langFile(cmdSubst(&Stmt{
+			Cmd: litCall("cat"),
+			Redirs: []*Redirect{{
+				Op:   Hdoc,
+				Word: word(lit("a"), lit("$")),
+				Hdoc: litWord("foo\n"),
+			}},
+		})),
 	),
 	fileTest(
 		[]string{"$(cat <<-$/b\n\t$/b\n)"},
-		langErr("1:1: reached EOF without matching `$(` with `)`", LangBash|LangPOSIX|LangZsh),
-		langErr("1:7: unclosed here-document `$/b`", LangMirBSDKorn),
-		flipConfirm(langResolvedVariants, "we do not close a heredoc whose delimiter has a literal `$`"),
+		printsAs("$(cat <<-$/b\n$/b\n)"),
+		langFile(cmdSubst(&Stmt{
+			Cmd: litCall("cat"),
+			Redirs: []*Redirect{{
+				Op:   DashHdoc,
+				Word: word(lit("$"), lit("/b")),
+			}},
+		})),
+	),
+	fileTest(
+		[]string{"cat <<$\n$x\n$\nfoo"},
+		langFile([]*Stmt{
+			{
+				Cmd: litCall("cat"),
+				Redirs: []*Redirect{{
+					Op:   Hdoc,
+					Word: litWord("$"),
+					Hdoc: word(litParamExp("x"), lit("\n")),
+				}},
+			},
+			litStmt("foo"),
+		}),
 	),
 	fileTest(
 		[]string{"`<<EOF\nNOTEOF`"},
