@@ -1200,7 +1200,9 @@ func (p *Parser) isLitRedir() bool {
 	if lit[0] == '{' && lit[len(lit)-1] == '}' {
 		name := lit[1 : len(lit)-1]
 		// Bash also allows an array element such as {name[idx]}.
-		if p.lang.in(langBashLike) && len(name) > 0 && name[len(name)-1] == ']' {
+		// Zsh treats it as a word, while we reject it in mksh and POSIX
+		// as we do with {name}, which they also treat as a word.
+		if !p.lang.in(LangZsh) && len(name) > 0 && name[len(name)-1] == ']' {
 			if i := bytes.IndexByte(name, '['); i > 0 && i < len(name)-2 {
 				name = name[:i]
 			}

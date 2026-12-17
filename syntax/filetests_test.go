@@ -5634,11 +5634,12 @@ var fileTestsRedirects = []fileTestCase{
 				{Op: RdrIn, N: lit("{fds[3]}"), Word: litWord("f")},
 			},
 		}, LangBash),
+		langErr("1:5: `{varname}` redirects are a bash/zsh feature; tried parsing as LANG", LangPOSIX|LangMirBSDKorn),
 		langFile(&Stmt{
 			Cmd:    litCall("foo", "{fds[3]}"),
 			Redirs: []*Redirect{{Op: RdrIn, Word: litWord("f")}},
-		}, LangPOSIX|LangMirBSDKorn|LangZsh),
-		flipConfirm(LangPOSIX, "yash rejects `{fds[3]}` before a redirection"),
+		}, LangZsh),
+		flipConfirm(LangMirBSDKorn, "mksh treats `{fds[3]}` as an argument; we are stricter so that users do not expect it to work"),
 	),
 	fileTest(
 		[]string{"if foo; then bar; fi >/dev/null"},
