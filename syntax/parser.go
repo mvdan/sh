@@ -2630,6 +2630,11 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 					p.curErr(`%#q can only be used in full statements`, exclMark)
 				}
 			}
+		case "in":
+			// Like the words above, but zsh does not reserve it.
+			if redirsStart == 0 && !p.lang.in(LangZsh) {
+				p.curErr("%#q can only be used in a `for` or `case`", p.val)
+			}
 		case "[[", "]]":
 			if !p.lang.in(langBashLike | LangMirBSDKorn | LangZsh) {
 				// Unlike `function` and `select`, not valid func names either.

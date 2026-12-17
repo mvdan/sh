@@ -7955,8 +7955,8 @@ var fileTestsReserved = []fileTestCase{
 	),
 	fileTest(
 		[]string{"in"},
-		langFile(litCall("in")),
-		flipConfirm(LangBash|LangPOSIX|LangMirBSDKorn, "we accept the reserved word `in` as a command name"),
+		langErr("1:1: `in` can only be used in a `for` or `case`", LangBash|LangPOSIX|LangMirBSDKorn),
+		langFile(litCall("in"), LangZsh),
 	),
 	fileTest(
 		[]string{"if done; then b; fi"},
