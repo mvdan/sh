@@ -40,12 +40,6 @@ jobs:
       if: matrix.os == 'namespace-profile-linux'
     - run: GOARCH=386 go test -count=1 ./...
       if: matrix.os == 'namespace-profile-linux'
-    - name: confirm tests with Bash 5.3
-      run: |
-        go install mvdan.cc/dockexec@latest
-        REQUIRE_SHELLS=1 CGO_ENABLED=0 go test -run 'TestRunnerRunConfirm|TestBracesConfirm|TestRegexpConfirm' -exec 'dockexec bash:5.3' ./interp ./expand ./pattern
-      if: matrix.os == 'namespace-profile-linux'
-
     # Test that we can build for platforms that we can't currently test on.
     - if: matrix.os == 'namespace-profile-linux' && matrix.go-version == '1.27.x'
       run: GOOS=plan9 GOARCH=amd64 go build ./...
@@ -66,12 +60,36 @@ jobs:
       run: go tool -modfile=internal/tools/go.mod cue mod publish --dry-run v3.0.0
 
   test-linux-alpine:
-    runs-on: namespace-profile-linux
+    # Use a separate cache volume, as the last job to finish overwrites a shared one.
+    runs-on: namespace-profile-linux;overrides.cache-tag=sh-alpine
     timeout-minutes: 10
     steps:
     - uses: namespacelabs/nscloud-checkout-action@v9
+    # Mounted as the Go and apk caches in the containers below,
+    # which write to them as the runner's user, or as root for apk.
+    - uses: namespacelabs/nscloud-cache-action@v1
+      with:
+        path: |
+          ~/.cache/alpine/go-build
+          ~/.cache/alpine/go-mod
+          ~/.cache/alpine/apk
     - name: Test as root, without cgo, and with busybox
-      run: docker run -v="$PWD:/pwd" -w=/pwd --user=1000 -e=GOCACHE=/tmp -e=CGO_ENABLED=0 golang:1.27.4-alpine go test ./...
+      run: |
+        docker run -v="$PWD:/pwd" -w=/pwd --user="$(id -u):$(id -g)" \
+          -v="$HOME/.cache/alpine/go-build:/gocache" -e=GOCACHE=/gocache \
+          -v="$HOME/.cache/alpine/go-mod:/go/pkg/mod" \
+          -e=CGO_ENABLED=0 golang:1.27.5-alpine3.25 go test ./...
+    # Alpine 3.25 has the shell versions which the confirm tests require.
+    # Install them as root, then test as a regular user like the step above.
+    - name: Confirm tests with bash, yash, mksh, and zsh
+      run: |
+        docker run -v="$PWD:/pwd" -w=/pwd -e=RUNNER_USER="$(id -u):$(id -g)" \
+          -v="$HOME/.cache/alpine/go-build:/gocache" -e=GOCACHE=/gocache \
+          -v="$HOME/.cache/alpine/go-mod:/go/pkg/mod" \
+          -v="$HOME/.cache/alpine/apk:/etc/apk/cache" \
+          -e=CGO_ENABLED=0 -e=REQUIRE_SHELLS=1 golang:1.27.5-alpine3.25 sh -c '
+            apk add -q su-exec bash~5.3 yash~2.61 mksh~59c zsh~5.9.2 &&
+            su-exec "$RUNNER_USER" go test -run Confirm ./...'
 
   docker:
     name: Build and test Docker images

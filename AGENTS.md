@@ -25,6 +25,13 @@ go test -fuzz=FuzzParsePrint ./syntax  # after parser or printer changes
 go generate ./...                      # after modifying types with stringer directives, or syntax/typedjson/schema.cue
 ```
 
+The confirm tests need the shell versions listed under Testing, which Alpine
+3.25 packages. Run them there as CI does; this works with podman too:
+
+```bash
+docker run --rm -v="$PWD:/pwd" -w=/pwd --security-opt=label=disable -e=GOCACHE=/tmp/gocache -e=CGO_ENABLED=0 -e=REQUIRE_SHELLS=1 docker.io/library/golang:1.27.5-alpine3.25 sh -c 'apk add -q su-exec bash~5.3 yash~2.61 mksh~59c zsh~5.9.2 && su-exec 1000:1000 go test -run Confirm ./...'
+```
+
 ## Architecture
 
 The codebase follows a pipeline: **parse → expand → interpret/format**.
@@ -66,7 +73,7 @@ divergences which are not worth implementing.
 ## Testing
 
 - Table-driven tests with `t.Parallel()` are the norm; assertions use `github.com/go-quicktest/qt`.
-- Real shells are the oracle. `TestRunnerRunConfirm` runs every `runTests` case in `interp/interp_test.go` through bash, so `want` must match bash's output, minus the `bash: line N: ` prefix of its errors; mark known divergences at the end of `want` with ` #JUSTERR` when only the error messages differ, ` #IGNORE reason` when the output differs, or ` #SKIP reason` when running the case in bash is unsafe, slow, or environment-dependent. A stale marker fails the test. It feeds each case to bash on stdin from an empty directory, so `printf '%s\n' "$src" | bash` reproduces it, unlike `bash -c`. The goal is Bash's behavior, not its exact output where the details don't matter: quoting in `${var@Q}`, `${var@A}`, or `declare -p` only needs to be valid shell input which recreates the value, so mark such differences with `#IGNORE` rather than replicating Bash's quoting. The syntax tests confirm parses against the latest releases of each shell: bash 5.3, yash 2.61 with `--posix`, mksh R59c, and zsh 5.9.2; other versions skip. Missing shells skip silently unless `REQUIRE_SHELLS=1`. Before changing behavior in `interp`, `expand`, or `pattern`, run the snippet in the real shell.
+- Real shells are the oracle. `TestRunnerRunConfirm` runs every `runTests` case in `interp/interp_test.go` through bash, so `want` must match bash's output, minus the `bash: line N: ` prefix of its errors; mark known divergences at the end of `want` with ` #JUSTERR` when only the error messages differ, ` #IGNORE reason` when the output differs, or ` #SKIP reason` when running the case in bash is unsafe, slow, or environment-dependent. A stale marker fails the test. It feeds each case to bash on stdin from an empty directory, so `printf '%s\n' "$src" | bash` reproduces it, unlike `bash -c`. The goal is Bash's behavior, not its exact output where the details don't matter: quoting in `${var@Q}`, `${var@A}`, or `declare -p` only needs to be valid shell input which recreates the value, so mark such differences with `#IGNORE` rather than replicating Bash's quoting. The syntax tests confirm parses against the latest releases of each shell: bash 5.3, yash 2.61 with `--posix`, mksh R59c, and zsh 5.9.2; other versions skip, so use the Alpine command above to run them all. Missing shells skip silently unless `REQUIRE_SHELLS=1`. Before changing behavior in `interp`, `expand`, or `pattern`, run the snippet in the real shell.
 - `runTests` groups its cases by feature, naming their subtests like `TestRunnerRun/printf/#03`, so that `-run` can select a group. Platform-specific cases go in `runTestsUnix`, `runTestsWindows`, and `runTests64bit`; `skipIfUnsupported` skips by regex on Windows, macOS, and js/wasm. Platform-specific files use build tags such as `unix`, `!windows`, and `windows`.
 - Large tables are Go source: `interp/interp_test.go`, `syntax/filetests_test.go`, `syntax/printer_test.go`. `cmd/shfmt` and `cmd/gosh` use testscript txtar files under `testdata/script`; the `-u` test flag regenerates expected output.
 - Fuzz targets: `FuzzParsePrint` and `FuzzQuote` in `syntax`, with corpora in `syntax/testdata/fuzz`, and `FuzzDecode` in `syntax/typedjson`.
