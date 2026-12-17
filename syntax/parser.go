@@ -1760,6 +1760,10 @@ zshPrefixLoop:
 		// but not $%name nor $!name.
 		switch p.r {
 		case '#':
+			// ${#-x}, ${#?x}, and ${##x} are $# with an operator, unlike ${#-}.
+			if r := p.peek(); (r == '-' || r == '?' || r == '#') && p.peekAt(1) != '}' {
+				break
+			}
 			if p.paramNameStart(pe) {
 				pe.Length = true
 			}
@@ -2003,17 +2007,7 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
 	}
 	// The parameter name itself, like $foo or $?.
 	switch p.r {
-	case '?', '-':
-		if pe.Length && p.peek() != '}' {
-			// actually ${#-default}, not ${#-}; fix the ambiguity
-			pe.Length = false
-			pos := p.nextPos()
-			pe.Param = p.lit(posAddCol(pos, -1), "#")
-			pe.Param.ValueEnd = pos
-			break
-		}
-		fallthrough
-	case '@', '*', '#', '!', '$':
+	case '@', '*', '#', '$', '?', '!', '-':
 		r, pos := p.r, p.nextPos()
 		p.rune()
 		pe.Param = p.lit(pos, string(r))

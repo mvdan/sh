@@ -2030,8 +2030,20 @@ var fileTestsParams = []fileTestCase{
 	),
 	fileTest(
 		[]string{`${##x} ${###} ${##-}`},
-		langErr("1:5: cannot combine multiple parameter expansion operators"),
-		flipConfirm(langResolvedVariants, "we reject `$#` followed by the `#` and `##` operators"),
+		langFile(call(
+			word(&ParamExp{
+				Param: lit("#"),
+				Exp:   &Expansion{Op: RemSmallPrefix, Word: litWord("x")},
+			}),
+			word(&ParamExp{
+				Param: lit("#"),
+				Exp:   &Expansion{Op: RemLargePrefix},
+			}),
+			word(&ParamExp{
+				Param: lit("#"),
+				Exp:   &Expansion{Op: RemSmallPrefix, Word: litWord("-")},
+			}),
+		)),
 	),
 	fileTest(
 		[]string{`"${foo}"`},
