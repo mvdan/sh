@@ -36,11 +36,11 @@ func TestParseFiles(t *testing.T) {
 					continue
 				case *File:
 					for j, in := range c.inputs {
-						t.Run(fmt.Sprintf("OK/%03d-%d", i, j), singleParse(p, in, want))
+						t.Run(fmt.Sprintf("%s/OK/%03d-%d", c.group, i, j), singleParse(p, in, want))
 					}
 				case string:
 					for j, in := range c.inputs {
-						t.Run(fmt.Sprintf("Err/%03d-%d", i, j), singleParseErr(lang, in, want))
+						t.Run(fmt.Sprintf("%s/Err/%03d-%d", c.group, i, j), singleParseErr(lang, in, want))
 					}
 				}
 			}
@@ -74,7 +74,7 @@ func TestParseConfirm(t *testing.T) {
 					kind = "Err"
 				}
 				for j, in := range c.inputs {
-					t.Run(fmt.Sprintf("%s/%03d-%d", kind, i, j), confirmParse(in, external.cmd, wantErr))
+					t.Run(fmt.Sprintf("%s/%s/%03d-%d", c.group, kind, i, j), confirmParse(in, external.cmd, wantErr))
 				}
 			}
 		})

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,7 +22,7 @@ func TestPrintFiles(t *testing.T) {
 		t.Run(lang.String(), func(t *testing.T) {
 			parser := NewParser(Variant(lang), KeepComments(true))
 			printer := NewPrinter()
-			for _, c := range append(fileTests, fileTestsKeepComments...) {
+			for _, c := range slices.Concat(fileTests, fileTestsKeepComments) {
 				want, _ := c.byLangIndex[lang.index()].(*File)
 				if want == nil || want != c.printFile {
 					// Skip languages which parse the input differently.
