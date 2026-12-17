@@ -1708,6 +1708,10 @@ the [table below](#renames-and-removals).
 - The parser's iterators are `List`, which yields the `AndOr` nodes of a
   script like the `List` fields hold them, and `Words`. `Parse` and
   `Document` keep their names.
+- `Quote` keeps its error, which v3 already only returns for null bytes,
+  as no shell string can hold them. Dropping them would silently change
+  the quoted string, and a panic would crash any caller quoting untrusted
+  bytes.
 
 ### expand
 
