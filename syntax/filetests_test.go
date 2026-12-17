@@ -158,8 +158,10 @@ func flipConfirm(langSet LangVariant, reason string) func(*fileTestCase) {
 
 // Divergences shared by many cases.
 var (
-	flipConfirmDashRuns = flipConfirm(LangPOSIX, "dash runs it as a command")
-	flipConfirmBytes    = flipConfirm(langResolvedVariants, "common shells use bytes")
+	flipConfirmBytes           = flipConfirm(langResolvedVariants, "common shells use bytes")
+	flipConfirmUnclosedHeredoc = flipConfirm(LangPOSIX, "yash rejects a heredoc which is not closed before the end of input")
+	flipConfirmSelectCmd       = flipConfirm(LangPOSIX, "yash runs `select` as a command")
+	flipConfirmSimpleFuncBody  = flipConfirm(LangPOSIX, "yash requires a compound command as the function body, like the POSIX grammar")
 )
 
 func (c *fileTestCase) setForLangs(val any, langSets ...LangVariant) {
@@ -552,7 +554,7 @@ var fileTestsQuoting = []fileTestCase{
 		[]string{`$'f\'oo'`},
 		langFile(sglDQuoted(`f\'oo`), LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:8: reached EOF without closing quote `'`", LangPOSIX),
-		flipConfirm(LangPOSIX, "dash supports `$'` quotes, standardized by POSIX.1-2024"),
+		flipConfirm(LangPOSIX, "yash supports `$'` quotes, standardized by POSIX.1-2024"),
 	),
 	fileTest(
 		[]string{`$"f\"oo"`},
@@ -2288,6 +2290,7 @@ var fileTestsParams = []fileTestCase{
 	fileTest(
 		[]string{"echo ${1a}"},
 		langErr("1:8: invalid parameter name"),
+		flipConfirm(LangPOSIX, "yash expands `${1a}` to nothing"),
 	),
 	fileTest(
 		[]string{"echo ${foo-bar"},
@@ -2550,7 +2553,7 @@ var fileTestsParams = []fileTestCase{
 		[]string{"echo ${foo:1:#2}"},
 		langErr("1:13: `:` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:11: slicing is a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirm(langResolvedVariants, "the shells only fail at expansion time"),
+		flipConfirm(LangBash|LangMirBSDKorn|LangZsh, "bash, mksh, and zsh only fail at expansion time"),
 	),
 	fileTest(
 		[]string{"echo ${foo:h"},
@@ -3185,7 +3188,7 @@ var fileTestsSubstitutions = []fileTestCase{
 	fileTest(
 		[]string{"echo \"`)`\""},
 		langErr("1:8: `)` can only be used to close a subshell"),
-		flipConfirm(LangPOSIX, "dash -n does not parse backquotes in double quotes"),
+		flipConfirm(LangPOSIX, "yash -n does not parse backquotes in double quotes"),
 	),
 	fileTest(
 		[]string{"echo <("},
@@ -3245,7 +3248,7 @@ var fileTestsArithmetic = []fileTestCase{
 			word(sglDQuoted(`\'`)),
 		))))), LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:12: reached EOF without closing quote `'`", LangPOSIX),
-		flipConfirm(LangPOSIX, "dash supports `$'` quotes, standardized by POSIX.1-2024"),
+		flipConfirm(LangPOSIX, "yash supports `$'` quotes, standardized by POSIX.1-2024"),
 	),
 	fileTest(
 		[]string{`((echo \$'(') )`},
@@ -3445,7 +3448,6 @@ var fileTestsArithmetic = []fileTestCase{
 		[]string{"$((foo) )", "$((foo)\n)", "$((foo);)"},
 		printsAs("$( (foo) )"),
 		langFile(cmdSubst(stmt(subshell(litStmt("foo"))))),
-		flipConfirm(LangPOSIX, "dash always parses `$((` as an arithmetic expansion"),
 	),
 	fileTest(
 		[]string{"$((echo a); (echo b))", "$((echo a)\n(echo b))"},
@@ -3454,7 +3456,6 @@ var fileTestsArithmetic = []fileTestCase{
 			stmt(subshell(litStmt("echo", "a"))),
 			stmt(subshell(litStmt("echo", "b"))),
 		)),
-		flipConfirm(LangPOSIX, "dash always parses `$((` as an arithmetic expansion"),
 	),
 	fileTest(
 		[]string{"$((a) | b)"},
@@ -3464,32 +3465,28 @@ var fileTestsArithmetic = []fileTestCase{
 			X:  stmt(subshell(litStmt("a"))),
 			Y:  litStmt("b"),
 		}))),
-		flipConfirm(LangPOSIX, "dash always parses `$((` as an arithmetic expansion"),
 	),
 	fileTest(
 		[]string{`"$((foo) )"`},
 		printsAs(`"$( (foo) )"`),
 		langFile(dblQuoted(cmdSubst(stmt(subshell(litStmt("foo")))))),
-		flipConfirm(LangPOSIX, "dash always parses `$((` as an arithmetic expansion"),
 	),
 	fileTest(
 		[]string{"$(((3)) )"},
 		printsAs("$( ((3)) )"),
 		langFile(cmdSubst(stmt(arithmCmd(litWord("3")))), LangBash|LangMirBSDKorn|LangZsh),
 		langFile(cmdSubst(stmt(subshell(stmt(subshell(litStmt("3")))))), LangPOSIX),
-		flipConfirm(LangPOSIX, "dash always parses `$((` as an arithmetic expansion"),
 	),
 	fileTest(
 		[]string{"$((foo\n) )"},
 		printsAs("$( (\n\tfoo\n) )"),
 		langFile(cmdSubst(stmt(subshell(litStmt("foo"))))),
-		flipConfirm(LangPOSIX, "dash always parses `$((` as an arithmetic expansion"),
 	),
 	// Unlike in Bash, not when that ")" is over a kilobyte ahead.
 	fileTest(
 		[]string{"$((foo" + strings.Repeat(" ", 2*bufSize) + ") )"},
 		langErr("1:1: reached `)` without matching `$((` with `))`"),
-		flipConfirm(LangBash|LangMirBSDKorn|LangZsh, "the shells look further ahead for the closing `)`"),
+		flipConfirm(LangBash|LangPOSIX|LangMirBSDKorn|LangZsh, "the shells look further ahead for the closing `)`"),
 	),
 	fileTest(
 		[]string{`((foo[foo-bar]))`},
@@ -4333,7 +4330,7 @@ var fileTestsArithmetic = []fileTestCase{
 	fileTest(
 		[]string{"echo $(((a)+=b))"},
 		langErr("1:12: `+=` must follow a name"),
-		flipConfirm(LangMirBSDKorn|LangZsh, "mksh and zsh assign to a parenthesized name"),
+		flipConfirm(LangPOSIX|LangMirBSDKorn|LangZsh, "mksh, yash, and zsh assign to a parenthesized name"),
 	),
 	fileTest(
 		[]string{"echo $((1=2))"},
@@ -5642,6 +5639,7 @@ var fileTestsRedirects = []fileTestCase{
 			Cmd:    litCall("foo", "{fds[3]}"),
 			Redirs: []*Redirect{{Op: RdrIn, Word: litWord("f")}},
 		}, LangPOSIX|LangMirBSDKorn|LangZsh),
+		flipConfirm(LangPOSIX, "yash rejects `{fds[3]}` before a redirection"),
 	),
 	fileTest(
 		[]string{"if foo; then bar; fi >/dev/null"},
@@ -5757,7 +5755,7 @@ var fileTestsRedirects = []fileTestCase{
 			Cmd:    litCall("echo"),
 			Redirs: []*Redirect{{Op: RdrOut, N: lit("{var}"), Word: litWord("foo")}},
 		}, LangBash|LangZsh),
-		flipConfirm(LangPOSIX|LangMirBSDKorn, "the shells treat `{var}` as an argument; we are stricter so that users do not expect it to work"),
+		flipConfirm(LangMirBSDKorn, "mksh treats `{var}` as an argument; we are stricter so that users do not expect it to work"),
 	),
 }
 
@@ -6399,6 +6397,7 @@ var fileTestsHeredoc = []fileTestCase{
 			}},
 		}),
 		langErr("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		flipConfirmUnclosedHeredoc,
 	),
 	fileTest(
 		[]string{"foo <<EOF\nbar", "foo <<EOF\nbar\\\n"},
@@ -6412,6 +6411,7 @@ var fileTestsHeredoc = []fileTestCase{
 			}},
 		}),
 		langErr("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		flipConfirmUnclosedHeredoc,
 	),
 	fileTest(
 		[]string{"foo <<EOF\nbar\n"},
@@ -6425,6 +6425,7 @@ var fileTestsHeredoc = []fileTestCase{
 			}},
 		}),
 		langErr("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		flipConfirmUnclosedHeredoc,
 	),
 	fileTest(
 		[]string{"foo <<EOF\n$bar"},
@@ -6438,6 +6439,7 @@ var fileTestsHeredoc = []fileTestCase{
 			}},
 		}),
 		langErr("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		flipConfirmUnclosedHeredoc,
 	),
 	fileTest(
 		[]string{"foo <<EOF\nbar\\"},
@@ -6451,6 +6453,7 @@ var fileTestsHeredoc = []fileTestCase{
 			}},
 		}),
 		langErr("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		flipConfirmUnclosedHeredoc,
 	),
 	fileTest(
 		[]string{"foo <<'EOF'\nbar\\"},
@@ -6464,6 +6467,7 @@ var fileTestsHeredoc = []fileTestCase{
 			}},
 		}),
 		langErr("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		flipConfirmUnclosedHeredoc,
 	),
 	fileTest(
 		[]string{"foo <<-EOF\n\tbar"},
@@ -6477,6 +6481,7 @@ var fileTestsHeredoc = []fileTestCase{
 			}},
 		}),
 		langErr("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		flipConfirmUnclosedHeredoc,
 	),
 	fileTest(
 		[]string{"foo <<-EOF\n\tbar\n\t"},
@@ -6490,6 +6495,7 @@ var fileTestsHeredoc = []fileTestCase{
 			}},
 		}),
 		langErr("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		flipConfirmUnclosedHeredoc,
 	),
 	fileTest(
 		[]string{"foo <<-EOF\n$bar\t"},
@@ -6503,6 +6509,7 @@ var fileTestsHeredoc = []fileTestCase{
 			}},
 		}),
 		langErr("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		flipConfirmUnclosedHeredoc,
 	),
 	fileTest(
 		[]string{"foo <<EOF || bar <<EOF\nbaz\nEOF"},
@@ -6526,6 +6533,7 @@ var fileTestsHeredoc = []fileTestCase{
 			},
 		}),
 		langErr("1:18: unclosed here-document `EOF`", LangMirBSDKorn),
+		flipConfirmUnclosedHeredoc,
 	),
 	fileTest(
 		[]string{"`foo <<EOF\nbar`"},
@@ -6734,6 +6742,7 @@ var fileTestsHeredoc = []fileTestCase{
 		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
 		printsAs("<<EOF\nEOF"),
 		langFile(&Stmt{Redirs: []*Redirect{{Op: Hdoc, Word: litWord("EOF")}}}, LangBash|LangPOSIX|LangZsh),
+		flipConfirmUnclosedHeredoc,
 	),
 	fileTest(
 		[]string{"<<EOF\n\\"},
@@ -6742,12 +6751,14 @@ var fileTestsHeredoc = []fileTestCase{
 		langFile(&Stmt{
 			Redirs: []*Redirect{{Op: Hdoc, Word: litWord("EOF"), Hdoc: litWord(`\`)}},
 		}, LangBash|LangPOSIX|LangZsh),
+		flipConfirmUnclosedHeredoc,
 	),
 	fileTest(
 		[]string{"<<EOF\n\\\n"},
 		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
 		printsAs("<<EOF\nEOF"),
 		langFile(&Stmt{Redirs: []*Redirect{{Op: Hdoc, Word: litWord("EOF")}}}, LangBash|LangPOSIX|LangZsh),
+		flipConfirmUnclosedHeredoc,
 	),
 	fileTest(
 		[]string{"<<EOF\nfoo\\\nEOF"},
@@ -6762,6 +6773,7 @@ var fileTestsHeredoc = []fileTestCase{
 				},
 			},
 		}, LangBash|LangPOSIX|LangZsh),
+		flipConfirmUnclosedHeredoc,
 	),
 	fileTest(
 		[]string{"<<'EOF'\n\\\n"},
@@ -6776,6 +6788,7 @@ var fileTestsHeredoc = []fileTestCase{
 				},
 			},
 		}, LangBash|LangPOSIX|LangZsh),
+		flipConfirmUnclosedHeredoc,
 	),
 	fileTest(
 		[]string{"<<EOF <`\n#\n`\n``"},
@@ -6787,30 +6800,35 @@ var fileTestsHeredoc = []fileTestCase{
 				{Op: RdrIn, Word: word(cmdSubst())},
 			},
 		}, LangBash|LangPOSIX|LangZsh),
+		flipConfirmUnclosedHeredoc,
 	),
 	fileTest(
 		[]string{"<<'EOF'"},
 		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
 		printsAs("<<'EOF'\nEOF"),
 		langFile(&Stmt{Redirs: []*Redirect{{Op: Hdoc, Word: word(sglQuoted("EOF"))}}}, LangBash|LangPOSIX|LangZsh),
+		flipConfirmUnclosedHeredoc,
 	),
 	fileTest(
 		[]string{"<<\\EOF"},
 		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
 		printsAs("<<\\EOF\nEOF"),
 		langFile(&Stmt{Redirs: []*Redirect{{Op: Hdoc, Word: litWord(`\EOF`)}}}, LangBash|LangPOSIX|LangZsh),
+		flipConfirmUnclosedHeredoc,
 	),
 	fileTest(
 		[]string{"<<\\\\EOF"},
 		langErr("1:1: unclosed here-document `\\EOF`", LangMirBSDKorn),
 		printsAs("<<\\\\EOF\n\\EOF"),
 		langFile(&Stmt{Redirs: []*Redirect{{Op: Hdoc, Word: litWord(`\\EOF`)}}}, LangBash|LangPOSIX|LangZsh),
+		flipConfirmUnclosedHeredoc,
 	),
 	fileTest(
 		[]string{"<<-EOF"},
 		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
 		printsAs("<<-EOF\nEOF"),
 		langFile(&Stmt{Redirs: []*Redirect{{Op: DashHdoc, Word: litWord("EOF")}}}, LangBash|LangPOSIX|LangZsh),
+		flipConfirmUnclosedHeredoc,
 	),
 	fileTest(
 		[]string{"<<-EOF\n\t"},
@@ -6819,6 +6837,7 @@ var fileTestsHeredoc = []fileTestCase{
 		langFile(&Stmt{
 			Redirs: []*Redirect{{Op: DashHdoc, Word: litWord("EOF"), Hdoc: litWord("\t")}},
 		}, LangBash|LangPOSIX|LangZsh),
+		flipConfirmUnclosedHeredoc,
 	),
 	fileTest(
 		[]string{"<<-'EOF'\n\t"},
@@ -6833,6 +6852,7 @@ var fileTestsHeredoc = []fileTestCase{
 				},
 			},
 		}, LangBash|LangPOSIX|LangZsh),
+		flipConfirmUnclosedHeredoc,
 	),
 	fileTest(
 		[]string{"<<\nEOF\nbar\nEOF"},
@@ -7866,8 +7886,7 @@ var fileTestsReserved = []fileTestCase{
 		[]string{"]] a"},
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 		langErr("1:1: `]]` can only be used to close a test", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirmDashRuns,
-		flipConfirm(LangMirBSDKorn, "mksh runs `]]` as a command"),
+		flipConfirm(LangPOSIX|LangMirBSDKorn, "mksh and yash run `]]` as a command"),
 		flipConfirm(LangZsh, "zsh does not reserve `]]` outside of a test"),
 	),
 	// Words after a prefix are never reserved.
@@ -7962,13 +7981,21 @@ var fileTestsConditionals = []fileTestCase{
 			"if a\nthen\nb\nfi",
 			"if a;\nthen\nb\nfi",
 			"if a \nthen\nb\nfi",
-			"if\x00 a; th\x00en b; \x00fi",
 			"if a; then b; f\\\ni",
 		},
 		langFile(&IfClause{
 			Cond: litStmts("a"),
 			Then: litStmts("b"),
 		}),
+	),
+	fileTest(
+		[]string{"if\x00 a; th\x00en b; \x00fi"},
+		printsAs("if a; then b; fi"),
+		langFile(&IfClause{
+			Cond: litStmts("a"),
+			Then: litStmts("b"),
+		}),
+		flipConfirm(LangPOSIX, "yash does not ignore null bytes"),
 	),
 	fileTest(
 		[]string{
@@ -8103,6 +8130,7 @@ var fileTestsConditionals = []fileTestCase{
 			},
 		}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:17: `&` can only immediately follow a statement", LangPOSIX),
+		flipConfirm(LangPOSIX, "yash supports `;&`, standardized by POSIX.1-2024"),
 	),
 	fileTest(
 		[]string{"case i in 1) a ;; esac"},
@@ -8683,7 +8711,6 @@ var fileTestsLoops = []fileTestCase{
 			Do:    litStmts("foo"),
 		}, LangZsh|LangBash|LangMirBSDKorn),
 		langErr("1:7: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"until [[ x ]] { foo }", "until [[ x ]] foo"},
@@ -8790,7 +8817,7 @@ var fileTestsLoops = []fileTestCase{
 		}, LangZsh),
 		langErr("1:1: `select foo [in words]` must be followed by `do`", LangBash|LangMirBSDKorn),
 		langErr("1:1: `select` loops are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
+		flipConfirmSelectCmd,
 	),
 	fileTest(
 		// Only a reserved word with zsh.
@@ -9148,15 +9175,15 @@ var fileTestsLoops = []fileTestCase{
 		}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `select` loops are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 		printsAs("select i in 1 2 3; do echo $i; done"),
-		flipConfirmDashRuns,
+		flipConfirmSelectCmd,
 	),
 	fileTest(
 		[]string{"select foo bar"},
 		langErr("1:1: `select` loops are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 		langErr("1:1: `select foo` must be followed by `in`, `do`, `;`, or a newline", LangBash|LangMirBSDKorn),
 		langErr("1:1: `select foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
-		flipConfirmDashRuns,
 		flipConfirm(LangZsh, "zsh reads `bar` as the body of a short loop"),
+		flipConfirmSelectCmd,
 	),
 	fileTest(
 		[]string{"select i in a; do b; done"},
@@ -9316,7 +9343,7 @@ var fileTestsLoops = []fileTestCase{
 		[]string{"select"},
 		langErr("1:1: `select` must be followed by a literal", LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `select` loops are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
+		flipConfirmSelectCmd,
 	),
 	fileTest(
 		[]string{"select i"},
@@ -9324,7 +9351,7 @@ var fileTestsLoops = []fileTestCase{
 		langErr("1:1: `select foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
 		langErr("1:1: `select` loops are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 		flipConfirm(LangZsh, "zsh allows a missing loop body at EOF"),
-		flipConfirmDashRuns,
+		flipConfirmSelectCmd,
 	),
 	fileTest(
 		[]string{"select i in;"},
@@ -9332,7 +9359,7 @@ var fileTestsLoops = []fileTestCase{
 		langErr("1:1: `select` loops are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 		printsAs("select i in; do; done"),
 		langFile(&ForClause{Select: true, Loop: &WordIter{Name: lit("i")}}, LangZsh),
-		flipConfirmDashRuns,
+		flipConfirmSelectCmd,
 	),
 	fileTest(
 		[]string{"select i in 1 2 3;"},
@@ -9343,7 +9370,7 @@ var fileTestsLoops = []fileTestCase{
 			Select: true,
 			Loop:   &WordIter{Name: lit("i"), Items: litWords("1", "2", "3")},
 		}, LangZsh),
-		flipConfirmDashRuns,
+		flipConfirmSelectCmd,
 	),
 	fileTest(
 		[]string{"select i in 1 2 3; do echo $i;"},
@@ -9360,7 +9387,7 @@ var fileTestsLoops = []fileTestCase{
 			Loop:   &WordIter{Name: lit("i"), Items: litWords("1", "2", "3")},
 			Do:     stmts(call(litWord("echo"), word(litParamExp("i")))),
 		}, LangZsh),
-		flipConfirmDashRuns,
+		flipConfirmSelectCmd,
 	),
 	fileTest(
 		[]string{"select 'i' in 1 2 3; do echo $i; done"},
@@ -9609,7 +9636,6 @@ var fileTestsFunctions = []fileTestCase{
 			Name:     lit("foo"),
 			Body:     stmt(block(litStmt("a"))),
 		}, LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm(LangPOSIX, "dash runs it as a command and a block"),
 	),
 	fileTest(
 		[]string{"function() { a; }"},
@@ -9624,6 +9650,7 @@ var fileTestsFunctions = []fileTestCase{
 			Parens:   true,
 			Body:     stmt(block(litStmt("a"))),
 		}, LangZsh),
+		flipConfirm(LangPOSIX, "yash reserves `function`, which POSIX allows"),
 	),
 	fileTest(
 		[]string{"function foo() (a)"},
@@ -9660,6 +9687,7 @@ var fileTestsFunctions = []fileTestCase{
 			Body:   litStmt("echo", "hi"),
 		}, LangPOSIX|LangMirBSDKorn|LangZsh),
 		langErr("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", LangBash),
+		flipConfirmSimpleFuncBody,
 	),
 	fileTest(
 		[]string{`foo() "bar"`},
@@ -9669,6 +9697,7 @@ var fileTestsFunctions = []fileTestCase{
 			Body:   stmt(call(word(dblQuoted(lit("bar"))))),
 		}, LangPOSIX|LangMirBSDKorn|LangZsh),
 		langErr("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", LangBash),
+		flipConfirmSimpleFuncBody,
 	),
 	fileTest(
 		[]string{"foo() bar=1"},
@@ -9678,6 +9707,7 @@ var fileTestsFunctions = []fileTestCase{
 			Body:   stmt(&CallExpr{Assigns: litAssigns("bar=1")}),
 		}, LangPOSIX|LangMirBSDKorn|LangZsh),
 		langErr("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", LangBash),
+		flipConfirmSimpleFuncBody,
 	),
 	fileTest(
 		[]string{"foo() >f"},
@@ -9687,6 +9717,7 @@ var fileTestsFunctions = []fileTestCase{
 			Body:   &Stmt{Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}}},
 		}, LangPOSIX|LangMirBSDKorn|LangZsh),
 		langErr("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", LangBash),
+		flipConfirmSimpleFuncBody,
 	),
 	fileTest(
 		[]string{"foo() time { :; }"},
@@ -9712,6 +9743,7 @@ var fileTestsFunctions = []fileTestCase{
 			Body:   stmt(&CoprocClause{Stmt: litStmt("x")}),
 		}, LangZsh),
 		flipConfirm(LangZsh, "zsh does not allow `coproc` as a function body"),
+		flipConfirmSimpleFuncBody,
 	),
 	fileTest(
 		[]string{"function foo() echo hi"},
@@ -9847,7 +9879,6 @@ var fileTestsFunctions = []fileTestCase{
 		}, LangZsh),
 		langErr("1:1: anonymous functions are a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
 		langErr("1:1: `function` declarations are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"() (a) b"},
@@ -10012,7 +10043,6 @@ var fileTestsFunctions = []fileTestCase{
 		langErr("1:1: `foo()` must be followed by a statement", LangZsh),
 		langErr("1:1: `function` declarations are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 		flipConfirm(LangZsh, "zsh allows a missing function body at EOF"),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"function foo("},
@@ -10060,7 +10090,6 @@ var fileTestsTest = []fileTestCase{
 		[]string{"[[ a ]]", "[[ a ]\\\n]"},
 		langFile(&TestClause{X: litWord("a")}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"foo | [[ a ]]"},
@@ -10070,7 +10099,6 @@ var fileTestsTest = []fileTestCase{
 			Y:  stmt(&TestClause{X: litWord("a")}),
 		}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:7: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ a ]]\nb"},
@@ -10079,7 +10107,6 @@ var fileTestsTest = []fileTestCase{
 			litCall("b"),
 		), LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ a > b ]]"},
@@ -10089,7 +10116,6 @@ var fileTestsTest = []fileTestCase{
 			Y:  litWord("b"),
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ 1 -nt 2 ]]"},
@@ -10099,7 +10125,6 @@ var fileTestsTest = []fileTestCase{
 			Y:  litWord("2"),
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ 1 -eq 2 ]]"},
@@ -10109,7 +10134,6 @@ var fileTestsTest = []fileTestCase{
 			Y:  litWord("2"),
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ -1 -eq -1 ]]"},
@@ -10119,7 +10143,6 @@ var fileTestsTest = []fileTestCase{
 			Y:  litWord("-1"),
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ +3 -eq 1+2 ]]"},
@@ -10129,7 +10152,6 @@ var fileTestsTest = []fileTestCase{
 			Y:  litWord("1+2"),
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{
@@ -10142,7 +10164,6 @@ var fileTestsTest = []fileTestCase{
 		}}, LangBash),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 		langErrAny(LangMirBSDKorn|LangZsh),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		// '#' in the middle of a word inside [[ ]] continues the word.
@@ -10152,7 +10173,6 @@ var fileTestsTest = []fileTestCase{
 			X:  word(litParamExp("foo"), lit("#bar")),
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{`[[ "a"#b == $(c)#d ]]`},
@@ -10162,7 +10182,6 @@ var fileTestsTest = []fileTestCase{
 			Y:  word(cmdSubst(litStmt("c")), lit("#d")),
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ -n ./(../)#(.jj)(#qN/) ]]"},
@@ -10183,7 +10202,6 @@ var fileTestsTest = []fileTestCase{
 			Y:  litWord("b"),
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ a &&#c\nb ]]"},
@@ -10194,14 +10212,12 @@ var fileTestsTest = []fileTestCase{
 			Y:  litWord("b"),
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[\n#c\na ]]"},
 		printsAs("[[\n\t#c\n\ta ]]"),
 		langFile(&TestClause{X: litWord("a")}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ (#c\na)#c\n]]"},
@@ -10222,7 +10238,6 @@ var fileTestsTest = []fileTestCase{
 			Y: litStmt("x"),
 		}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ a <#c\nb ]]"},
@@ -10244,7 +10259,6 @@ var fileTestsTest = []fileTestCase{
 		}}, LangBash|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 		langErr("1:6: regex tests are a bash/zsh feature; tried parsing as LANG", LangMirBSDKorn),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{`[[ a =~ " foo "$bar ]]`},
@@ -10258,7 +10272,6 @@ var fileTestsTest = []fileTestCase{
 		}}, LangBash|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 		langErr("1:6: regex tests are a bash/zsh feature; tried parsing as LANG", LangMirBSDKorn),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{`[[ a =~ foo"bar" ]]`},
@@ -10272,7 +10285,6 @@ var fileTestsTest = []fileTestCase{
 		}}, LangBash|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 		langErr("1:6: regex tests are a bash/zsh feature; tried parsing as LANG", LangMirBSDKorn),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{`[[ a =~ [ab](c |d) ]]`},
@@ -10393,7 +10405,6 @@ var fileTestsTest = []fileTestCase{
 		}}, LangBash|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 		langErr("1:6: regex tests are a bash/zsh feature; tried parsing as LANG", LangMirBSDKorn),
-		flipConfirmDashRuns,
 		flipConfirm(LangZsh, "zsh parses the right side of `=~` like any other word"),
 	),
 	fileTest(
@@ -10404,7 +10415,6 @@ var fileTestsTest = []fileTestCase{
 			Y:  litWord("-n"),
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{`[[ a == (b|c)* ]]`},
@@ -10435,7 +10445,6 @@ var fileTestsTest = []fileTestCase{
 		}}, LangBash|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 		langErr("1:6: regex tests are a bash/zsh feature; tried parsing as LANG", LangMirBSDKorn),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ a =~ b$ || c =~ d$ ]]"},
@@ -10454,7 +10463,6 @@ var fileTestsTest = []fileTestCase{
 		}}, LangBash|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 		langErr("1:6: regex tests are a bash/zsh feature; tried parsing as LANG", LangMirBSDKorn),
-		flipConfirmDashRuns,
 	),
 	// Like a blank, a newline ends a regular expression.
 	fileTest(
@@ -10524,7 +10532,6 @@ var fileTestsTest = []fileTestCase{
 			X: &UnaryTest{Op: TsNempStr, X: word(litParamExp("a"))},
 		}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ ! $a < 'b' ]]"},
@@ -10548,7 +10555,6 @@ var fileTestsTest = []fileTestCase{
 			X:  &UnaryTest{Op: TsExists, X: word(litParamExp("a"))},
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[\n!\n-a $a\n]]"},
@@ -10571,7 +10577,6 @@ var fileTestsTest = []fileTestCase{
 			Y:  litWord("b"),
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ -n\na ]]"},
@@ -10582,7 +10587,6 @@ var fileTestsTest = []fileTestCase{
 		}}, LangZsh),
 		langErr("1:4: `-n` must be followed by a word", LangBash|LangMirBSDKorn),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ a -ef\nb ]]"},
@@ -10594,7 +10598,6 @@ var fileTestsTest = []fileTestCase{
 		}}, LangZsh),
 		langErr("1:6: `-ef` must be followed by a word", LangBash|LangMirBSDKorn),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ a ==\nb ]]", "[[ a ==\n\nb ]]", "[[ a ==\n#c\nb ]]"},
@@ -10606,7 +10609,6 @@ var fileTestsTest = []fileTestCase{
 		}}, LangZsh),
 		langErr("1:6: `==` must be followed by a word", LangBash|LangMirBSDKorn),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ a =~\nb ]]", "[[ a =~\n#c\nb ]]"},
@@ -10619,7 +10621,6 @@ var fileTestsTest = []fileTestCase{
 		langErr("1:6: `=~` must be followed by a word", LangBash),
 		langErr("1:6: regex tests are a bash/zsh feature; tried parsing as mksh", LangMirBSDKorn),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ (a && b) ]]"},
@@ -10668,7 +10669,6 @@ var fileTestsTest = []fileTestCase{
 			Y: litWord("c"),
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ a || b && c ]]"},
@@ -10682,7 +10682,6 @@ var fileTestsTest = []fileTestCase{
 			},
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ ! a && b ]]"},
@@ -10692,7 +10691,6 @@ var fileTestsTest = []fileTestCase{
 			Y:  litWord("b"),
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ ! a == b || c ]]"},
@@ -10706,7 +10704,6 @@ var fileTestsTest = []fileTestCase{
 			Y: litWord("c"),
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{
@@ -10719,7 +10716,6 @@ var fileTestsTest = []fileTestCase{
 			Y:  &UnaryTest{Op: TsSmbLink, X: litWord("b")},
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ -k a && -N b ]]"},
@@ -10730,7 +10726,6 @@ var fileTestsTest = []fileTestCase{
 		}}, LangBash|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 		langErr("1:15: not a valid test operator: `b`", LangMirBSDKorn),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ -G a && -O b ]]"},
@@ -10740,7 +10735,6 @@ var fileTestsTest = []fileTestCase{
 			Y:  &UnaryTest{Op: TsUsrOwn, X: litWord("b")},
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ -d a && -c b ]]"},
@@ -10750,7 +10744,6 @@ var fileTestsTest = []fileTestCase{
 			Y:  &UnaryTest{Op: TsCharSp, X: litWord("b")},
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ -b a && -p b ]]"},
@@ -10760,7 +10753,6 @@ var fileTestsTest = []fileTestCase{
 			Y:  &UnaryTest{Op: TsNmPipe, X: litWord("b")},
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ -g a && -u b ]]"},
@@ -10770,7 +10762,6 @@ var fileTestsTest = []fileTestCase{
 			Y:  &UnaryTest{Op: TsUIDSet, X: litWord("b")},
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ -r a && -w b ]]"},
@@ -10780,7 +10771,6 @@ var fileTestsTest = []fileTestCase{
 			Y:  &UnaryTest{Op: TsWrite, X: litWord("b")},
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ -x a && -s b ]]"},
@@ -10790,7 +10780,6 @@ var fileTestsTest = []fileTestCase{
 			Y:  &UnaryTest{Op: TsNoEmpty, X: litWord("b")},
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ -t a && -z b ]]"},
@@ -10800,7 +10789,6 @@ var fileTestsTest = []fileTestCase{
 			Y:  &UnaryTest{Op: TsEmpStr, X: litWord("b")},
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ -o a && -v b ]]"},
@@ -10810,7 +10798,6 @@ var fileTestsTest = []fileTestCase{
 			Y:  &UnaryTest{Op: TsVarSet, X: litWord("b")},
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ a -ot b && c -ef d ]]"},
@@ -10828,7 +10815,6 @@ var fileTestsTest = []fileTestCase{
 			},
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ a = b && c != d ]]"},
@@ -10846,7 +10832,6 @@ var fileTestsTest = []fileTestCase{
 			},
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ a -ne b && c -le d ]]"},
@@ -10864,7 +10849,6 @@ var fileTestsTest = []fileTestCase{
 			},
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ c -ge d ]]"},
@@ -10874,7 +10858,6 @@ var fileTestsTest = []fileTestCase{
 			Y:  litWord("d"),
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ a -lt b && c -gt d ]]"},
@@ -10892,7 +10875,6 @@ var fileTestsTest = []fileTestCase{
 			},
 		}}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ 1.2 -gt 0.3 ]]"},
@@ -10902,25 +10884,21 @@ var fileTestsTest = []fileTestCase{
 			Y:  litWord("0.3"),
 		}}, LangZsh|LangBash|LangMirBSDKorn),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[["},
 		langErr("1:1: `[[` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ ]]"},
 		langErr("1:1: `[[` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ a"},
 		langErr("1:1: reached EOF without matching `[[` with `]]`", LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ a ||"},
@@ -10936,57 +10914,48 @@ var fileTestsTest = []fileTestCase{
 		[]string{"[[ a && ]]"},
 		langErr("1:6: `&&` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ a =="},
 		langErr("1:6: `==` must be followed by a word", LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ a =~"},
 		langErr("1:6: `=~` must be followed by a word", LangBash|LangZsh),
 		langErr("1:6: regex tests are a bash/zsh feature; tried parsing as LANG", LangMirBSDKorn),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ -f a"},
 		langErr("1:1: reached EOF without matching `[[` with `]]`", LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ a -nt b"},
 		langErr("1:1: reached EOF without matching `[[` with `]]`", LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ a =~ b"},
 		langErr("1:1: reached EOF without matching `[[` with `]]`", LangBash|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 		langErr("1:6: regex tests are a bash/zsh feature; tried parsing as LANG", LangMirBSDKorn),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ a b c ]]"},
 		langErr("1:6: not a valid test operator: `b`", LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ a b$x c ]]"},
 		langErr("1:6: test operator words must consist of a single literal", LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ a & b ]]"},
 		langErr("1:6: not a valid test operator: `&`", LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ true && () ]]"},
@@ -11002,7 +10971,6 @@ var fileTestsTest = []fileTestCase{
 		[]string{"[[ a == ! b ]]"},
 		langErr("1:11: not a valid test operator: `b`", LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ (! ) ]]"},
@@ -11013,7 +10981,6 @@ var fileTestsTest = []fileTestCase{
 		[]string{"[[ ! && ]]"},
 		langErr("1:4: `!` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ (-e ) ]]"},
@@ -11030,7 +10997,6 @@ var fileTestsTest = []fileTestCase{
 		langErr("1:6: `=~` must be followed by a word", LangBash|LangZsh),
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 		langErr("1:6: regex tests are a bash/zsh feature; tried parsing as LANG", LangMirBSDKorn),
-		flipConfirmDashRuns,
 	),
 	fileTest(
 		[]string{"[[ a =~ )"},

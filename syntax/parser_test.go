@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"iter"
+	"os"
 	"os/exec"
 	"reflect"
 	"regexp"
@@ -74,7 +75,7 @@ func TestParseConfirm(t *testing.T) {
 					kind = "Err"
 				}
 				for j, in := range c.inputs {
-					t.Run(fmt.Sprintf("%s/%s/%03d-%d", c.group, kind, i, j), confirmParse(in, external.cmd, wantErr))
+					t.Run(fmt.Sprintf("%s/%s/%03d-%d", c.group, kind, i, j), confirmParse(in, external, wantErr))
 				}
 			}
 		})
@@ -235,29 +236,24 @@ func TestMain(m *testing.M) {
 }
 
 var (
-	onceHasDash059 = sync.OnceValue(func() bool {
-		// dash provides no way to check its version, so we have to
-		// check if it's new enough as to not have the bug that breaks
-		// our integration tests.
-		// This also means our check does not require a specific version.
-		//
-		// We get odd failures on Windows on CI, and it's hard to debug
-		// or even understand what version of dash it's using; skip on those.
-		return testenv.CmdContains("Bad subst", "dash", "-c", "echo ${#<}") &&
-			runtime.GOOS != "windows"
+	onceHasYash261 = sync.OnceValue(func() bool {
+		return testenv.CmdContains("Yet another shell, version 2.61\n", "yash", "--version")
 	})
 
-	onceHasMksh59 = sync.OnceValue(func() bool {
-		return testenv.CmdContains(" R59 ", "mksh", "-c", "echo $KSH_VERSION")
+	onceHasMksh59c = sync.OnceValue(func() bool {
+		// Debian patches its R59c and changes its date, so we skip it.
+		return testenv.CmdContains(" R59 2020/10/31", "mksh", "-c", "echo $KSH_VERSION")
 	})
 
-	onceHasZsh59 = sync.OnceValue(func() bool {
-		return testenv.CmdContains("zsh 5.9", "zsh", "--version")
+	onceHasZsh592 = sync.OnceValue(func() bool {
+		return testenv.CmdContains("zsh 5.9.2 ", "zsh", "--version")
 	})
 )
 
 type externalShell struct {
 	cmd     string
+	args    []string // before any others
+	env     []string // added to the environment
 	require func(testing.TB)
 }
 
@@ -265,44 +261,47 @@ type externalShell struct {
 // because [LangVariant.index] is not a constant expression.
 // This seems fine; this table is only for the sake of testing.
 var externalShells = map[LangVariant]externalShell{
-	LangBash: {"bash", func(tb testing.TB) {
+	LangBash: {cmd: "bash", require: func(tb testing.TB) {
 		if !testenv.HasBash53() {
 			testenv.SkipExternal(tb, "bash 5.3 required to run")
 		}
 	}},
-	LangPOSIX: {"dash", func(tb testing.TB) {
-		if !onceHasDash059() {
-			testenv.SkipExternal(tb, "dash 0.5.9+ required to run")
+	// With --posix, yash follows POSIX more strictly than other shells.
+	// LC_ALL=C makes it read bytes, like the other shells,
+	// rather than failing on input which is not valid UTF-8.
+	LangPOSIX: {cmd: "yash", args: []string{"--posix"}, env: []string{"LC_ALL=C"}, require: func(tb testing.TB) {
+		if !onceHasYash261() {
+			testenv.SkipExternal(tb, "yash 2.61 required to run")
 		}
 	}},
-	LangMirBSDKorn: {"mksh", func(tb testing.TB) {
-		if !onceHasMksh59() {
-			testenv.SkipExternal(tb, "mksh 59 required to run")
+	LangMirBSDKorn: {cmd: "mksh", require: func(tb testing.TB) {
+		if !onceHasMksh59c() {
+			testenv.SkipExternal(tb, "mksh R59c required to run")
 		}
 	}},
-	LangZsh: {"zsh", func(tb testing.TB) {
-		if !onceHasZsh59() {
-			testenv.SkipExternal(tb, "zsh 5.9 required to run")
+	LangZsh: {cmd: "zsh", require: func(tb testing.TB) {
+		if !onceHasZsh592() {
+			testenv.SkipExternal(tb, "zsh 5.9.2 required to run")
 		}
 	}},
 }
 
 var extGlobRe = regexp.MustCompile(`[@?*+!]\(`)
 
-// notFoundRe matches the errors of bash, dash, mksh, and zsh for a missing command,
+// notFoundRe matches the errors of bash, yash, mksh, and zsh for a missing command,
 // including zsh's for `=cmd`, which it expands even with -n.
-var notFoundRe = regexp.MustCompile(`command not found|: (inaccessible or )?not found$|^zsh: \S+ not found$`)
+var notFoundRe = regexp.MustCompile("command not found|: (inaccessible or )?not found$|^zsh: \\S+ not found$|^yash: no such command `")
 
-func confirmParse(in, cmd string, wantErr bool) func(*testing.T) {
+func confirmParse(in string, external externalShell, wantErr bool) func(*testing.T) {
 	return func(t *testing.T) {
 		t.Helper()
 		t.Parallel()
 		t.Logf("input: %s", in)
-		var opts []string
+		opts := slices.Clone(external.args)
 		if strings.Contains(in, "\\\r\n") {
 			t.Skip("shells do not generally support CRLF line endings")
 		}
-		if cmd == "bash" && extGlobRe.MatchString(in) {
+		if external.cmd == "bash" && extGlobRe.MatchString(in) {
 			// Otherwise bash refuses to parse these.
 			opts = append(opts, "-O", "extglob")
 		}
@@ -320,7 +319,10 @@ func confirmParse(in, cmd string, wantErr bool) func(*testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		defer cancel()
 
-		cmd := testenv.Command(ctx, cmd, opts...)
+		cmd := testenv.Command(ctx, external.cmd, opts...)
+		if external.env != nil {
+			cmd.Env = append(os.Environ(), external.env...)
+		}
 		cmd.Dir = t.TempDir() // to be safe
 		cmd.Stdin = strings.NewReader(in)
 		var stderrBuf strings.Builder
