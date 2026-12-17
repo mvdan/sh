@@ -450,9 +450,11 @@ func TestRegexpConfirm(t *testing.T) {
 		testenv.SkipExternal(t, "bash 5.3 required to run")
 	}
 	t.Parallel()
+	// The pattern and strings go on stdin, as bash on Windows
+	// splits its arguments on newlines and expands globs in them.
 	const script = `
-p=$1; shift
-for s; do
+IFS= read -r -d '' p
+while IFS= read -r -d '' s; do
 	case $s in
 	$p) echo "$s: match" ;;
 	*) echo "$s: no match" ;;
@@ -466,20 +468,20 @@ done`
 		if tc.mode&pattern.EntireString == 0 {
 			pat = "*" + pat + "*"
 		}
-		var args []string
-		var want strings.Builder
+		var input, want strings.Builder
+		fmt.Fprintf(&input, "%s\x00", pat)
 		for _, s := range tc.mustMatch {
-			args = append(args, s)
+			fmt.Fprintf(&input, "%s\x00", s)
 			fmt.Fprintf(&want, "%s: match\n", s)
 		}
 		for _, s := range tc.mustNotMatch {
 			if strings.Contains(s, "\x00") {
 				continue // bash strings cannot hold null bytes
 			}
-			args = append(args, s)
+			fmt.Fprintf(&input, "%s\x00", s)
 			fmt.Fprintf(&want, "%s: no match\n", s)
 		}
-		if len(args) == 0 {
+		if want.Len() == 0 {
 			continue
 		}
 		t.Run(fmt.Sprintf("%02d", i), func(t *testing.T) {
@@ -491,7 +493,8 @@ done`
 			if tc.mode&pattern.NoGlobCase != 0 {
 				opts += "shopt -s nocasematch\n"
 			}
-			cmd := testenv.Command(t.Context(), "bash", append([]string{"-c", opts + script, "bash", pat}, args...)...)
+			cmd := testenv.Command(t.Context(), "bash", "-c", opts+script)
+			cmd.Stdin = strings.NewReader(input.String())
 			out, err := cmd.CombinedOutput()
 			qt.Assert(t, qt.IsNil(err), qt.Commentf("output: %q", out))
 			if tc.bashDiff != "" {
