@@ -2029,6 +2029,11 @@ var fileTestsParams = []fileTestCase{
 		flipConfirm(LangZsh, "zsh reads `${#-` and `${#?` as the length of `$-` and `$?`"),
 	),
 	fileTest(
+		[]string{`${##x} ${###} ${##-}`},
+		langErr("1:5: cannot combine multiple parameter expansion operators"),
+		flipConfirm(langResolvedVariants, "we reject `$#` followed by the `#` and `##` operators"),
+	),
+	fileTest(
 		[]string{`"${foo}"`},
 		langFile(dblQuoted(&ParamExp{Param: lit("foo")})),
 	),
