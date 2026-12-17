@@ -44,7 +44,7 @@ const (
 	// https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html.
 	//
 	// We currently follow POSIX.1-2024, also known as Issue 8,
-	// which added `;&` to case clauses.
+	// which added `$'` quotes and `;&` to case clauses.
 	// Some shells such as dash do not support all of its additions yet.
 	//
 	// The words `[[`, `]]`, `select`, and `function`, which POSIX says may be

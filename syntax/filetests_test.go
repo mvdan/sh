@@ -476,8 +476,7 @@ var fileTestsQuoting = []fileTestCase{
 	),
 	fileTest(
 		[]string{`$''`},
-		langFile(sglDQuoted(""), LangBash|LangMirBSDKorn|LangZsh),
-		langFile(word(lit("$"), sglQuoted("")), LangPOSIX),
+		langFile(sglDQuoted("")),
 	),
 	fileTest(
 		[]string{`$""`},
@@ -486,23 +485,19 @@ var fileTestsQuoting = []fileTestCase{
 	),
 	fileTest(
 		[]string{`$'foo'`},
-		langFile(sglDQuoted("foo"), LangBash|LangMirBSDKorn|LangZsh),
-		langFile(word(lit("$"), sglQuoted("foo")), LangPOSIX),
+		langFile(sglDQuoted("foo")),
 	),
 	fileTest(
 		[]string{`$'f+oo${'`},
-		langFile(sglDQuoted("f+oo${"), LangBash|LangMirBSDKorn|LangZsh),
-		langFile(word(lit("$"), sglQuoted("f+oo${")), LangPOSIX),
+		langFile(sglDQuoted("f+oo${")),
 	),
 	fileTest(
 		[]string{"$'foo bar`'"},
-		langFile(sglDQuoted("foo bar`"), LangBash|LangMirBSDKorn|LangZsh),
-		langFile(word(lit("$"), sglQuoted("foo bar`")), LangPOSIX),
+		langFile(sglDQuoted("foo bar`")),
 	),
 	fileTest(
 		[]string{"$'a ${b} c'"},
-		langFile(sglDQuoted("a ${b} c"), LangBash|LangMirBSDKorn|LangZsh),
-		langFile(word(lit("$"), sglQuoted("a ${b} c")), LangPOSIX),
+		langFile(sglDQuoted("a ${b} c")),
 	),
 	fileTest(
 		[]string{`$"a ${b} c"`},
@@ -531,8 +526,7 @@ var fileTestsQuoting = []fileTestCase{
 	),
 	fileTest(
 		[]string{"$'f\\'oo\n'"},
-		langFile(sglDQuoted("f\\'oo\n"), LangBash|LangMirBSDKorn|LangZsh),
-		langErr("2:1: reached EOF without closing quote `'`", LangPOSIX),
+		langFile(sglDQuoted("f\\'oo\n")),
 	),
 	fileTest(
 		[]string{`$"foo"`},
@@ -551,9 +545,7 @@ var fileTestsQuoting = []fileTestCase{
 	),
 	fileTest(
 		[]string{`$'f\'oo'`},
-		langFile(sglDQuoted(`f\'oo`), LangBash|LangMirBSDKorn|LangZsh),
-		langErr("1:8: reached EOF without closing quote `'`", LangPOSIX),
-		flipConfirm(LangPOSIX, "yash supports `$'` quotes, standardized by POSIX.1-2024"),
+		langFile(sglDQuoted(`f\'oo`)),
 	),
 	fileTest(
 		[]string{`$"f\"oo"`},
@@ -626,8 +618,7 @@ var fileTestsQuoting = []fileTestCase{
 	),
 	fileTest(
 		[]string{"echo $'"},
-		langErr("1:6: reached EOF without closing quote `'`", LangBash|LangMirBSDKorn|LangZsh),
-		langErr("1:7: reached EOF without closing quote `'`", LangPOSIX),
+		langErr("1:6: reached EOF without closing quote `'`"),
 	),
 	fileTest(
 		[]string{`echo $"`},
@@ -975,6 +966,33 @@ var fileTestsParams = []fileTestCase{
 				Word: word(sglQuoted("x")),
 			},
 		})),
+	),
+	fileTest(
+		[]string{`"${a#$'x'}"`},
+		langFile(dblQuoted(&ParamExp{
+			Param: lit("a"),
+			Exp: &Expansion{
+				Op:   RemSmallPrefix,
+				Word: word(sglDQuoted("x")),
+			},
+		})),
+	),
+	fileTest(
+		[]string{`"${a:-$'x'}"`},
+		langFile(dblQuoted(&ParamExp{
+			Param: lit("a"),
+			Exp: &Expansion{
+				Op:   DefaultUnsetOrNull,
+				Word: word(sglDQuoted("x")),
+			},
+		}), LangBash|LangMirBSDKorn|LangZsh),
+		langFile(dblQuoted(&ParamExp{
+			Param: lit("a"),
+			Exp: &Expansion{
+				Op:   DefaultUnsetOrNull,
+				Word: word(lit("$"), lit("'x'")),
+			},
+		}), LangPOSIX),
 	),
 	fileTest(
 		[]string{`${@:-$x}`},
@@ -3299,9 +3317,7 @@ var fileTestsArithmetic = []fileTestCase{
 		langFile(subshell(stmt(subshell(stmt(call(
 			litWord("echo"),
 			word(sglDQuoted(`\'`)),
-		))))), LangBash|LangMirBSDKorn|LangZsh),
-		langErr("1:12: reached EOF without closing quote `'`", LangPOSIX),
-		flipConfirm(LangPOSIX, "yash supports `$'` quotes, standardized by POSIX.1-2024"),
+		)))))),
 	),
 	fileTest(
 		[]string{`((echo \$'(') )`},

@@ -660,7 +660,9 @@ func (p *Parser) regToken(r rune) token {
 	case '$':
 		switch p.rune() {
 		case '\'':
-			if !p.lang.in(langBashLike | LangMirBSDKorn | LangZsh) {
+			// In every variant, as POSIX.1-2024 added it.
+			// Unlike Bash, POSIX keeps it literal in `"${a:-$'b'}"`.
+			if p.lang.in(LangPOSIX) && p.quote == paramExpExpDbl {
 				break
 			}
 			p.rune()
