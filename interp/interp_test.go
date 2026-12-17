@@ -3333,6 +3333,10 @@ read -r l <err; echo "$l"`,
 		"2\n",
 	},
 	{
+		"f() { let $1=$1+1; let $1++; echo $total; }; total=1; f total",
+		"3\n",
+	},
+	{
 		"a=$((1 + 2)); echo $a",
 		"3\n",
 	},

@@ -1412,11 +1412,6 @@ var errorCases = []errorCase{
 		langErr("1:10: `=` must follow a name"),
 	),
 	errCase(
-		"echo $(($0=2))",
-		langErr("1:11: `=` must follow a name"),
-		flipConfirmAll,
-	),
-	errCase(
 		"echo $(($(a)=2))",
 		langErr("1:13: `=` must follow a name"),
 		flipConfirmAll,
@@ -1762,10 +1757,6 @@ var errorCases = []errorCase{
 	errCase(
 		"let 1++",
 		langErr("1:6: `++` must follow a name", LangBash|LangMirBSDKorn|LangZsh),
-	),
-	errCase(
-		"let $0++",
-		langErr("1:7: `++` must follow a name", LangBash|LangMirBSDKorn|LangZsh),
 	),
 	errCase(
 		"let --(a)",

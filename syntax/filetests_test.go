@@ -7126,6 +7126,36 @@ var fileTests = []fileTestCase{
 		langFile(litStmt("let", "i++"), LangPOSIX),
 	),
 	fileTest(
+		[]string{`let $1=$1+1`},
+		langFile(letClause(
+			&BinaryArithm{
+				Op: Assgn,
+				X:  word(litParamExp("1")),
+				Y: &BinaryArithm{
+					Op: Add,
+					X:  word(litParamExp("1")),
+					Y:  litWord("1"),
+				},
+			},
+		), LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm2(LangZsh), // zsh -n rejects it, but zsh runs it
+	),
+	fileTest(
+		[]string{`let ${1}=${1}+1`},
+		langFile(letClause(
+			&BinaryArithm{
+				Op: Assgn,
+				X:  word(&ParamExp{Param: lit("1")}),
+				Y: &BinaryArithm{
+					Op: Add,
+					X:  word(&ParamExp{Param: lit("1")}),
+					Y:  litWord("1"),
+				},
+			},
+		), LangBash|LangMirBSDKorn|LangZsh),
+		flipConfirm2(LangZsh), // zsh -n rejects it, but zsh runs it
+	),
+	fileTest(
 		[]string{`let a++ b++ c +d`},
 		langFile(letClause(
 			&UnaryArithm{Op: Inc, Post: true, X: litWord("a")},

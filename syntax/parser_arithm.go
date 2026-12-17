@@ -339,7 +339,9 @@ func isArithName(left ArithmExpr) bool {
 	case *Lit:
 		return ValidName(wp.Value)
 	case *ParamExp:
-		return wp.nakedIndex()
+		// A naked index like a[i], or an expansion supplying the name
+		// itself, as in let $1=$1+1 where $1 expands to a variable name.
+		return wp.nakedIndex() || (wp.Dollar.IsValid() && wp.simple())
 	default:
 		return false
 	}
