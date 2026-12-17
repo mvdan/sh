@@ -3573,7 +3573,8 @@ var fileTestsArithmetic = []fileTestCase{
 				Param: lit("arr"),
 				Index: litWord("0"),
 			}),
-		}), LangBash|LangMirBSDKorn|LangZsh|LangPOSIX),
+		}), LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:7: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
 		[]string{`$((++arr[0]))`},
@@ -3584,7 +3585,8 @@ var fileTestsArithmetic = []fileTestCase{
 				Param: lit("arr"),
 				Index: litWord("0"),
 			}),
-		}), LangBash|LangMirBSDKorn|LangZsh|LangPOSIX),
+		}), LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:9: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
 		[]string{`$((${a:-1}))`},
@@ -4445,17 +4447,20 @@ var fileTestsArithmetic = []fileTestCase{
 	),
 	fileTest(
 		[]string{"echo $((a[))"},
-		langErr("1:10: `[` must be followed by an expression", LangBash|LangMirBSDKorn|LangPOSIX),
+		langErr("1:10: `[` must be followed by an expression", LangBash|LangMirBSDKorn),
 		langErr("1:10: reached EOF without matching `[` with `]`", LangZsh),
+		langErr("1:10: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
 		[]string{"echo $((a[b))"},
-		langErr("1:10: reached `)` without matching `[` with `]`", LangBash|LangMirBSDKorn|LangPOSIX),
+		langErr("1:10: reached `)` without matching `[` with `]`", LangBash|LangMirBSDKorn),
 		langErr("1:10: reached EOF without matching `[` with `]`", LangZsh),
+		langErr("1:10: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
 		[]string{"echo $((a[]))"},
-		langErr("1:10: `[` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh|LangPOSIX),
+		langErr("1:10: `[` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:10: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 		flipConfirm(LangMirBSDKorn|LangZsh, "mksh evaluates an empty subscript as 0, and zsh only rejects it at run time"),
 	),
 	fileTest(
