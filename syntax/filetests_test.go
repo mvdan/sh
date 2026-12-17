@@ -159,7 +159,7 @@ func flipConfirm(langSet LangVariant, reason string) func(*fileTestCase) {
 // Divergences shared by many cases.
 var (
 	flipConfirmBytes           = flipConfirm(langResolvedVariants, "common shells use bytes")
-	flipConfirmUnclosedHeredoc = flipConfirm(LangPOSIX, "yash rejects a heredoc which is not closed before the end of input")
+	flipConfirmUnclosedHeredoc = flipConfirm(LangPOSIX, "yash rejects a heredoc not closed by the end of input, which POSIX only recommends treating as a redirection error")
 	flipConfirmSelectCmd       = flipConfirm(LangPOSIX, "yash runs `select` as a command")
 )
 
