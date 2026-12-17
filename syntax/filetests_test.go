@@ -7914,7 +7914,7 @@ var fileTestsReserved = []fileTestCase{
 	// Unlike zsh, other shells only reserve words which end or continue
 	// a compound command when they start a command, so not after a redirect.
 	fileTest(
-		[]string{">f }\n>f then\n>f elif\n>f else\n>f fi\n>f do\n>f done\n>f esac\n>f !"},
+		[]string{">f }\n>f then\n>f elif\n>f else\n>f fi\n>f do\n>f done\n>f esac\n>f in\n>f !"},
 		langFile([]*Stmt{
 			{Cmd: litCall("}"), Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}}},
 			{Cmd: litCall("then"), Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}}},
@@ -7924,6 +7924,7 @@ var fileTestsReserved = []fileTestCase{
 			{Cmd: litCall("do"), Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}}},
 			{Cmd: litCall("done"), Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}}},
 			{Cmd: litCall("esac"), Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}}},
+			{Cmd: litCall("in"), Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}}},
 			{Cmd: litCall("!"), Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}}},
 		}, LangPOSIX|LangBash|LangMirBSDKorn),
 		langErr("1:4: `}` can only be used to close a block", LangZsh),
@@ -7951,6 +7952,11 @@ var fileTestsReserved = []fileTestCase{
 	fileTest(
 		[]string{"esac"},
 		langErr("1:1: `esac` can only be used to end a `case`"),
+	),
+	fileTest(
+		[]string{"in"},
+		langFile(litCall("in")),
+		flipConfirm(LangBash|LangPOSIX|LangMirBSDKorn, "we accept the reserved word `in` as a command name"),
 	),
 	fileTest(
 		[]string{"if done; then b; fi"},
