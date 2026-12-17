@@ -161,7 +161,6 @@ var (
 	flipConfirmBytes           = flipConfirm(langResolvedVariants, "common shells use bytes")
 	flipConfirmUnclosedHeredoc = flipConfirm(LangPOSIX, "yash rejects a heredoc which is not closed before the end of input")
 	flipConfirmSelectCmd       = flipConfirm(LangPOSIX, "yash runs `select` as a command")
-	flipConfirmSimpleFuncBody  = flipConfirm(LangPOSIX, "yash requires a compound command as the function body, like the POSIX grammar")
 )
 
 func (c *fileTestCase) setForLangs(val any, langSets ...LangVariant) {
@@ -9683,17 +9682,16 @@ var fileTestsFunctions = []fileTestCase{
 		}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `function` declarations are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
-	// Bash requires a function body to be a compound command,
-	// while other shells also accept simple commands.
+	// Bash and POSIX require a function body to be a compound command,
+	// while mksh and zsh also accept simple commands.
 	fileTest(
 		[]string{"foo() echo hi"},
 		langFile(&FuncDecl{
 			Parens: true,
 			Name:   lit("foo"),
 			Body:   litStmt("echo", "hi"),
-		}, LangPOSIX|LangMirBSDKorn|LangZsh),
-		langErr("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", LangBash),
-		flipConfirmSimpleFuncBody,
+		}, LangMirBSDKorn|LangZsh),
+		langErr("1:7: non-compound function bodies are a mksh/zsh feature; tried parsing as LANG", LangBash|LangPOSIX),
 	),
 	fileTest(
 		[]string{`foo() "bar"`},
@@ -9701,9 +9699,8 @@ var fileTestsFunctions = []fileTestCase{
 			Parens: true,
 			Name:   lit("foo"),
 			Body:   stmt(call(word(dblQuoted(lit("bar"))))),
-		}, LangPOSIX|LangMirBSDKorn|LangZsh),
-		langErr("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", LangBash),
-		flipConfirmSimpleFuncBody,
+		}, LangMirBSDKorn|LangZsh),
+		langErr("1:7: non-compound function bodies are a mksh/zsh feature; tried parsing as LANG", LangBash|LangPOSIX),
 	),
 	fileTest(
 		[]string{"foo() bar=1"},
@@ -9711,9 +9708,8 @@ var fileTestsFunctions = []fileTestCase{
 			Parens: true,
 			Name:   lit("foo"),
 			Body:   stmt(&CallExpr{Assigns: litAssigns("bar=1")}),
-		}, LangPOSIX|LangMirBSDKorn|LangZsh),
-		langErr("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", LangBash),
-		flipConfirmSimpleFuncBody,
+		}, LangMirBSDKorn|LangZsh),
+		langErr("1:7: non-compound function bodies are a mksh/zsh feature; tried parsing as LANG", LangBash|LangPOSIX),
 	),
 	fileTest(
 		[]string{"foo() >f"},
@@ -9721,9 +9717,8 @@ var fileTestsFunctions = []fileTestCase{
 			Parens: true,
 			Name:   lit("foo"),
 			Body:   &Stmt{Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}}},
-		}, LangPOSIX|LangMirBSDKorn|LangZsh),
-		langErr("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", LangBash),
-		flipConfirmSimpleFuncBody,
+		}, LangMirBSDKorn|LangZsh),
+		langErr("1:7: non-compound function bodies are a mksh/zsh feature; tried parsing as LANG", LangBash|LangPOSIX),
 	),
 	fileTest(
 		[]string{"foo() time { :; }"},
@@ -9732,8 +9727,7 @@ var fileTestsFunctions = []fileTestCase{
 			Name:   lit("foo"),
 			Body:   stmt(&TimeClause{Stmt: stmt(block(litStmt(":")))}),
 		}, LangMirBSDKorn|LangZsh),
-		langErr("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", LangBash),
-		langErr("1:17: `}` can only be used to close a block", LangPOSIX),
+		langErr("1:7: non-compound function bodies are a mksh/zsh feature; tried parsing as LANG", LangBash|LangPOSIX),
 	),
 	fileTest(
 		[]string{"foo() coproc x"},
@@ -9741,15 +9735,14 @@ var fileTestsFunctions = []fileTestCase{
 			Parens: true,
 			Name:   lit("foo"),
 			Body:   litStmt("coproc", "x"),
-		}, LangPOSIX|LangMirBSDKorn),
-		langErr("1:7: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", LangBash),
+		}, LangMirBSDKorn),
+		langErr("1:7: non-compound function bodies are a mksh/zsh feature; tried parsing as LANG", LangBash|LangPOSIX),
 		langFile(&FuncDecl{
 			Parens: true,
 			Name:   lit("foo"),
 			Body:   stmt(&CoprocClause{Stmt: litStmt("x")}),
 		}, LangZsh),
 		flipConfirm(LangZsh, "zsh does not allow `coproc` as a function body"),
-		flipConfirmSimpleFuncBody,
 	),
 	fileTest(
 		[]string{"function foo() echo hi"},
@@ -9759,7 +9752,7 @@ var fileTestsFunctions = []fileTestCase{
 			Name:     lit("foo"),
 			Body:     litStmt("echo", "hi"),
 		}, LangZsh),
-		langErr("1:16: non-compound function bodies are a posix/mksh/zsh feature; tried parsing as LANG", LangBash),
+		langErr("1:16: non-compound function bodies are a mksh/zsh feature; tried parsing as LANG", LangBash),
 		langErr("1:1: `function` declarations are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 		langErr("1:16: `function` bodies other than blocks are a bash/zsh feature; tried parsing as LANG", LangMirBSDKorn),
 	),

@@ -3748,8 +3748,8 @@ func (p *Parser) funcDecl(s *Stmt, pos Pos, long, withParens bool, names ...*Lit
 		// mksh requires a block after `function foo`, with or without parentheses.
 		p.checkLang(fd.Body.Pos(), langBashLike|LangZsh, "`function` bodies other than blocks")
 	} else if !compound {
-		// Bash requires a compound command; other shells accept `f() echo hi`.
-		p.checkLang(fd.Body.Pos(), LangPOSIX|LangMirBSDKorn|LangZsh, "non-compound function bodies")
+		// Bash and POSIX require a compound command; mksh and zsh accept `f() echo hi`.
+		p.checkLang(fd.Body.Pos(), LangMirBSDKorn|LangZsh, "non-compound function bodies")
 	}
 	if len(names) == 0 && p.lang.in(LangZsh) {
 		p.anonFuncArgs(s, fd)
