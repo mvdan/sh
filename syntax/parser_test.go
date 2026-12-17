@@ -99,7 +99,7 @@ func TestKeywordsConfirm(t *testing.T) {
 			t.Parallel()
 			ext := externalShells[tc.lang]
 			ext.require(t)
-			out, err := exec.Command(ext.cmd, tc.args...).Output()
+			out, err := ext.command(t.Context(), tc.args...).Output()
 			qt.Assert(t, qt.IsNil(err))
 			for w := range strings.FieldsSeq(string(out)) {
 				qt.Check(t, qt.IsTrue(isKeyword(w, tc.lang, true)), qt.Commentf("%q", w))
@@ -257,6 +257,13 @@ type externalShell struct {
 	require func(testing.TB)
 }
 
+// command runs the shell with its own arguments and environment, then args.
+func (e externalShell) command(ctx context.Context, args ...string) *exec.Cmd {
+	cmd := testenv.Command(ctx, e.cmd, append(slices.Clone(e.args), args...)...)
+	cmd.Env = append(os.Environ(), e.env...)
+	return cmd
+}
+
 // Note that externalShells is a map, and not an array,
 // because [LangVariant.index] is not a constant expression.
 // This seems fine; this table is only for the sake of testing.
@@ -297,7 +304,7 @@ func confirmParse(in string, external externalShell, wantErr bool) func(*testing
 		t.Helper()
 		t.Parallel()
 		t.Logf("input: %s", in)
-		opts := slices.Clone(external.args)
+		var opts []string
 		if strings.Contains(in, "\\\r\n") {
 			t.Skip("shells do not generally support CRLF line endings")
 		}
@@ -319,10 +326,7 @@ func confirmParse(in string, external externalShell, wantErr bool) func(*testing
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		defer cancel()
 
-		cmd := testenv.Command(ctx, external.cmd, opts...)
-		if external.env != nil {
-			cmd.Env = append(os.Environ(), external.env...)
-		}
+		cmd := external.command(ctx, opts...)
 		cmd.Dir = t.TempDir() // to be safe
 		cmd.Stdin = strings.NewReader(in)
 		var stderrBuf strings.Builder

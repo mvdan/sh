@@ -20,9 +20,8 @@ func (e QuoteError) Error() string {
 }
 
 const (
-	quoteErrNull  = "shell strings cannot contain null bytes"
-	quoteErrPOSIX = "POSIX shell lacks escape sequences"
-	quoteErrMksh  = "mksh cannot escape codepoints above 16 bits"
+	quoteErrNull = "shell strings cannot contain null bytes"
+	quoteErrMksh = "mksh cannot escape codepoints above 16 bits"
 )
 
 // Quote returns s quoted as a single word which expands to s
@@ -35,7 +34,7 @@ const (
 // and may also be surrounded by single quotes.
 //
 // A [*QuoteError] is returned when s cannot be quoted in lang,
-// such as null bytes in any variant, or non-printable characters in POSIX.
+// such as null bytes in any variant, or codepoints above 16 bits in mksh.
 //
 // To quote a list of arguments into a command line, see [mvdan.cc/sh/v3/shell.Join].
 func Quote(s string, lang LangVariant) (string, error) {
@@ -69,9 +68,6 @@ func Quote(s string, lang LangVariant) (string, error) {
 			return "", &QuoteError{ByteOffset: offs, Message: quoteErrNull}
 		}
 		if r == utf8.RuneError || !unicode.IsPrint(r) {
-			if lang.in(LangPOSIX) {
-				return "", &QuoteError{ByteOffset: offs, Message: quoteErrPOSIX}
-			}
 			nonPrintable = true
 		}
 	}
@@ -119,11 +115,15 @@ func Quote(s string, lang LangVariant) (string, error) {
 			case r < utf8.RuneSelf, r == utf8.RuneError && size == 1:
 				// \xXX, fixed at two hexadecimal characters.
 				fmt.Fprintf(&b, "\\x%02x", rem[0])
-				// Unfortunately, mksh allows \x to consume more hex characters.
+				// mksh allows \x to consume more hex characters,
+				// and POSIX leaves that unspecified.
 				// Ensure that we don't allow it to read more than two.
-				if lang.in(LangMirBSDKorn) {
+				if lang.in(LangMirBSDKorn | LangPOSIX) {
 					nextRequoteIfHex = true
 				}
+			case lang.in(LangPOSIX):
+				// POSIX lacks \u and \U, so keep valid UTF-8 as is.
+				b.WriteString(rem[:size])
 			case lang.in(LangMirBSDKorn) && r > 0xFFFD:
 				// From the CAVEATS section in R59's man page:
 				//

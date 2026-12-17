@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/go-quicktest/qt"
 )
@@ -63,10 +64,16 @@ func FuzzQuote(f *testing.F) {
 			return true
 		})
 
+		if external.cmd == "yash" && !utf8.ValidString(s) {
+			// yash fails to print a byte like $'\xff' in the C locale,
+			// and decodes it as a character in UTF-8 locales.
+			t.Skip("yash cannot expand $'\\xXX' to an invalid UTF-8 byte")
+		}
+
 		// The process below shouldn't run arbitrary code,
 		// since our parser checks above should catch the use of ';' or '$',
 		// in the case that Quote were too naive to quote them.
-		out, err := exec.Command(external.cmd, "-c", src).CombinedOutput()
+		out, err := external.command(t.Context(), "-c", src).CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s error on %q quoted as %s: %v: %s", external.cmd, s, quoted, err, out)
 		}
