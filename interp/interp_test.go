@@ -683,6 +683,7 @@ var runTests = []runTestGroup{
 		},
 		{"set -- a bc; echo ${#@} ${#*} $#", "2 2 2\n"},
 		{`set -- a b; echo "[${##2}] [${###}] [${##-}] [${##}]"`, "[] [2] [2] [1]\n"},
+		{`echo "[${!-x}] [${!-}]"; true & p=$!; [ "${!-x}${!-}" = "$p$p" ] && echo ok`, "[x] []\nok\n"},
 		// Positional parameters beyond $9 need braces.
 		{"set -- 1 2 3 4 5 6 7 8 9 10 11; echo ${10} ${11} ${!#} $#", "10 11 11 11\n"},
 		{`set -- 1 2 3 4 5 6 7 8 9 10 11; echo "${10:-d}" ${10-d} ${12-d} ${#10} ${10:1}`, "10 10 d 2 0\n"},

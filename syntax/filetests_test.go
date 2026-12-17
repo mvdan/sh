@@ -2045,23 +2045,42 @@ var fileTestsParams = []fileTestCase{
 			}),
 		)),
 	),
+	// `$!` with an operator, as POSIX has no `${!name}`;
+	// bash reads `${!#}` as `${!foo}`, and rejects `${!?x}` and `${!#x}`.
 	fileTest(
 		[]string{`${!-x} ${!-}`},
-		langErr("1:5: `-` cannot be followed by a word", LangBash|LangMirBSDKorn),
-		langErr("1:1: `${!foo}` is a bash/mksh feature; tried parsing as LANG", LangPOSIX|LangZsh),
-		flipConfirm(langResolvedVariants, "we reject `$!` followed by the `-` operator"),
+		langFile(call(
+			word(&ParamExp{
+				Param: lit("!"),
+				Exp:   &Expansion{Op: DefaultUnset, Word: litWord("x")},
+			}),
+			word(&ParamExp{
+				Param: lit("!"),
+				Exp:   &Expansion{Op: DefaultUnset},
+			}),
+		)),
 	),
 	fileTest(
 		[]string{`${!?x} ${!#x}`},
-		langErr("1:5: `?` cannot be followed by a word", LangBash|LangMirBSDKorn),
-		langErr("1:1: `${!foo}` is a bash/mksh feature; tried parsing as LANG", LangPOSIX|LangZsh),
-		flipConfirm(LangPOSIX|LangMirBSDKorn|LangZsh, "we reject `$!` followed by the `?` and `#` operators"),
+		langErr("1:5: `?` cannot be followed by a word", LangBash),
+		langFile(call(
+			word(&ParamExp{
+				Param: lit("!"),
+				Exp:   &Expansion{Op: ErrorUnset, Word: litWord("x")},
+			}),
+			word(&ParamExp{
+				Param: lit("!"),
+				Exp:   &Expansion{Op: RemSmallPrefix, Word: litWord("x")},
+			}),
+		), LangPOSIX|LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
 		[]string{`${!#}`},
-		langFile(&ParamExp{Excl: true, Param: lit("#")}, LangBash|LangMirBSDKorn),
-		langErr("1:1: `${!foo}` is a bash/mksh feature; tried parsing as LANG", LangPOSIX|LangZsh),
-		flipConfirm(LangPOSIX|LangZsh, "we reject `$!` followed by the `#` operator"),
+		langFile(&ParamExp{Excl: true, Param: lit("#")}, LangBash),
+		langFile(&ParamExp{
+			Param: lit("!"),
+			Exp:   &Expansion{Op: RemSmallPrefix},
+		}, LangPOSIX|LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
 		[]string{`"${foo}"`},

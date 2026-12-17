@@ -1773,6 +1773,11 @@ zshPrefixLoop:
 				pe.Width = true
 			}
 		case '!':
+			// ${!-x} is $! with an operator, as are ${!?x} and ${!#x}
+			// except in bash, which reads ${!#} as ${!foo}.
+			if r := p.peek(); r == '-' || ((r == '?' || r == '#') && !p.lang.in(langBashLike)) {
+				break
+			}
 			if !pe.Short && p.paramNameStart(pe) {
 				p.checkLang(pe.Pos(), langBashLike|LangMirBSDKorn, "`${!foo}`")
 				pe.Excl = true
