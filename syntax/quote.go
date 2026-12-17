@@ -21,7 +21,6 @@ func (e QuoteError) Error() string {
 
 const (
 	quoteErrNull = "shell strings cannot contain null bytes"
-	quoteErrMksh = "mksh cannot escape codepoints above 16 bits"
 )
 
 // Quote returns s quoted as a single word which expands to s
@@ -33,8 +32,8 @@ const (
 // Strings which need no quoting are returned unchanged,
 // and may also be surrounded by single quotes.
 //
-// A [*QuoteError] is returned when s cannot be quoted in lang,
-// such as null bytes in any variant, or codepoints above 16 bits in mksh.
+// A [*QuoteError] is returned when s contains null bytes,
+// which cannot be quoted in any variant.
 //
 // To quote a list of arguments into a command line, see [mvdan.cc/sh/v3/shell.Join].
 func Quote(s string, lang LangVariant) (string, error) {
@@ -121,15 +120,13 @@ func Quote(s string, lang LangVariant) (string, error) {
 				if lang.in(LangMirBSDKorn | LangPOSIX) {
 					nextRequoteIfHex = true
 				}
-			case lang.in(LangPOSIX):
+			case lang.in(LangPOSIX), lang.in(LangMirBSDKorn) && r > 0xFFFD:
 				// POSIX lacks \u and \U, so keep valid UTF-8 as is.
-				b.WriteString(rem[:size])
-			case lang.in(LangMirBSDKorn) && r > 0xFFFD:
-				// From the CAVEATS section in R59's man page:
+				// The same goes for mksh above 16 bits, per R59's man page:
 				//
 				// mksh currently uses OPTU-16 internally, which is the same as
 				// UTF-8 and CESU-8 with 0000..FFFD being valid codepoints.
-				return "", &QuoteError{ByteOffset: offs, Message: quoteErrMksh}
+				b.WriteString(rem[:size])
 			case r < 0x10000:
 				// \uXXXX, fixed at four hexadecimal characters.
 				fmt.Fprintf(&b, "\\u%04x", r)
