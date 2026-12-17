@@ -2046,6 +2046,24 @@ var fileTestsParams = []fileTestCase{
 		)),
 	),
 	fileTest(
+		[]string{`${!-x} ${!-}`},
+		langErr("1:5: `-` cannot be followed by a word", LangBash|LangMirBSDKorn),
+		langErr("1:1: `${!foo}` is a bash/mksh feature; tried parsing as LANG", LangPOSIX|LangZsh),
+		flipConfirm(langResolvedVariants, "we reject `$!` followed by the `-` operator"),
+	),
+	fileTest(
+		[]string{`${!?x} ${!#x}`},
+		langErr("1:5: `?` cannot be followed by a word", LangBash|LangMirBSDKorn),
+		langErr("1:1: `${!foo}` is a bash/mksh feature; tried parsing as LANG", LangPOSIX|LangZsh),
+		flipConfirm(LangPOSIX|LangMirBSDKorn|LangZsh, "we reject `$!` followed by the `?` and `#` operators"),
+	),
+	fileTest(
+		[]string{`${!#}`},
+		langFile(&ParamExp{Excl: true, Param: lit("#")}, LangBash|LangMirBSDKorn),
+		langErr("1:1: `${!foo}` is a bash/mksh feature; tried parsing as LANG", LangPOSIX|LangZsh),
+		flipConfirm(LangPOSIX|LangZsh, "we reject `$!` followed by the `#` operator"),
+	),
+	fileTest(
 		[]string{`"${foo}"`},
 		langFile(dblQuoted(&ParamExp{Param: lit("foo")})),
 	),
