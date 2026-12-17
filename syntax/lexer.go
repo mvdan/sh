@@ -691,10 +691,7 @@ func (p *Parser) regToken(r rune) token {
 				return dblSemiAnd
 			}
 			return dblSemicolon
-		case '&':
-			if !p.lang.in(langBashLike | LangMirBSDKorn | LangZsh) {
-				break
-			}
+		case '&': // in every variant, as POSIX.1-2024 added it
 			p.rune()
 			return semiAnd
 		case '|':

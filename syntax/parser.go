@@ -41,7 +41,11 @@ const (
 	LangBash LangVariant = 1 << iota
 
 	// LangPOSIX corresponds to the POSIX Shell language, as described at
-	// https://pubs.opengroup.org/onlinepubs/9699919799/utilities/V3_chap02.html.
+	// https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html.
+	//
+	// We currently follow POSIX.1-2024, also known as Issue 8,
+	// which added `;&` to case clauses.
+	// Some shells such as dash do not support all of its additions yet.
 	//
 	// The words `[[`, `]]`, `select`, and `function`, which POSIX says may be
 	// reserved with unspecified results, are rejected at the start of a command,

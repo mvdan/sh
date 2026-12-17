@@ -7442,8 +7442,7 @@ var fileTestsLists = []fileTestCase{
 	),
 	fileTest(
 		[]string{"echo ;&"},
-		langErr("1:7: `&` can only immediately follow a statement", LangPOSIX),
-		langErr("1:6: `;&` can only be used in a case clause", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:6: `;&` can only be used in a case clause"),
 	),
 	fileTest(
 		[]string{"echo ;;&"},
@@ -8230,9 +8229,7 @@ var fileTestsConditionals = []fileTestCase{
 				},
 				{Op: Break, Patterns: litWords("2")},
 			},
-		}, LangBash|LangMirBSDKorn|LangZsh),
-		langErr("1:17: `&` can only immediately follow a statement", LangPOSIX),
-		flipConfirm(LangPOSIX, "yash supports `;&`, standardized by POSIX.1-2024"),
+		}),
 	),
 	fileTest(
 		[]string{"case i in 1) a ;; esac"},

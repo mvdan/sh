@@ -189,7 +189,7 @@ Other noteworthy integrations include:
 [neoformat]: https://github.com/sbdchd/neoformat
 [nixos]: https://github.com/NixOS/nixpkgs/blob/HEAD/pkgs/by-name/sh/shfmt/package.nix
 [OpenSUSE]: https://build.opensuse.org/package/show/openSUSE:Factory/shfmt
-[posix shell]: https://pubs.opengroup.org/onlinepubs/9699919799/utilities/V3_chap02.html
+[posix shell]: https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html
 [pre-commit]: https://pre-commit.com
 [pre-commit-shfmt]: https://github.com/scop/pre-commit-shfmt
 [prettier-plugin-sh]: https://github.com/un-ts/prettier/tree/master/packages/sh
