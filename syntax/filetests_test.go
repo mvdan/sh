@@ -2055,7 +2055,6 @@ var fileTestsParams = []fileTestCase{
 			word(&ParamExp{RcExpand: OptOn, Length: true, Param: lit("a")}),
 			word(&ParamExp{Split: OptOn, IsSet: true, Param: lit("a")}),
 		), LangZsh),
-		printsAs(`${#=a} ${#~a} ${#^a} ${+=a}`), // zsh reads these differently
 	),
 	fileTest(
 		[]string{`${##x} ${###} ${##-}`},

@@ -2180,7 +2180,6 @@ func TestPrintRoundTrip(t *testing.T) {
 // is known not to parse back, along with the reason.
 var printDivergences = map[langInput]string{
 	{LangMirBSDKorn, "while\ndo exit\ndone"}: "the printer ends empty lists with `;`, which mksh rejects",
-	{LangZsh, "${=#a} ${~#a} ${^#a} ${=+a}"}: "the printer writes zsh's `=`, `~`, and `^` prefixes after `#` and `+`",
 }
 
 type langInput struct {
