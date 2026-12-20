@@ -1764,8 +1764,11 @@ zshPrefixLoop:
 		// but not $%name nor $!name.
 		switch p.r {
 		case '#':
-			// ${#-x}, ${#?x}, and ${##x} are $# with an operator, unlike ${#-}.
-			if r := p.peek(); (r == '-' || r == '?' || r == '#') && p.peekAt(1) != '}' {
+			// ${##x}, ${#-x}, and ${#?x} are $# with an operator, unlike ${#-},
+			// but zsh reads the last two as the length of $- and $? instead.
+			r := p.peek()
+			dollarHashOp := r == '#' || (!p.lang.in(LangZsh) && (r == '-' || r == '?'))
+			if dollarHashOp && p.peekAt(1) != '}' {
 				break
 			}
 			if p.paramNameStart(pe) {

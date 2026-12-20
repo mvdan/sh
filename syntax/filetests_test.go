@@ -2044,7 +2044,7 @@ var fileTestsParams = []fileTestCase{
 				},
 			}),
 		)),
-		flipConfirm(LangZsh, "zsh reads `${#-` and `${#?` as the length of `$-` and `$?`"),
+		langErr("1:5: `-` cannot be followed by a word", LangZsh),
 	),
 	fileTest(
 		[]string{`${#-:-x} ${#?/0/ab} $#-x $#?x`},
@@ -2053,7 +2053,13 @@ var fileTestsParams = []fileTestCase{
 			word(&ParamExp{Param: lit("#"), Exp: &Expansion{Op: ErrorUnset, Word: litWord("/0/ab")}}),
 			word(&ParamExp{Short: true, Param: lit("#")}, lit("-x")),
 			word(&ParamExp{Short: true, Param: lit("#")}, lit("?x")),
-		)),
+		), LangBash|LangMirBSDKorn|LangPOSIX),
+		langFile(call(
+			word(&ParamExp{Length: true, Param: lit("-"), Exp: &Expansion{Op: DefaultUnsetOrNull, Word: litWord("x")}}),
+			word(&ParamExp{Length: true, Param: lit("?"), Repl: &Replace{Orig: litWord("0"), With: litWord("ab")}}),
+			word(&ParamExp{Short: true, Length: true, Param: lit("-")}, lit("x")),
+			word(&ParamExp{Short: true, Length: true, Param: lit("?")}, lit("x")),
+		), LangZsh),
 	),
 	fileTest(
 		[]string{`${=#a} ${~#a} ${^#a} ${=+a}`},
