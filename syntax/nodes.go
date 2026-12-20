@@ -757,7 +757,7 @@ type ParamExp struct {
 
 	// Only one of these is set at a time.
 	Excl   bool // ${!a}
-	Length bool // ${#a}
+	Length bool // ${#a}, or the length of ${a:-b} as ${#a:-b} with [LangZsh]
 	Width  bool // mksh's ${%a}
 	IsSet  bool // ${+a} with [LangZsh]
 

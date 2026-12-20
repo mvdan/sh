@@ -1838,7 +1838,8 @@ zshPrefixLoop:
 		p.next()
 		return pe
 	}
-	if p.tok != _EOF && (pe.Length || pe.Width || pe.IsSet) {
+	// Zsh allows ${#foo:-bar} to take the length of ${foo:-bar}.
+	if p.tok != _EOF && (pe.Width || pe.IsSet || (pe.Length && !p.lang.in(LangZsh))) {
 		p.curErr("cannot combine multiple parameter expansion operators")
 	}
 	switch p.tok {

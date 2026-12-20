@@ -138,7 +138,7 @@ func unsupportedParam(pe *syntax.ParamExp) bool {
 		return true
 	case pe.Short && pe.Index != nil && pe.Dollar.IsValid(): // $a[1], unlike a[1] in arithmetic
 		return true
-	case pe.Short && pe.Length: // $#a
+	case pe.Length && (pe.Short || pe.Slice != nil || pe.Repl != nil || pe.Exp != nil): // $#a or ${#a:-b}
 		return true
 	case pe.Width, pe.IsSet: // ${%a} or ${+a}
 		return true
