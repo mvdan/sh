@@ -89,6 +89,9 @@ predictable. Some aspects of the format can be configured via printer flags.
 	The filename extension *.sh* is a special case: since it is used for scripts
 	in many shell languages, only the shebang is used to detect the language.
 
+	Any other value is used for every file, but does not filter which files
+	are formatted or found via *--find*.
+
 *-p*, *--posix*
 	Shorthand for *-ln=posix*.
 

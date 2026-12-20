@@ -155,7 +155,7 @@ Printer options:
 
 Utilities:
 
-  -f[=0], --find[=0]  recursively find all shell files and print the paths;
+  -f[=0], --find[=0]  recursively find all shell files of any dialect and print the paths;
                       paths are separated by a newline or a null character if -f=0
   --to-json           print syntax tree to stdout as a typed JSON
   --from-json         read syntax tree from stdin as a typed JSON
