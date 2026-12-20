@@ -177,4 +177,6 @@ Each is described in its design, which says so:
 - [resolving `..`](v4/filesystems.md#resolving-) after a symlink like the
   kernel does;
 - [printing Bash's text](v4/filesystems.md#error-messages) for file
-  errors.
+  errors;
+- [keeping any shebang](v4/packages.md#script) when minifying, so that the
+  printer no longer imports `fileutil`.

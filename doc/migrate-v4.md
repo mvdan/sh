@@ -15,7 +15,7 @@ differently. A change which lands in v3 first is not listed here; see
 - **`syntax`, `expand`**: errors are pointers, as per
   [Conventions](v4/conventions.md#conventions), so looking for a value type
   via `errors.As` compiles but never matches. That goes for
-  `syntax.ParseError`, `syntax.LangError`, `expand.UnsetParameterError`,
+  `syntax.ParseError`, `expand.UnsetParameterError`,
   `expand.UnexpectedCommandError`, and `expand.UnexpectedProcessError`.
 - **`syntax`**:
   - A zero [dialect](v4/packages.md#dialects) is unset rather than Bash.
@@ -49,8 +49,9 @@ differently. A change which lands in v3 first is not listed here; see
   written to unless it is also set as `WriteEnv`.
 - **`pattern`**: a zero `Mode` matches the entire string rather than part of
   it, and no longer supports `**`.
-- **`fileutil`**: `Shebang` may return the whole command, and for any
-  program; that is [undecided](v4/packages.md#open-questions).
+- **`fileutil`**: `Shebang`, now in `script`, reports any interpreter
+  with its arguments, rather than only the name of a known shell; see
+  [script](v4/packages.md#script).
 - **`shfmt`**:
   - Formatted output changes as per
     [Style changes](v4/shfmt.md#style-changes), and arithmetic which does
@@ -82,6 +83,8 @@ Node types are in
 | `syntax` | `IsIncomplete` | `errors.Is(err, io.ErrUnexpectedEOF)` (#736) |
 | `syntax` | `LangVariant`, `Variant` | `Dialect` (#735); see [Dialects](v4/packages.md#dialects) |
 | `syntax` | `LangAuto` | removed; `shfmt` only |
+| `syntax` | `LangBash`, `LangPOSIX`, `LangMirBSDKorn`, `LangBats`, `LangZsh` | `Bash`, `POSIX`, `MirBSDKorn`, `Bats`, `Zsh` |
+| `syntax` | `LangError`, `LangError.Langs`, `LangError.LangUsed` | `DialectError`, `DialectError.Dialects`, `DialectError.Used` |
 | `syntax` | `ParserOption`, `PrinterOption` | `ParserOptions`, `PrinterOptions`; see [Options structs](v4/conventions.md#options-structs) |
 | `syntax` | `SwitchCaseIndent` | `CaseIndent` field |
 | `syntax` | `KeepPadding` | removed (#658) |
@@ -95,7 +98,7 @@ Node types are in
 | `expand` | `Unset` | `Unknown` |
 | `expand` | `Environ.Each` | `Environ.All`, an iterator |
 | `expand` | `Braces` | removed; `BracesSeq` takes its name |
-| `expand` | `Literal` | a clearer name, [undecided](v4/packages.md#open-questions) |
+| `expand` | `Literal` | `String`; see [expand](v4/packages.md#expand) |
 | `interp` | `HandlerCtx`, `WithHandlerContext` | a `HandlerContext` parameter (#440) |
 | `interp` | `ExecHandler`, `CallHandler`, `DefaultExecHandler`, `HandlerContext.Builtin` | [one exec chain](v4/handlers.md#one-exec-middleware-chain) |
 | `interp` | `OpenHandler`, `StatHandler`, `AccessHandler`, `ReadDirHandler`, `ReadDirHandler2` | an [`fs.FS` option](v4/filesystems.md#filesystems-as-iofs) |
@@ -108,7 +111,7 @@ Node types are in
 | `pattern` | `NoGlobStar` | `GlobStar`, flipped |
 | `pattern` | `EntireString` | `PartialMatch`, flipped |
 | `pattern` | `NoGlobCase` | `CaseInsensitive` |
-| `fileutil` | the package | a new name, [undecided](v4/packages.md#open-questions) (#734) |
+| `fileutil` | the package | `script` (#734); see [script](v4/packages.md#script) |
 | `fileutil` | `HasShebang` | `Shebang` |
 | `fileutil` | `CouldBeScript` | removed; `CouldBeScript2` takes its name |
 | `shfmt` | `-tojson` | `--to-json` |

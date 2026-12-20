@@ -12,17 +12,34 @@ replaces the functions of `expand`.
 | v3 | v4 |
 | --- | --- |
 | The `LangVariant` type and the `Variant` option. | The `Dialect` type (#735), and the `Dialect` field of the options structs. |
+| Constants such as `LangBash` and `LangZsh`. | `Bash`, `POSIX`, `MirBSDKorn`, `Bats`, and `Zsh`. |
 | An `int`, although it is used as a bitset internally. | An unsigned bitset, `uint32`. |
 | The zero value is an alias for Bash, with a `langBashLegacy` special case. | The zero value is unset, and the special case is gone. |
 | `LangAuto`, which is not a dialect: the `Variant` option panics on it, and only `shfmt` uses it. | Removed. `shfmt` keeps accepting `auto` via its own flag type. |
 | An invalid dialect is a panic when building the options. | The parser reports it as an error. |
-| `LangError.Langs` is a slice. | A single dialect bitset. |
-| `IsKeyword` only knows about POSIX and Bash. | It takes a dialect, which folds in the internal `isKeyword`. |
+| `LangError`, whose `Langs` is a slice, and its `LangUsed`. | `DialectError`, whose `Dialects` is a single bitset, and its `Used`. |
+| `IsKeyword` only knows about POSIX and Bash. | It takes a dialect, which folds in the internal `isKeyword`, and `Keywords` yields the same words. |
 | `LangVariant` has `flag.Value` methods. | `Dialect` keeps them, next to the text methods of [Conventions](conventions.md#conventions). |
+| Nothing records the dialect of a parsed tree. | [`Script.Dialect`](syntax-tree.md#file). |
+| Detecting a dialect by file name and shebang is internal to `shfmt`, and copied downstream. | [`script.Dialect`](#script). |
 
 An unset dialect in parser or printer options selects the default, Bash, so
-that the zero options remain useful. Anywhere else, such as `Quote`, it is
-an error.
+that the zero options remain useful. `IsKeyword` and `Keywords` also report
+Bash's keywords for it, as they return no error, and a caller which forwards
+unset parser options gets the keywords which the parser used. Anywhere
+else, such as `Quote`, it is an error.
+
+- **The constants drop their `Lang` prefix**, as in
+  `ParserOptions{Dialect: syntax.Bash}`. Nothing in `syntax` has those
+  names, `DialectBash` would stutter next to the field, and every call site
+  changes anyway as the `Variant` option becomes a field.
+- **`IsKeyword` reports reserved words**, such as `if` and `{`, and not the
+  builtins which the parser treats specially, such as `declare` and `let`.
+  Zsh's declaration builtins are the exception, as they are reserved words
+  there: `type typeset` says so. Given several dialects, it reports whether
+  the word is a keyword in any of them.
+- **`Keywords`** is for completion and `compgen -k`, which downstream tools
+  get by running Bash today. The keywords are data per dialect anyway.
 
 ## syntax
 
@@ -65,6 +82,13 @@ The smaller changes:
 | `CmdSubst` learns the nesting depth via its writer implementing `internal.NestingWriter`. | The depth is passed explicitly. |
 | `Arithm` returns an `int`. | It returns an `int64` as per [Conventions](conventions.md#conventions), like Bash's `intmax_t`. |
 | `Fields` and `FieldsSeq`. | Both forms and their names stay, since the slice form is the common case. |
+| `Literal`, although it expands the word, and its name suggests the unexpanded `syntax.Lit`. | `String`, naming its result next to `Fields`: one string, without brace expansion, word splitting, or globbing. |
+
+`String` serves contexts such as test operands, case words, and here
+strings, so its name describes the result rather than a context, unlike
+`Document`, `Pattern`, and `AssignValue`. The result is not a field, as
+`"$@"` expands to several fields and an unquoted `$empty` to none, which
+rules out `Field`.
 
 ## pattern
 
@@ -75,31 +99,40 @@ The smaller changes:
 | `HasMeta` and `QuoteMeta` take a `Mode` parameter which is unused. | The parameter is dropped. |
 | `Mode` is a `uint`. | A `uint32`, as per [Conventions](conventions.md#conventions). |
 
+## script
+
+**Today.** `fileutil.Shebang` reports the name of a known shell, matched by
+a regular expression which only accepts `/bin/` and `/usr/bin/`. So
+`#!/usr/local/bin/bash` and `#!/bin/ksh` give nothing, and so does
+`#!/usr/bin/python`, which is then indistinguishable from no shebang.
+Callers which want the interpreter, such as to run the script, parse the
+line again themselves. The printer calls `Shebang` so that minifying keeps
+a shell's shebang, which makes `syntax` import `fileutil`.
+
+**Change.** The package is renamed `script` (#734), as it covers script
+files rather than only shebangs, and reads well as `script.Shebang` and
+`script.Dialect`.
+
+- **`Shebang` reports the interpreter** of any shebang line, with its
+  arguments (#846). Like ShellCheck, it drops the directory and unwraps
+  `env` with its flags and assignments, so `#!/usr/bin/env -S bash -e`
+  reports `bash` with `-e`.
+- **`Dialect` detects a dialect** from a file name and its contents, as
+  `shfmt` does in v3: the name of a shell configuration file such as
+  `.zshrc`, then the extension, then the shebang. A
+  `# shellcheck shell=` directive overrides the shebang, as in ShellCheck
+  (#1151). It reports an unset dialect when nothing matches, which parses
+  as Bash. Its extensions are those which `CouldBeScript` matches, whereas
+  `shfmt` in v3 accepts `foo.dash` when given by name but skips it when
+  walking a directory.
+- **The printer stops importing the package**, which would otherwise be an
+  import cycle with `script.Dialect`. Minifying keeps any comment starting
+  with `#!` at the start of a file, which also keeps `#!/bin/ksh`. This can
+  land in v3.
+
 ## Open questions
 
-- **[Dialects](#dialects):** whether to export `shfmt`'s detection of a
-  dialect by filename and shebang, from the package replacing
-  [`fileutil`](#open-questions).
-- **[Dialects](#dialects):** whether to offer an iterator over a dialect's
-  keywords.
-- **[Dialects](#dialects):** whether the constants keep their `Lang`
-  prefix, as in `LangBash`.
-- **[Dialects](#dialects):** what `IsKeyword` reports for an unset dialect,
-  as it returns no error.
-- **[Dialects](#dialects):** whether `typedjson` records the dialect which
-  a tree was parsed with. A reader of the JSON needs it to run the
-  [second layer](two-layer-parsing.md#the-second-layer), and v3 encodes
-  none.
-- **[expand](#expand):** the new name of `Literal`. It expands a word into
-  a single string without field splitting or globbing, so nothing about it
-  is literal, and the name suggests the unexpanded `syntax.Lit`. It serves
-  many contexts, such as test operands, case words, and redirections. So
-  unlike `Document`, `Pattern`, and `AssignValue`, its name should describe
-  the result rather than a context. Candidates are `Field`, pairing with
-  `Fields`, and `String`.
-- **fileutil:** the new name of the package, `shebang` or `script` (#734).
-- **fileutil:** whether `Shebang` reports the command of any shebang line
-  with its arguments, such as `bash -x` or `python`, rather than the name
-  of a known shell (#846). Matching a shell would then move to `shfmt`'s
-  dialect detection, which may also learn the `# shellcheck shell=`
-  directive (#1151).
+- **[script](#script):** whether `Shebang` reports the interpreter and its
+  arguments as one string, such as `bash -x` as #846 suggests, or apart.
+- **[script](#script):** whether `CouldBeScript` is renamed, as
+  `script.CouldBeScript` stutters.

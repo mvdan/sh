@@ -117,6 +117,9 @@ flag changes.
   change, the node renames, the smaller tree from the two-layer parsing,
   and the fields which
   [value types](node-values.md#values-rather-than-pointers) make required.
+- **The dialect is recorded** as [`Script.Dialect`](syntax-tree.md#file),
+  so `--from-json` formats a tree in the dialect it was parsed with, unless
+  `-ln` says otherwise.
 
 ## Open questions
 

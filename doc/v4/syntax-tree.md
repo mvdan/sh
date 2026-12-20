@@ -393,6 +393,24 @@ a prefix rather than a command, so such a clause only appears directly in an
 flags on its words. The arguments of every simple command would become a
 list of words or assignments.
 
+### `File`
+
+**Today.** A tree does not record the dialect it was parsed with, so a
+reader of `typedjson` output has nowhere to find it. Without `-ln`,
+`shfmt --from-json` detects a dialect from the JSON text, which never
+matches, so it falls back to Bash. That matters in v4, where the printer
+and readers of the JSON run
+[the second layer](two-layer-parsing.md#the-second-layer), which depends on
+the dialect.
+
+**Change.** `Script` gets a `Dialect` field, which `Parse` sets, like Go's
+`ast.File.GoVersion` and ESTree's `sourceType`. The printer uses the
+dialect of its options when set, and that of the script otherwise.
+`typedjson` encodes it as text like any enumeration, and leaves it out when
+unset, as a decoded tree then parses as Bash. A tree with another root,
+such as the words from `Parser.Words`, records none, as its caller chose
+the dialect.
+
 ### `ForClause`, `ArithmFor`
 
 **Today.** `ForClause` covers word lists and C-style headers via its `Loop`

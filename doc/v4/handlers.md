@@ -245,7 +245,7 @@ type Input interface {
   the commands which a middleware provides.
 - **[One exec middleware chain](#one-exec-middleware-chain):** what becomes
   of `IsBuiltin` next to `LookupCommand`. It could take a dialect, come
-  with an iterator like the keywords in [Dialects](packages.md#dialects),
+  with an iterator like `Keywords` in [Dialects](packages.md#dialects),
   or move to `syntax`, as a tool which only parses must import `interp` to
   call it.
 - **[The last exec handler](#the-last-exec-handler):** whether an option to
