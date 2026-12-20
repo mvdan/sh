@@ -1340,6 +1340,9 @@ var printTables = []printTable{
 		{"while a & do; done", "while a&do;done"},
 		{"echo ${${x:-$((a +\nb))}}", "echo ${${x:-$((a+b))}}"},
 		{"repeat \"$(\n\tfoo\n)\"\ndo\n\tbar\ndone", "repeat \"$(foo)\";do\nbar\ndone"},
+		// zsh reads $# followed by a parameter name as a length, like $#x.
+		{"echo ${#}x ${#}0 ${#}* ${#}-x ${#}?x ${#}+x", "echo $#x $#0 $#* $#-x $#?x $#+x"},
+		{"echo $(( $# * 2 )) $(( $# - 1 )) $(( ${#} ? 1 : 2 )) $(( 1 + $# - 1 )) $(( $# + 1 ))", "echo $(($#*2)) $(($#-1)) $(($#?1:2)) $((1+$#-1)) $(($#+1))"},
 	}},
 	// Formatting which only arises with mksh syntax.
 	{name: "Mksh", lang: LangMirBSDKorn, cases: []printCase{
@@ -2178,8 +2181,12 @@ func TestPrintRoundTrip(t *testing.T) {
 
 // printDivergences lists the inputs, by language, whose printed output
 // is known not to parse back, along with the reason.
+// Inputs are looked up without surrounding newlines.
 var printDivergences = map[langInput]string{
 	{LangMirBSDKorn, "while\ndo exit\ndone"}: "the printer ends empty lists with `;`, which mksh rejects",
+
+	{LangZsh, "echo ${#}x ${#}0 ${#}* ${#}-x ${#}?x ${#}+x"}:                                          "minifying drops the braces in `${#}x`",
+	{LangZsh, "echo $(( $# * 2 )) $(( $# - 1 )) $(( ${#} ? 1 : 2 )) $(( 1 + $# - 1 )) $(( $# + 1 ))"}: "minifying drops the space in `$# *`",
 }
 
 type langInput struct {
@@ -2197,7 +2204,7 @@ func checkPrint(parser *Parser, printer *Printer, in string, f *File, stable boo
 	if err != nil {
 		return "", fmt.Errorf("cannot print: %v", err)
 	}
-	if _, ok := printDivergences[langInput{parser.lang, in}]; ok {
+	if _, ok := printDivergences[langInput{parser.lang, strings.Trim(in, "\n")}]; ok {
 		return out, nil
 	}
 	f2, err := parser.Parse(strings.NewReader(out), "")
