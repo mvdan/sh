@@ -382,12 +382,10 @@ func formatStdin(name string) error {
 	return formatBytes(src, name, l)
 }
 
-// fileLang returns the language variant from the flags or the file name,
+// fileLang returns the language variant from the file name,
 // or [syntax.LangAuto] if it must be detected via [langFromShebang].
+// Any -ln flag is applied later, by [formatBytes].
 func fileLang(name string) syntax.LangVariant {
-	if lang.val != syntax.LangAuto {
-		return lang.val
-	}
 	// Detect shell config files, which typically have no extension nor shebang.
 	// Note that these are not matched by [fileutil.CouldBeScript2],
 	// because these files are typically not part of source code projects,
@@ -606,6 +604,9 @@ func formatBytes(src []byte, path string, l syntax.LangVariant) error {
 		}
 		l, fileLangFromEditorConfig = propsOptions(l, props)
 	} else {
+		if lang.val != syntax.LangAuto {
+			l = lang.val
+		}
 		syntax.Variant(l)(parser)
 	}
 	var node syntax.Node

@@ -89,7 +89,7 @@ predictable. Some aspects of the format can be configured via printer flags.
 	The filename extension *.sh* is a special case: since it is used for scripts
 	in many shell languages, only the shebang is used to detect the language.
 
-	Any other value is used for every file, but does not filter which files
+	Any other value is used to parse every file, but does not filter which files
 	are formatted or found via *--find*.
 
 *-p*, *--posix*
@@ -199,6 +199,7 @@ accepted, but *language_dialect* and *case_indent* take precedence when both are
 
 EditorConfig sections may also use `[[shell]]`, `[[bash]]`, or `[[zsh]]` to match shell scripts,
 which is particularly useful when scripts use a shebang but no extension.
+They match the language detected as with *-ln=auto*, regardless of *-ln* or *language_dialect*.
 Note that this feature is outside of the EditorConfig spec and may be changed in the future.
 
 shfmt can also replace *bash -n* to check shell scripts for syntax errors. It is
