@@ -2549,6 +2549,26 @@ var fileTestsParams = []fileTestCase{
 		flipConfirm(LangZsh, "zsh takes the length of `${foo:-bar}`"),
 	),
 	fileTest(
+		[]string{"echo ${#foo:#bar}"},
+		langErr("1:12: cannot combine multiple parameter expansion operators", LangBash|LangMirBSDKorn|LangPOSIX|LangZsh),
+		flipConfirm(LangZsh, "zsh takes the length of `${foo:#bar}`"),
+	),
+	fileTest(
+		[]string{"echo ${#foo/a/b}"},
+		langErr("1:12: cannot combine multiple parameter expansion operators", LangBash|LangMirBSDKorn|LangPOSIX|LangZsh),
+		flipConfirm(LangZsh, "zsh takes the length of `${foo/a/b}`"),
+	),
+	fileTest(
+		[]string{"echo ${#foo:1:2}"},
+		langErr("1:12: cannot combine multiple parameter expansion operators", LangBash|LangMirBSDKorn|LangPOSIX|LangZsh),
+		flipConfirm(LangZsh, "zsh takes the length of `${foo:1:2}`"),
+	),
+	fileTest(
+		[]string{"echo ${#foo:t}"},
+		langErr("1:12: cannot combine multiple parameter expansion operators", LangBash|LangMirBSDKorn|LangPOSIX|LangZsh),
+		flipConfirm(LangZsh, "zsh takes the length of `${foo:t}`"),
+	),
+	fileTest(
 		[]string{"echo ${%foo:1:3}"},
 		langErr("1:12: cannot combine multiple parameter expansion operators", LangMirBSDKorn),
 		langErr("1:6: `${%foo}` is a mksh feature; tried parsing as LANG", LangBash|LangPOSIX|LangZsh),
