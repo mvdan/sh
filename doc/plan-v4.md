@@ -22,13 +22,13 @@ starting with the changes which do not break the build.
 | [Nodes held by value](v4/node-values.md): a child which is always there is a value field, and `Word` and `Lit` have `IsValid` in place of nil | the same | |
 | [Two-layer parsing](v4/two-layer-parsing.md): arithmetic and subscripts stay words until they are evaluated, like in Bash, and the arithmetic nodes leave the tree | the same, scripts run by `interp`, and `shfmt`, which stops rejecting `$((1+))` | #558, #686, #1233, #1471, #1489 |
 | [`LineParser`](v4/line-parser.md): a parser which is fed lines and never blocks, replacing `InteractiveSeq` | interactive hosts, such as line editors and browser terminals | #294, #1100 |
-| [Conventions](v4/conventions.md): options structs in place of functional options, iterators, `int64`, and errors as pointers | every caller of `NewParser`, `NewPrinter`, and `interp.New` | #801 |
+| [Conventions](v4/conventions.md): options structs in place of functional options, iterators, `int64`, and errors as pointers | every caller of `NewParser`, `NewPrinter`, and `interp.New` | #736, #801 |
 | [Dialects](v4/packages.md#dialects): `LangVariant` becomes `Dialect`, with an unset zero value and no `LangAuto` | callers which select a language | #735 |
 | [Handlers](v4/handlers.md): `HandlerContext` as a parameter, one exec middleware chain which also sees functions and builtins, and handler errors which fail the command rather than halt the shell | embedders and sandboxes | #93, #440, #743, #1401 |
 | [Filesystems](v4/filesystems.md): one `fs.FS` option in place of the open, stat, read directory, and access handlers | embedders with a sandbox or a virtual filesystem | #630, #799 |
 | [Runner](v4/runner.md#runner-options-and-state): options are the initial state, and its fields become accessors | embedders | #822, #1007 |
 | [Environments](v4/runner.md#variables-and-environments): a `WriteEnviron` which only stores, a `Globals` option, and an opaque `IndexedArray` | implementers of `expand.Environ` | #668, #672 |
-| [Exit status](v4/runner.md#exit-status-and-errors): `ExitError` replaces `ExitStatus` | callers of `Run`, and handlers | |
+| [Exit status](v4/runner.md#exit-status-and-errors): `ExitError` replaces `ExitStatus` | callers of `Run`, and handlers | #736 |
 | [Windows](v4/platforms.md#paths-and-variable-names-on-windows): slash-separated paths with a volume prefix, and case-sensitive variables | scripts run on Windows | #772, #1232, #1433 |
 | [Platforms without processes](v4/platforms.md#platforms-without-processes): wasip1 joins js/wasm, with pipes held in memory | hosts in a browser or a WASI runtime | |
 | [Smaller changes](v4/packages.md): an `Expander` in `expand`, flipped `pattern` modes, and a new name for `fileutil` | users of those packages | #734, #736, #846, #1151 |

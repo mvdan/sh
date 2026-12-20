@@ -241,7 +241,7 @@ a non-zero result, and a handler returns one to fail a command. The
 `ExitError` struct, added later for handlers together with `Exit` and
 `Fatal`, always exits the shell.
 
-**Change.** One type: `ExitError` replaces `ExitStatus`. As a draft:
+**Change.** One type: `ExitError` replaces `ExitStatus` (#736). As a draft:
 
 ```go
 // ExitError is a non-zero exit status, as returned by [Runner.Run].

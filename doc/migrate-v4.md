@@ -79,7 +79,7 @@ Node types are in
 | `syntax` | `Parser.Stmts`, `StmtsSeq` | `Parser.List`, an iterator |
 | `syntax` | `Parser.Words`, `WordsSeq` | `Parser.Words`, an iterator |
 | `syntax` | `Parser.Interactive`, `InteractiveSeq`, `Incomplete` | a [`LineParser`](v4/line-parser.md#parsing-input-as-it-arrives) |
-| `syntax` | `IsIncomplete` | `errors.Is(err, io.ErrUnexpectedEOF)` |
+| `syntax` | `IsIncomplete` | `errors.Is(err, io.ErrUnexpectedEOF)` (#736) |
 | `syntax` | `LangVariant`, `Variant` | `Dialect` (#735); see [Dialects](v4/packages.md#dialects) |
 | `syntax` | `LangAuto` | removed; `shfmt` only |
 | `syntax` | `ParserOption`, `PrinterOption` | `ParserOptions`, `PrinterOptions`; see [Options structs](v4/conventions.md#options-structs) |
@@ -101,7 +101,7 @@ Node types are in
 | `interp` | `OpenHandler`, `StatHandler`, `AccessHandler`, `ReadDirHandler`, `ReadDirHandler2` | an [`fs.FS` option](v4/filesystems.md#filesystems-as-iofs) |
 | `interp` | `AccessMode` and its constants | `fs.FileMode` bits in `AccessFS` |
 | `interp` | `LookPath` | removed; `LookPathDir` takes its name |
-| `interp` | `ExitStatus`, `NewExitStatus`, `IsExitStatus` | `ExitError`; see [Exit status and errors](v4/runner.md#exit-status-and-errors) |
+| `interp` | `ExitStatus`, `NewExitStatus`, `IsExitStatus` | `ExitError` (#736); see [Exit status and errors](v4/runner.md#exit-status-and-errors) |
 | `interp` | `RunnerOption`, the `Params` option | `Options`; see [Runner options and state](v4/runner.md#runner-options-and-state) |
 | `interp` | `Runner.Vars`, `Funcs`, `Env`, `Dir`, `Params` | accessors (#822) |
 | `interp` | `Runner.Subshell` | `Runner.Clone` |

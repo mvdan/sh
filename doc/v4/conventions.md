@@ -26,7 +26,7 @@ how options are passed. Every caller of `NewParser`, `NewPrinter`, or
 - **Errors.** Error types are returned as pointers and have pointer
   receivers, like `*fs.PathError`, so that there is one type to look for
   with `errors.AsType`. Errors from readers, handlers, and callbacks are
-  wrapped rather than flattened into text. v3 is not consistent: it
+  wrapped rather than flattened into text (#736). v3 is not consistent: it
   returns `*syntax.QuoteError` and `*pattern.SyntaxError` as pointers, and
   the rest as values, such as `syntax.ParseError`, which the
   [migration guide](../migrate-v4.md#silent-behavior-changes) lists. All
