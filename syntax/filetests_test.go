@@ -2047,6 +2047,15 @@ var fileTestsParams = []fileTestCase{
 		flipConfirm(LangZsh, "zsh reads `${#-` and `${#?` as the length of `$-` and `$?`"),
 	),
 	fileTest(
+		[]string{`${#-:-x} ${#?/0/ab} $#-x $#?x`},
+		langFile(call(
+			word(&ParamExp{Param: lit("#"), Exp: &Expansion{Op: DefaultUnset, Word: litWord(":-x")}}),
+			word(&ParamExp{Param: lit("#"), Exp: &Expansion{Op: ErrorUnset, Word: litWord("/0/ab")}}),
+			word(&ParamExp{Short: true, Param: lit("#")}, lit("-x")),
+			word(&ParamExp{Short: true, Param: lit("#")}, lit("?x")),
+		)),
+	),
+	fileTest(
 		[]string{`${=#a} ${~#a} ${^#a} ${=+a}`},
 		langErr("1:3: invalid parameter name", LangBash|LangMirBSDKorn|LangPOSIX),
 		langFile(call(
