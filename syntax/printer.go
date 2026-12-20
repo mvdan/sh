@@ -1040,6 +1040,7 @@ func (p *Printer) wordPart(wp, next WordPart) {
 			switch {
 			case len(name) > 1 && !ValidName(name): // ${10}
 			case numberLiteral(name) && asciiDigit(litCont[0]): // ${1}0, which zsh would read as $10
+			case name == "#" && paramNameStartRune(litCont[0]): // ${#}x, which zsh would read as ${#x}
 			case ValidName(name + litCont): // ${var}cont
 			default:
 				x2 := *wp
@@ -1383,6 +1384,27 @@ func arithmFirstByte(x ArithmExpr) byte {
 	}
 }
 
+// arithmEndsInDollarHash reports whether an arithmetic expression ends with $#,
+// which zsh would read as a length if an operator like `*` followed, as in $#*.
+func arithmEndsInDollarHash(x ArithmExpr) bool {
+	for {
+		switch y := x.(type) {
+		case *BinaryArithm:
+			x = y.Y
+		case *UnaryArithm:
+			if y.Post {
+				return false
+			}
+			x = y.X
+		case *Word:
+			pe, ok := y.Parts[len(y.Parts)-1].(*ParamExp)
+			return ok && pe.simple() && pe.Param.Value == "#"
+		default:
+			return false
+		}
+	}
+}
+
 func (p *Printer) arithmExprRecurse(expr ArithmExpr, compact bool) {
 	// A binary expression starts with its X operand,
 	// whose own call starts any new line.
@@ -1399,7 +1421,11 @@ func (p *Printer) arithmExprRecurse(expr ArithmExpr, compact bool) {
 	case *BinaryArithm:
 		p.arithmExprRecurse(expr.X, compact)
 		if compact {
-			p.arithmOp(expr.Op.String(), expr.Y)
+			op := expr.Op.String()
+			if paramNameStartRune(op[0]) && arithmEndsInDollarHash(expr.X) {
+				p.space()
+			}
+			p.arithmOp(op, expr.Y)
 			p.arithmExprRecurse(expr.Y, compact)
 		} else {
 			nextLine := p.binNextLine && expr.Op != Comma &&

@@ -1341,8 +1341,8 @@ var printTables = []printTable{
 		{"echo ${${x:-$((a +\nb))}}", "echo ${${x:-$((a+b))}}"},
 		{"repeat \"$(\n\tfoo\n)\"\ndo\n\tbar\ndone", "repeat \"$(foo)\";do\nbar\ndone"},
 		// zsh reads $# followed by a parameter name as a length, like $#x.
-		{"echo ${#}x ${#}0 ${#}* ${#}-x ${#}?x ${#}+x", "echo $#x $#0 $#* $#-x $#?x $#+x"},
-		{"echo $(( $# * 2 )) $(( $# - 1 )) $(( ${#} ? 1 : 2 )) $(( 1 + $# - 1 )) $(( $# + 1 ))", "echo $(($#*2)) $(($#-1)) $(($#?1:2)) $((1+$#-1)) $(($#+1))"},
+		{"echo ${#}x ${#}0 ${#}* ${#}-x ${#}?x ${#}+x", "echo ${#}x ${#}0 ${#}* ${#}-x ${#}?x $#+x"},
+		{"echo $(( $# * 2 )) $(( $# - 1 )) $(( ${#} ? 1 : 2 )) $(( 1 + $# - 1 )) $(( $# + 1 ))", "echo $(($# *2)) $(($# -1)) $(($# ?1:2)) $((1+$# -1)) $(($#+1))"},
 	}},
 	// Formatting which only arises with mksh syntax.
 	{name: "Mksh", lang: LangMirBSDKorn, cases: []printCase{
@@ -2184,9 +2184,6 @@ func TestPrintRoundTrip(t *testing.T) {
 // Inputs are looked up without surrounding newlines.
 var printDivergences = map[langInput]string{
 	{LangMirBSDKorn, "while\ndo exit\ndone"}: "the printer ends empty lists with `;`, which mksh rejects",
-
-	{LangZsh, "echo ${#}x ${#}0 ${#}* ${#}-x ${#}?x ${#}+x"}:                                          "minifying drops the braces in `${#}x`",
-	{LangZsh, "echo $(( $# * 2 )) $(( $# - 1 )) $(( ${#} ? 1 : 2 )) $(( 1 + $# - 1 )) $(( $# + 1 ))"}: "minifying drops the space in `$# *`",
 }
 
 type langInput struct {
