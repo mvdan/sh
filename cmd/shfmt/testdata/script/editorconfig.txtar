@@ -142,6 +142,23 @@ exec shfmt --apply-ignore --filename=langignore/lib.sh
 stdout 'echo foo'
 ! stderr .
 
+# -ln and -p force how files are parsed, not which sections like [[bash]] match.
+# The forced language is currently, and wrongly, used to match them.
+exec shfmt -f -ln=posix langignore
+stdout -count=1 'posix\.sh$'
+stdout -count=1 'lib\.sh$'
+stdout -count=2 'bash'
+! stderr .
+exec shfmt -f -ln=bash langignore
+! stdout 'posix\.sh$'
+stdout -count=1 'lib\.sh$'
+! stdout 'bash'
+! stderr .
+stdin langignore/shebang_bash.sh
+exec shfmt -p --apply-ignore --filename=langignore/shebang_bash.sh
+stdout 'echo foo'
+! stderr .
+
 # Verify that sibling EditorConfig files do not get their settings mixed up,
 # which could happen if we incrementally use their flags without care.
 exec shfmt -d multiconfig
