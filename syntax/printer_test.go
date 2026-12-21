@@ -150,11 +150,11 @@ var printTables = []printTable{
 	{name: "Compound", cases: []printCase{
 		{
 			"if\ntrue \\\n; then\nprintf '%s\\n' yes\nfi",
-			"if\n\ttrue \\\n\t\t;\nthen\n\tprintf '%s\\n' yes\nfi",
+			"if\n\ttrue\nthen\n\tprintf '%s\\n' yes\nfi",
 		},
 		{
 			"if true; true \\\n; then\necho yes\nfi",
-			"if\n\ttrue\n\ttrue \\\n\t\t;\nthen\n\techo yes\nfi",
+			"if\n\ttrue\n\ttrue\nthen\n\techo yes\nfi",
 		},
 		{"if a\nthen\n\tb\nfi", "if a; then\n\tb\nfi"},
 		samePrint("if a; then\n\tb\nelse\n\tc\nfi"),
@@ -1627,11 +1627,11 @@ var printTables = []printTable{
 	{name: "BlockNextLine", opts: []PrinterOption{BlockNextLine(true)}, cases: []printCase{
 		{
 			"if\ntrue \\\n; then\nprintf '%s\\n' yes\nfi",
-			"if\n\ttrue \\\n\t\t;\nthen\n\tprintf '%s\\n' yes\nfi",
+			"if\n\ttrue\nthen\n\tprintf '%s\\n' yes\nfi",
 		},
 		{
 			"if true; true \\\n; then\necho yes\nfi",
-			"if\n\ttrue\n\ttrue \\\n\t\t;\nthen\n\techo yes\nfi",
+			"if\n\ttrue\n\ttrue\nthen\n\techo yes\nfi",
 		},
 		// Single-line statements are left alone.
 		samePrint("foo() { bar; }"),

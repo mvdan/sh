@@ -164,10 +164,10 @@ func (p *Printer) Print(w io.Writer, node Node) error {
 	p.w.Reset(w)
 	switch node := node.(type) {
 	case *File:
-		p.stmtList(node.Stmts, node.Last)
+		p.stmtList(node.Stmts, node.Last, Pos{})
 		p.newline(Pos{})
 	case *Stmt:
-		p.stmtList([]*Stmt{node}, nil)
+		p.stmtList([]*Stmt{node}, nil, Pos{})
 	case Command:
 		p.command(node, nil)
 	case *Word:
@@ -845,15 +845,17 @@ func hdocNeedsNewline(r *Redirect) bool {
 }
 
 // newline prints between zero and two newlines.
-// If any newlines are printed, it advances p.line to pos.Line().
-func (p *Printer) newlines(pos Pos) {
+// It reports whether it printed a newline and advanced p.line to pos.Line().
+func (p *Printer) newlines(pos Pos) bool {
 	if p.firstLine && len(p.pendingComments) == 0 {
 		p.firstLine = false
-		return // no empty lines at the top
+		return false // no empty lines at the top
 	}
 	if p.wantsNewline(pos, false) {
 		p.breakLine(pos, true)
+		return true
 	}
+	return false
 }
 
 // rightParenNewline reports whether [Printer.rightParen] starts a new line.
@@ -1700,6 +1702,10 @@ func (p *Printer) closingComments(coms []Comment) {
 }
 
 func (p *Printer) stmt(s *Stmt) {
+	p.stmtBeforeThen(s, Pos{})
+}
+
+func (p *Printer) stmtBeforeThen(s *Stmt, then Pos) {
 	p.wroteSemi = false
 	if s.Negated {
 		p.spacedString("!", s.Pos())
@@ -1720,6 +1726,15 @@ func (p *Printer) stmt(s *Stmt) {
 		}
 	}
 	sep := s.Semicolon.IsValid() && s.Semicolon.Line() > p.line && !p.singleLine
+	if sep && !p.minify && !s.Background && !s.Coprocess && !s.Disown &&
+		len(p.pendingHdocs) == 0 && then.Line() > p.line {
+		// A newline before then already separates it from the condition.
+		sep = false
+		if s.Semicolon.Line() < then.Line() {
+			// Preserve the source line for any comments near the semicolon.
+			p.advanceLine(s.Semicolon.Line())
+		}
+	}
 	if sep || s.Background || s.Coprocess || s.Disown {
 		if sep {
 			p.bslashNewl()
@@ -2107,7 +2122,7 @@ func (p *Printer) ifClause(ic *IfClause, elif bool) {
 		p.spacedString("if", ic.Pos())
 	}
 	condLine := p.line
-	p.nestedStmts(ic.Cond, ic.CondLast, Pos{})
+	p.nestedStmtsBeforeThen(ic.Cond, ic.CondLast, Pos{}, ic.ThenPos)
 	thenEnd := ic.FiPos
 	el := ic.Else
 	if el != nil {
@@ -2138,7 +2153,8 @@ func (p *Printer) ifClause(ic *IfClause, elif bool) {
 	p.semiRsrv("fi", ic.FiPos)
 }
 
-func (p *Printer) stmtList(stmts []*Stmt, last []Comment) {
+func (p *Printer) stmtList(stmts []*Stmt, last []Comment, then Pos) {
+	condStartsOnNewline := false
 	sep := p.wantNewline || (len(stmts) > 0 && stmts[0].Pos().Line() > p.line)
 	for i, s := range stmts {
 		if i > 0 && p.singleLine && p.wantNewline && !p.wroteSemi {
@@ -2176,11 +2192,19 @@ func (p *Printer) stmtList(stmts []*Stmt, last []Comment) {
 			}
 		}
 		if p.mustNewline || !p.minify || p.wantSpace == spaceRequired {
-			p.newlines(pos)
+			if p.newlines(pos) && i == 0 {
+				condStartsOnNewline = true
+			}
 		}
 		p.advanceLine(pos.Line())
 		p.comments(midComs...)
-		p.stmt(s)
+		// The final statement leaves a newline before then unless this is an
+		// inline singleton, in which case wantNewline is cleared below.
+		if i == len(stmts)-1 && then.IsValid() && condStartsOnNewline && (sep || len(stmts) > 1) {
+			p.stmtBeforeThen(s, then)
+		} else {
+			p.stmt(s)
+		}
 		for _, c := range endComs {
 			// A trailing comment may follow escaped newlines.
 			p.bslashNewlIfWanted(c.Pos())
@@ -2290,11 +2314,15 @@ func (p *Printer) doBlock(startLine uint, short bool, doPos Pos, do []*Stmt, las
 }
 
 func (p *Printer) nestedStmts(stmts []*Stmt, last []Comment, closing Pos) {
+	p.nestedStmtsBeforeThen(stmts, last, closing, Pos{})
+}
+
+func (p *Printer) nestedStmtsBeforeThen(stmts []*Stmt, last []Comment, closing, then Pos) {
 	p.incLevel()
 	if p.stmtsForceNewline(stmts, last, closing) {
 		p.wantNewline = true
 	}
-	p.stmtList(stmts, last)
+	p.stmtList(stmts, last, then)
 	if closing.IsValid() {
 		p.flushComments()
 	}
