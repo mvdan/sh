@@ -1883,10 +1883,10 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 			// any inside it, such as in a multi-line test, are printed with it.
 			var lead []Comment
 			lead, coms = splitComments(coms, cmd.Y.Pos())
-			if p.binNextLine {
-				if len(p.pendingHdocs) == 0 {
-					p.bslashNewl()
-				}
+			// A pending heredoc needs an unescaped newline after the operator
+			// so its body can be printed before the next operand.
+			if p.binNextLine && len(p.pendingHdocs) == 0 {
+				p.bslashNewl()
 				p.spacedToken(cmd.Op.String(), cmd.OpPos)
 				if len(lead) > 0 {
 					p.wantSpace = spaceNotRequired

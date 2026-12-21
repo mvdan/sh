@@ -1444,11 +1444,11 @@ var printTables = []printTable{
 	{name: "BinaryNextLine", opts: []PrinterOption{BinaryNextLine(true)}, cases: []printCase{
 		{
 			"foo <<EOF &&\nl1\nEOF\nbar",
-			"foo <<EOF && bar\nl1\nEOF",
+			"foo <<EOF &&\nl1\nEOF\n\tbar",
 		},
 		{
 			"cat <<EOF |\nhello\nEOF\ncat |\ncat",
-			"cat <<EOF | cat | cat\nhello\nEOF",
+			"cat <<EOF |\nhello\nEOF\n\tcat \\\n\t| cat",
 		},
 		samePrint("a \\\n\t&& b"),
 		samePrint("a \\\n\t&& b\nc"),
