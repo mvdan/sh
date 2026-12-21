@@ -1446,6 +1446,10 @@ var printTables = []printTable{
 			"foo <<EOF &&\nl1\nEOF\nbar",
 			"foo <<EOF && bar\nl1\nEOF",
 		},
+		{
+			"cat <<EOF |\nhello\nEOF\ncat |\ncat",
+			"cat <<EOF | cat | cat\nhello\nEOF",
+		},
 		samePrint("a \\\n\t&& b"),
 		samePrint("a \\\n\t&& b\nc"),
 		{
