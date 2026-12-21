@@ -842,6 +842,14 @@ var printTables = []printTable{
 		samePrint("[[ a &&\n\tb ]]"),
 		samePrint("[[ a ||\n\tb ]]"),
 		{
+			"cat <<EOF | [[ a \\\n]] && printf done\nbody\nEOF",
+			"cat <<EOF | [[ a ]] && printf done\nbody\nEOF",
+		},
+		{
+			"if [[\ntrue == true &&\n1 == 1\n]]; then\necho yes\nfi",
+			"if [[\n\ttrue == true &&\n\t1 == 1 ]]; then\n\techo yes\nfi",
+		},
+		{
 			"[[ -f \\\n\tfoo ]]",
 			"[[ -f foo ]]",
 		},
@@ -1522,6 +1530,10 @@ var printTables = []printTable{
 		{
 			"if [[ a ||\nb ]]; then\nc\nfi",
 			"if [[ a\n\t|| b ]]; then\n\tc\nfi",
+		},
+		{
+			"if [[\ntrue == true &&\n1 == 1\n]]; then\necho yes\nfi",
+			"if [[\n\ttrue == true\n\t&& 1 == 1 ]]; then\n\techo yes\nfi",
 		},
 		samePrint("[[ a =~ b$\n\t|| c ]]"),
 		samePrint("[[ a =~ $b\n\t|| c ]]"),
