@@ -847,7 +847,7 @@ var printTables = []printTable{
 		},
 		{
 			"if [[\ntrue == true &&\n1 == 1\n]]; then\necho yes\nfi",
-			"if [[\n\ttrue == true &&\n\t1 == 1 ]]; then\n\techo yes\nfi",
+			"if [[\n\ttrue == true &&\n\t1 == 1\n]]; then\n\techo yes\nfi",
 		},
 		{
 			"[[ -f \\\n\tfoo ]]",
@@ -863,11 +863,11 @@ var printTables = []printTable{
 		},
 		{
 			"[[ a\n]]; foo",
-			"[[ a ]]\nfoo",
+			"[[ a\n]]\nfoo",
 		},
 		{
 			"[[ a\n]] # comment",
-			"[[ a ]] # comment",
+			"[[ a\n]] # comment",
 		},
 		{
 			"[[ a ]] &&\n# 1\n[[ b && $(c) == d ||\n# 2\ne || f ||\n# 3\ng ]]",
@@ -1533,7 +1533,7 @@ var printTables = []printTable{
 		},
 		{
 			"if [[\ntrue == true &&\n1 == 1\n]]; then\necho yes\nfi",
-			"if [[\n\ttrue == true\n\t&& 1 == 1 ]]; then\n\techo yes\nfi",
+			"if [[\n\ttrue == true\n\t&& 1 == 1\n]]; then\n\techo yes\nfi",
 		},
 		samePrint("[[ a =~ b$\n\t|| c ]]"),
 		samePrint("[[ a =~ $b\n\t|| c ]]"),

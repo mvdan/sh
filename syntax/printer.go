@@ -2043,8 +2043,12 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		p.incLevel()
 		p.testExpr(cmd.X, &coms)
 		p.decLevel()
-		// Comments right before "]]" must end their line.
-		p.heldBreak(cmd.Right, &coms)
+		// An optional newline here could start a pending heredoc inside the test.
+		if !p.minify && len(p.pendingHdocs) == 0 {
+			p.heldNewlines(cmd.Right, &coms)
+		} else {
+			p.heldBreak(cmd.Right, &coms)
+		}
 		p.spacedString("]]", cmd.Right)
 		p.pendingComments = append(p.pendingComments, after...)
 	case *DeclClause:

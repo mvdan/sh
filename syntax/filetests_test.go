@@ -10736,7 +10736,7 @@ var fileTestsTest = []fileTestCase{
 	),
 	fileTest(
 		[]string{"[[\n!\n-a $a\n]]"},
-		printsAs("[[\n\t! -e $a ]]"),
+		printsAs("[[\n\t! -e $a\n]]"),
 		langFile(&TestClause{X: &UnaryTest{
 			Op: TsNot,
 			X:  &UnaryTest{Op: TsExists, X: word(litParamExp("a"))},
