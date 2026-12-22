@@ -1534,6 +1534,35 @@ var fileTestsParams = []fileTestCase{
 		langErr("1:6: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
+		// TODO: a period can be part of an associative array key; see #1499.
+		[]string{`${foo[a.b]}`},
+		langFile(&ParamExp{
+			Param: lit("foo"),
+			Index: litWord("a.b"),
+		}, LangZsh),
+		langErr("1:8: floating point arithmetic is a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
+		langErr("1:6: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+	),
+	fileTest(
+		[]string{`${foo[.a]}`},
+		langFile(&ParamExp{
+			Param: lit("foo"),
+			Index: litWord(".a"),
+		}, LangZsh),
+		langErr("1:6: `[` must be followed by an expression", LangBash|LangMirBSDKorn),
+		langErr("1:6: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+	),
+	fileTest(
+		[]string{"foo[a.b]=1"},
+		langFile(&CallExpr{Assigns: []*Assign{{
+			Name:  lit("foo"),
+			Index: litWord("a.b"),
+			Value: litWord("1"),
+		}}}, LangZsh),
+		langErr("1:6: floating point arithmetic is a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
+		langFile(litStmt("foo[a.b]=1"), LangPOSIX),
+	),
+	fileTest(
 		[]string{`${foo[x?y!z]}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
@@ -3511,6 +3540,7 @@ var fileTestsArithmetic = []fileTestCase{
 		langFile(subshell(stmt(subshell(litStmt("3#20")))), LangPOSIX),
 	),
 	fileTest(
+		// TODO: only evaluating a floating point number is an error; see #1499.
 		[]string{"((1.2 > 0.3))"},
 		langFile(arithmCmd(&BinaryArithm{
 			Op: Gtr,
@@ -3522,6 +3552,19 @@ var fileTestsArithmetic = []fileTestCase{
 			Cmd:    litCall("1.2"),
 			Redirs: []*Redirect{{Op: RdrOut, Word: litWord("0.3")}},
 		}))), LangPOSIX),
+	),
+	fileTest(
+		// TODO: zsh supports numbers starting with a period.
+		[]string{"$((.5 + 1))"},
+		langErr("1:4: floating point arithmetic is a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+		langErr("1:10: a command can only contain words and redirects; encountered `)`", LangZsh),
+		flipConfirm(LangZsh, "is valid floating point arithmetic"),
+	),
+	fileTest(
+		[]string{"$(($x.5 + 1))"},
+		langErr("1:6: floating point arithmetic is a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+		langErr("1:12: a command can only contain words and redirects; encountered `)`", LangZsh),
+		flipConfirm(LangZsh, "is valid floating point arithmetic"),
 	),
 	fileTest(
 		[]string{"$((abs(-5)))"},
