@@ -167,8 +167,11 @@ func virtualDirAccess(ctx context.Context, path string, mode interp.AccessMode) 
 // virtualUnixFS is a virtual filesystem with Unix paths, such as a remote
 // Linux machine, which must resolve as such on every OS; see issue #1433.
 var virtualUnixFS = fstest.MapFS{
-	"tmp/file":  {},
-	"etc/hosts": {},
+	"tmp/file":       {},
+	"etc/hosts":      {},
+	"usr/bin/prog":   {Mode: 0o755},
+	"usr/bin/noexec": {Mode: 0o644},
+	"usr/bin/script": {Data: []byte("echo sourced")},
 }
 
 func virtualUnixName(path string) (string, error) {
@@ -187,6 +190,18 @@ func virtualUnixStat(ctx context.Context, path string, followSymlinks bool) (fs.
 		return nil, err
 	}
 	return fs.Stat(virtualUnixFS, name)
+}
+
+func virtualUnixOpen(ctx context.Context, path string, flags int, mode os.FileMode) (io.ReadWriteCloser, error) {
+	name, err := virtualUnixName(path)
+	if err != nil {
+		return nil, err
+	}
+	f, err := virtualUnixFS.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	return rwc{Reader: f, Closer: f}, nil
 }
 
 func virtualUnixAccess(ctx context.Context, path string, mode interp.AccessMode) error {
@@ -676,6 +691,22 @@ var modCases = []struct {
 		src: `cd /tmp && echo "$PWD"; cd .. && echo "$PWD"; cd etc && echo "$PWD"
 [ -f /etc/hosts ] && echo found; echo /etc/* *`,
 		want: "/tmp\n/\n/etc\nfound\n/etc/hosts hosts\n",
+	},
+	{
+		// $GOSH_PROG only exists in the OS filesystem.
+		name: "VirtualUnixLookPath",
+		opts: []interp.RunnerOption{
+			interp.StatHandler(virtualUnixStat),
+			interp.OpenHandler(virtualUnixOpen),
+			virtualUnixDir,
+		},
+		src: `PATH=/nonexistent:/usr/bin
+command -v prog; type prog; type -P prog
+command -v noexec || echo "noexec not found"
+command -v "$GOSH_PROG" >/dev/null || echo "GOSH_PROG not found"
+source script`,
+		// TODO: PATH is searched in the OS filesystem, so only $GOSH_PROG is found.
+		want: "type: prog: not found\nnoexec not found\nsource: open script: file does not exist\nexit status 1",
 	},
 	{
 		name: "ProcSubstVirtualIn",
