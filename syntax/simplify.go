@@ -3,7 +3,10 @@
 
 package syntax
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Simplify modifies a node to remove redundant pieces of syntax, and returns
 // whether any changes were made.
@@ -16,6 +19,7 @@ import "strings"
 //	Remove redundant quotes                  [[ "$var" == str ]]
 //	Merge negations with unary operators     [[ ! -n $var ]]
 //	Use single quotes to shorten literals    "\$foo"
+//	Join lists of test clauses               [[ a ]] || [[ b ]]
 func Simplify(n Node) bool {
 	s := simplifier{inIndex: make(map[ArithmExpr]bool)}
 	for node := range Preorder(n) {
@@ -54,6 +58,16 @@ func (s *simplifier) markIndex(expr ArithmExpr) {
 
 func (s *simplifier) visit(node Node) {
 	switch node := node.(type) {
+	case *Stmt:
+		s.joinTestClauses(node, false)
+	case *IfClause:
+		for _, st := range node.Cond {
+			s.joinTestClauses(st, true)
+		}
+	case *WhileClause:
+		for _, st := range node.Cond {
+			s.joinTestClauses(st, true)
+		}
 	case *Assign:
 		s.markIndex(node.Index)
 	case *ArrayElem:
@@ -209,8 +223,7 @@ func (s *simplifier) inlineSimpleParams(x ArithmExpr) ArithmExpr {
 func (s *simplifier) inlineSubshell(stmts []*Stmt) []*Stmt {
 	for len(stmts) == 1 {
 		st := stmts[0]
-		if st.Negated || st.Background || st.Coprocess || st.Disown ||
-			len(st.Redirs) > 0 {
+		if !plainStmt(st) {
 			break
 		}
 		sub, _ := st.Cmd.(*Subshell)
@@ -221,6 +234,100 @@ func (s *simplifier) inlineSubshell(stmts []*Stmt) []*Stmt {
 		stmts = sub.Stmts
 	}
 	return stmts
+}
+
+// joinTestClauses joins a list like "[[ a ]] && [[ b ]]" into "[[ a && b ]]".
+//
+// "set -e" and the ERR trap ignore the failure of "[[ a ]]" but not of "[[ a && b ]]",
+// so "&&" is only joined if errexitIgnored says that they ignore the failure of st too.
+// An "||" list fails only when its last command does, so it can always be joined.
+func (s *simplifier) joinTestClauses(st *Stmt, errexitIgnored bool) {
+	bc, _ := st.Cmd.(*BinaryCmd)
+	if bc == nil || (bc.Op != AndStmt && bc.Op != OrStmt) {
+		return
+	}
+	s.joinTestClauses(bc.X, true) // longer lists nest on the left
+	liftComments(st, bc.X)
+	if bc.Op == AndStmt && !errexitIgnored {
+		return
+	}
+	x, y := plainTestClause(bc.X), plainTestClause(bc.Y)
+	if x == nil || y == nil || readsStatus(y) {
+		return
+	}
+	// Remove any outer parentheses, as the walk has yet to reach these.
+	s.visit(x)
+	s.visit(y)
+	s.modified = true
+	op := BinTestOperator(bc.Op) // "&&" and "||" share their tokens
+	if op == AndTest {
+		// "&&" binds more tightly than "||".
+		x.X, y.X = parenOrTest(x), parenOrTest(y)
+	}
+	st.Cmd = &TestClause{
+		Left:     x.Left,
+		Right:    y.Right,
+		RightEnd: y.RightEnd,
+		X:        joinTests(op, bc.OpPos, x.X, y.X),
+	}
+	liftComments(st, bc.Y)
+}
+
+// liftComments moves the comments in child to its parent st, like the parser does
+// for test clauses and the first command of a list.
+func liftComments(st, child *Stmt) {
+	if len(child.Comments) == 0 {
+		return
+	}
+	before, after := splitComments(st.Comments, child.Comments[0].Pos())
+	st.Comments = slices.Concat(before, child.Comments, after)
+	child.Comments = nil
+}
+
+// plainStmt reports whether st is just its command, without the likes of "!" or "&".
+func plainStmt(st *Stmt) bool {
+	return !st.Negated && !st.Background && !st.Coprocess && !st.Disown &&
+		len(st.Redirs) == 0
+}
+
+// plainTestClause returns the test clause in st, if st is plain.
+func plainTestClause(st *Stmt) *TestClause {
+	if !plainStmt(st) {
+		return nil
+	}
+	tc, _ := st.Cmd.(*TestClause)
+	return tc
+}
+
+// readsStatus reports whether node may read the exit status of the previous command.
+// It matches any literal, as arithmetic can use the names without a dollar.
+func readsStatus(node Node) bool {
+	for node := range Preorder(node) {
+		if lit, _ := node.(*Lit); lit != nil {
+			switch lit.Value {
+			case "?", "PIPESTATUS", "status", "pipestatus": // the last two are from Zsh
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// parenOrTest returns the test in tc, in parentheses if it is an "||" test.
+func parenOrTest(tc *TestClause) TestExpr {
+	if b, _ := tc.X.(*BinaryTest); b != nil && b.Op == OrTest {
+		return &ParenTest{Lparen: tc.Left, Rparen: tc.Right, X: b}
+	}
+	return tc.X
+}
+
+// joinTests joins x and y with op, nesting chains to the right like the parser does.
+func joinTests(op BinTestOperator, opPos Pos, x, y TestExpr) TestExpr {
+	if b, _ := x.(*BinaryTest); b != nil && b.Op == op {
+		b.Y = joinTests(op, opPos, b.Y, y)
+		return b
+	}
+	return &BinaryTest{OpPos: opPos, Op: op, X: x, Y: y}
 }
 
 func (s *simplifier) unquoteParams(x TestExpr) TestExpr {

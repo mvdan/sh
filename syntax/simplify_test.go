@@ -58,6 +58,55 @@ var simplifyTests = [...]simplifyTest{
 	noSimple(`[[ foo =~ "$bar" ]]`),
 	{`[[ "$foo" =~ bar ]]`, `[[ $foo =~ bar ]]`},
 
+	// joined test clauses
+	{"[[ a ]] || [[ b ]]", "[[ a || b ]]"},
+	{"[[ a ]] || [[ b ]] || [[ c ]]", "[[ a || b || c ]]"},
+	{"[[ a ]] || [[ b || c ]]", "[[ a || b || c ]]"},
+	{"[[ a && b ]] || [[ c && d ]]", "[[ a && b || c && d ]]"},
+	{"[[ (a && b) ]] || [[ (c) ]]", "[[ a && b || c ]]"},
+	{`[[ "$a" == x ]] || [[ ! -n $b ]]`, `[[ $a == x || -z $b ]]`},
+	{`[[ "$a" ]] || [[ "$b" ]]`, `[[ $a || $b ]]`},
+	{"[[ a ||\n\tb ]] || [[ c ]]", "[[ a ||\n\tb || c ]]"},
+	// "set -e" exits when the last clause of an "&&" list fails, but not the others.
+	noSimple("[[ a ]] && [[ b ]]"),
+	{"[[ a ]] && [[ b ]] && [[ c ]]", "[[ a && b ]] && [[ c ]]"},
+	{"[[ a ]] && [[ b ]] || c", "[[ a && b ]] || c"},
+	{"[[ a ]] && [[ b ]] || [[ c ]]", "[[ a && b || c ]]"},
+	{"[[ a ]] || [[ b ]] && [[ c ]] || [[ d ]]", "[[ (a || b) && c || d ]]"},
+	{"if [[ a ]] && [[ b ]]; then c; fi", "if [[ a && b ]]; then c; fi"},
+	{"if x; then y; elif [[ a ]] && [[ b ]]; then c; fi", "if x; then y; elif [[ a && b ]]; then c; fi"},
+	{"while [[ a ]] && [[ b ]]; do c; done", "while [[ a && b ]]; do c; done"},
+	{"if [[ a || b ]] && [[ c || d ]]; then e; fi", "if [[ (a || b) && (c || d) ]]; then e; fi"},
+	{"if [[ (a || b) ]] && [[ c ]]; then d; fi", "if [[ (a || b) && c ]]; then d; fi"},
+	{"if [[ a ]] && [[ b && c ]]; then d; fi", "if [[ a && b && c ]]; then d; fi"},
+	{"if [[ (a && b) || c ]] && [[ d ]]; then e; fi", "if [[ ( (a && b) || c) && d ]]; then e; fi"},
+	noSimple("if c && [[ a ]] && [[ b ]]; then d; fi"),
+	// Line breaks and comments are kept.
+	{"[[ a ]] ||\n\t[[ b ]]", "[[ a ||\n\tb ]]"},
+	{"[[ a ]] || [[\n\tb ]]", "[[ a ||\n\tb ]]"},
+	{"[[ a ]] \\\n\t|| [[ b ]]", "[[ a ||\n\tb ]]"},
+	{"if [[ a ]] &&\n\t[[ b || c ]]; then d; fi", "if [[ a &&\n\t(b || c) ]]; then d; fi"},
+	{
+		"# 1\n[[ a ]] || # 2\n\t# 3\n\t[[ b ]] || # 4\n\t[[ c ]] # 5",
+		"# 1\n[[ a || # 2\n\t# 3\n\tb || # 4\n\tc ]] # 5",
+	},
+	{"[[ a ]] && # 1\n\t[[ b ]] || c", "[[ a && # 1\n\tb ]] || c"},
+	{"[[ (a) # 1\n]] || [[ b ]]", "[[ a || # 1\n\tb ]]"},
+	// The second clause reads the exit status of the first.
+	noSimple("[[ a ]] || [[ $? -eq 1 ]]"),
+	noSimple("[[ a ]] || [[ $(echo $?) == 1 ]]"),
+	noSimple("[[ a ]] || [[ ${PIPESTATUS[0]} -eq 1 ]]"),
+	noSimple("[[ a ]] || [[ PIPESTATUS -eq 1 ]]"),
+	{"[[ $? -eq 1 ]] || [[ a ]]", "[[ $? -eq 1 || a ]]"},
+	// Any literal "status" counts, as Zsh has it as an alias for "?".
+	noSimple("[[ a == start ]] || [[ a == status ]]"),
+	noSimple("! [[ a ]] || [[ b ]]"),
+	noSimple("[[ a ]] || ! [[ b ]]"),
+	noSimple("[[ a ]] || [[ b ]] >f"),
+	noSimple("[[ a ]] || c || [[ b ]]"),
+	noSimple("c || [[ a ]] || [[ b ]]"),
+	noSimple("[[ a ]] || [[ b ]] | c"),
+
 	// stmts
 	{"$( (sts))", "$(sts)"},
 	{"( ( (sts)))", "(sts)"},
@@ -85,6 +134,10 @@ var simplifyTestsZsh = [...]simplifyTest{
 	noSimple("echo $((f($i + 1, ($j))))"),
 	noSimple("${h[f($i + 1)]}"),
 	{"echo $((f(x) + $y))", "echo $((f(x) + y))"},
+	noSimple("[[ a ]] || [[ $status -eq 1 ]]"),
+	noSimple("[[ a ]] || [[ status -eq 1 ]]"),
+	{"[[ a ]] || [[ $(($status)) -eq 1 ]]", "[[ a ]] || [[ $((status)) -eq 1 ]]"},
+	noSimple("[[ a ]] || [[ ${pipestatus[1]} -eq 1 ]]"),
 }
 
 func TestSimplify(t *testing.T) {
@@ -94,7 +147,7 @@ func TestSimplify(t *testing.T) {
 		LangBash: simplifyTests[:],
 		LangZsh:  simplifyTestsZsh[:],
 	} {
-		parser := NewParser(Variant(lang))
+		parser := NewParser(Variant(lang), KeepComments(true))
 		for _, tc := range tests {
 			t.Run("", func(t *testing.T) {
 				comment := qt.Commentf("input: %q", tc.in)
@@ -107,6 +160,9 @@ func TestSimplify(t *testing.T) {
 				qt.Assert(t, qt.Equals(simplified, tc.in != tc.want), qt.Commentf("Simplify return value for %q", tc.in))
 				// Simplify leaves nothing to simplify.
 				qt.Assert(t, qt.IsFalse(Simplify(prog)), comment)
+				// The simplified tree is the one its printed output parses as.
+				_, err = checkPrint(parser, printer, tc.in, prog, true)
+				qt.Assert(t, qt.IsNil(err), comment)
 			})
 		}
 	}

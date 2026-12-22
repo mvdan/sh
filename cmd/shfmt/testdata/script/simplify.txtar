@@ -10,6 +10,11 @@ cmp stdout input.sh.minify-golden
 exec shfmt --minify input.sh
 cmp stdout input.sh.minify-golden
 
+# Minifying joined test clauses again changes nothing.
+exec shfmt -mn tests.sh
+cmp stdout tests.sh.minify-golden
+exec shfmt -mn -d tests.sh.minify-golden
+
 -- input.sh --
 foo() {
 	(( $bar ))
@@ -22,3 +27,22 @@ foo() {
 foo(){
 ((bar))
 }
+-- tests.sh --
+[[ $a ]] ||
+	[[ $b ]] || # comment
+	[[ $c ]]
+if [[ $a ]] &&
+	[[ $b ]]; then
+	foo
+fi
+[[ $a ]] ||
+	[[ $? -eq 1 ]]
+-- tests.sh.minify-golden --
+[[ $a ||
+$b ||
+$c ]]
+if [[ $a &&
+$b ]];then
+foo
+fi
+[[ $a ]]||[[ $? -eq 1 ]]
