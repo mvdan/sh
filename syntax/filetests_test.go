@@ -5115,6 +5115,16 @@ var fileTestsArrays = []fileTestCase{
 		flipConfirm(LangBash|LangZsh, "without \"=\", the element is a glob word"),
 	),
 	fileTest(
+		[]string{"a=([1]+=y)"},
+		langErr("1:4: `[x]` must be followed by `=`", LangBash|LangZsh),
+		langFile(&CallExpr{Assigns: []*Assign{{
+			Name:  lit("a"),
+			Array: arrValues(litWord("[1]+=y")),
+		}}}, LangMirBSDKorn),
+		langErr("1:3: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		flipConfirm(LangBash|LangZsh, "TODO: support appending to array elements"),
+	),
+	fileTest(
 		[]string{`a=(foo[0-9])`},
 		langFile(&CallExpr{Assigns: []*Assign{{
 			Name: lit("a"),
