@@ -5109,6 +5109,79 @@ var fileTestsArrays = []fileTestCase{
 		langErr("1:3: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
+		[]string{`a=(-D$k=v)`},
+		langFile(&CallExpr{Assigns: []*Assign{{
+			Name:  lit("a"),
+			Array: arrValues(word(lit("-D"), litParamExp("k"), lit("=v"))),
+		}}}, LangMirBSDKorn),
+		langErr("1:8: array element values must be words", LangBash|LangZsh),
+		langErr("1:3: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		flipConfirm(LangBash|LangZsh, "an `=` which does not follow a subscript is part of the word"),
+	),
+	fileTest(
+		[]string{`a=("k"=v)`},
+		langFile(&CallExpr{Assigns: []*Assign{{
+			Name:  lit("a"),
+			Array: arrValues(word(dblQuoted(lit("k")), lit("=v"))),
+		}}}, LangMirBSDKorn),
+		langErr("1:7: array element values must be words", LangBash|LangZsh),
+		langErr("1:3: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		flipConfirm(LangBash|LangZsh, "an `=` which does not follow a subscript is part of the word"),
+	),
+	fileTest(
+		[]string{`a=(x = y)`},
+		langFile(&CallExpr{Assigns: []*Assign{{
+			Name:  lit("a"),
+			Array: arrValues(litWords("x", "=", "y")...),
+		}}}, LangMirBSDKorn),
+		langErr("1:6: array element values must be words", LangBash|LangZsh),
+		langErr("1:3: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		flipConfirm(LangBash|LangZsh, "an `=` which does not follow a subscript is part of the word"),
+	),
+	fileTest(
+		[]string{`a=(=v x ==w)`},
+		langFile(&CallExpr{Assigns: []*Assign{{
+			Name:  lit("a"),
+			Array: arrValues(litWords("=v", "x", "==w")...),
+		}}}, LangMirBSDKorn),
+		langErr("1:4: array element values must be words", LangBash|LangZsh),
+		langErr("1:3: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		flipConfirm(LangBash|LangZsh, "an `=` which does not follow a subscript is part of the word"),
+	),
+	fileTest(
+		[]string{`a=([x]==v [y]=$k=w)`},
+		langErr("1:8: array element values must be words", LangBash|LangZsh),
+		langFile(&CallExpr{Assigns: []*Assign{{
+			Name: lit("a"),
+			Array: arrValues(
+				litWord("[x]==v"),
+				word(lit("[y]="), litParamExp("k"), lit("=w")),
+			),
+		}}}, LangMirBSDKorn),
+		langErr("1:3: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		flipConfirm(LangBash|LangZsh, "an `=` which does not follow a subscript is part of the word"),
+	),
+	fileTest(
+		[]string{`a=($x[1]=v)`},
+		langFile(&CallExpr{Assigns: []*Assign{{
+			Name:  lit("a"),
+			Array: arrValues(word(litParamExp("x"), lit("[1]=v"))),
+		}}}, LangBash|LangMirBSDKorn),
+		langErr("1:9: array element values must be words", LangZsh),
+		langErr("1:3: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		flipConfirm(LangZsh, "an `=` which does not follow a subscript is part of the word"),
+	),
+	fileTest(
+		[]string{`a=($[1]=v)`},
+		langFile(&CallExpr{Assigns: []*Assign{{
+			Name:  lit("a"),
+			Array: arrValues(word(lit("$"), lit("[1]=v"))),
+		}}}, LangMirBSDKorn|LangZsh),
+		langErr("1:8: array element values must be words", LangBash),
+		langErr("1:3: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		flipConfirm(LangBash, "an `=` which does not follow a subscript is part of the word"),
+	),
+	fileTest(
 		[]string{"a[$i] b"},
 		langErr("1:1: `a[b]` must be followed by `=`", LangBash|LangMirBSDKorn|LangZsh),
 		langFile(call(word(lit("a["), litParamExp("i"), lit("]")), litWord("b")), LangPOSIX),
