@@ -5088,13 +5088,14 @@ var fileTestsArrays = []fileTestCase{
 		}, LangMirBSDKorn),
 		flipConfirm(LangZsh, "zsh requires numeric subscripts unless the array is associative"),
 	),
+	// A space after the `=` ends the element with an empty value.
 	fileTest(
 		[]string{"a=([1]= y)"},
 		langFile(&CallExpr{Assigns: []*Assign{{
 			Name: lit("a"),
 			Array: &ArrayExpr{Elems: []*ArrayElem{
-				// Should be two elements, the first with an empty value.
-				{Index: litWord("1"), Value: litWord("y")},
+				{Index: litWord("1")},
+				{Value: litWord("y")},
 			}},
 		}}}, LangBash|LangZsh),
 		langFile(&CallExpr{Assigns: []*Assign{{
@@ -5102,22 +5103,16 @@ var fileTestsArrays = []fileTestCase{
 			Array: arrValues(litWords("[1]=", "y")...),
 		}}}, LangMirBSDKorn),
 		langErr("1:3: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		printsAs("a=([1]=y)"), // assigns y to a different element
 	),
 	fileTest(
 		[]string{"a=([1] =y)"},
-		langFile(&CallExpr{Assigns: []*Assign{{
-			Name: lit("a"),
-			Array: &ArrayExpr{Elems: []*ArrayElem{
-				{Index: litWord("1"), Value: litWord("y")},
-			}},
-		}}}, LangBash|LangZsh),
+		langErr("1:4: `[x]` must be followed by `=`", LangBash|LangZsh),
 		langFile(&CallExpr{Assigns: []*Assign{{
 			Name:  lit("a"),
 			Array: arrValues(litWords("[1]", "=y")...),
 		}}}, LangMirBSDKorn),
 		langErr("1:3: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		printsAs("a=([1]=y)"), // the shells see two words
+		flipConfirm(LangBash|LangZsh, "without \"=\", the element is a glob word"),
 	),
 	fileTest(
 		[]string{`a=(foo[0-9])`},

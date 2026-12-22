@@ -1708,6 +1708,8 @@ func (p *Printer) elemJoin(elems []*ArrayElem, last []Comment) {
 			p.w.WriteByte('=')
 		}
 		if el.Value != nil {
+			// Like in [Printer.assigns], avoid an escaped newline after '='.
+			p.advanceLine(el.Value.Pos().Line())
 			p.word(el.Value)
 		}
 		p.comments(left...)

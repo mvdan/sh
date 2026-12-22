@@ -2390,11 +2390,10 @@ func (p *Parser) assign(needEqual bool) *Assign {
 				}
 				p.follow(left, `[x]`, assgn)
 			}
-			if ae.Value = p.getWord(); ae.Value == nil {
-				switch p.tok {
-				case _Newl, rightParen, leftBrack:
-					// an empty value, like in "[0]= [1]=x"
-				default:
+			// A space after `[0]=` leaves its value empty.
+			if ae.Index == nil || !p.spaced {
+				ae.Value = p.getWord()
+				if ae.Value == nil && p.tok != rightParen {
 					p.curErr("array element values must be words")
 					return nil
 				}
