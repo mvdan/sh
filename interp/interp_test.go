@@ -6358,6 +6358,15 @@ touch go; until [[ -e done ]]; do :; done; cat st; echo "$x"`,
 		"shopt -s globstar; mkdir -p d/e; touch d/e/f; ln -s d l; ln -s . x; ln -s . y; echo **; echo **/; echo **//; echo **/f; echo */**/f",
 		"d d/e d/e/f l x y\nd/ d/e/ l/ x/ y/\nd/ d/e/ l/ x/ y/\nd/e/f\nd/e/f l/e/f x/d/e/f y/d/e/f\n",
 	},
+	{
+		// Absolute paths are looked up as they are, without cleaning them.
+		`mkdir -p bin real/bin real/sub; ln -s real/sub link; >bin/a; >real/bin/b; chmod +x bin/a real/bin/b
+for p in bin/a bin/a/ bin/a/. missing/../bin/a link/../bin/b; do
+	command -v "$PWD/$p" >/dev/null && echo "command $p"
+	type -P "$PWD/$p" >/dev/null && echo "type $p"
+done; :`,
+		"command bin/a\ntype bin/a\ncommand link/../bin/b\ntype link/../bin/b\n",
+	},
 	{"[[ -n $PPID && $PPID -ge 0 ]]", ""}, // can be 0 if running as the init process
 	{`$ENV_PROG | grep -q "^PWD=$PWD\$"`, ""},
 	{`mkdir a; cd a; $ENV_PROG | grep -q "^PWD=$PWD\$"`, ""},

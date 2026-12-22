@@ -7,6 +7,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 // Paths resolves paths as OS paths via [filepath], or as Unix paths via
@@ -27,12 +28,28 @@ func PathsFor(dir string) Paths {
 	return Paths{virtual: runtime.GOOS == "windows" && path.IsAbs(dir) && filepath.VolumeName(dir) == ""}
 }
 
+// Windows reports whether paths are resolved as Windows paths.
+func (p Paths) Windows() bool {
+	return runtime.GOOS == "windows" && !p.virtual
+}
+
 // Separator returns the path separator as a string.
 func (p Paths) Separator() string {
 	if p.virtual {
 		return "/"
 	}
 	return string(filepath.Separator)
+}
+
+// SplitList is [filepath.SplitList], or its equivalent for Unix paths.
+func (p Paths) SplitList(list string) []string {
+	if p.virtual {
+		if list == "" {
+			return nil
+		}
+		return strings.Split(list, ":")
+	}
+	return filepath.SplitList(list)
 }
 
 // IsAbs is [filepath.IsAbs] or [path.IsAbs].

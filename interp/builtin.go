@@ -554,7 +554,7 @@ dispatch:
 				found("function", "is a function")
 			} else if !forcePath && r.isBuiltin(arg) {
 				found("builtin", "is a shell builtin")
-			} else if path, err := LookPathDir(r.Dir, r.writeEnv, arg); err == nil {
+			} else if path, err := r.lookPath(ctx, arg, false); err == nil {
 				if mode == "-p" {
 					r.outf("%s\n", path)
 				} else {
@@ -587,7 +587,7 @@ dispatch:
 		if len(args) < 1 {
 			return failf(2, "%v: source: need filename\n", pos)
 		}
-		path, err := scriptFromPathDir(r.Dir, r.writeEnv, args[0])
+		path, err := r.lookPath(ctx, args[0], true)
 		if err != nil {
 			// If the script was not found in PATH or there was any error, pass
 			// the source path to the open handler so it has a chance to look
@@ -706,7 +706,7 @@ dispatch:
 			last = 0
 			if r.Funcs[arg] != nil || r.isBuiltin(arg) {
 				r.outf("%s\n", arg)
-			} else if path, err := LookPathDir(r.Dir, r.writeEnv, arg); err == nil {
+			} else if path, err := r.lookPath(ctx, arg, false); err == nil {
 				r.outf("%s\n", path)
 			} else {
 				last = 1

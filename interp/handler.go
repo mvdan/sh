@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"mvdan.cc/sh/v3/expand"
+	"mvdan.cc/sh/v3/internal"
 	"mvdan.cc/sh/v3/syntax"
 )
 
@@ -283,11 +284,23 @@ func runScriptENOEXEC(ctx context.Context, hc HandlerContext, path string, args 
 	return r.Run(ctx, file)
 }
 
-func checkStat(dir, file string, checkExec bool) (string, error) {
-	if !filepath.IsAbs(file) {
-		file = filepath.Join(dir, file)
+// pathLookup finds files by name, searching PATH where needed.
+type pathLookup struct {
+	// stat is called with an absolute path, following symlinks.
+	stat func(path string) (fs.FileInfo, error)
+	// dir is the current directory.
+	dir string
+	// paths is how to resolve paths; the zero value uses OS paths.
+	paths internal.Paths
+	// anyFile is set to find non-executable files too.
+	anyFile bool
+}
+
+func (l pathLookup) check(file string) (string, error) {
+	if !l.paths.IsAbs(file) {
+		file = l.paths.Join(l.dir, file)
 	}
-	info, err := os.Stat(file)
+	info, err := l.stat(file)
 	if err != nil {
 		return "", err
 	}
@@ -295,7 +308,7 @@ func checkStat(dir, file string, checkExec bool) (string, error) {
 	if m.IsDir() {
 		return "", fmt.Errorf("is a directory")
 	}
-	if checkExec && runtime.GOOS != "windows" && m&0o111 == 0 {
+	if !l.anyFile && !l.paths.Windows() && m&0o111 == 0 {
 		return "", fmt.Errorf("permission denied")
 	}
 	return file, nil
@@ -309,29 +322,23 @@ func winHasExt(file string) bool {
 	return strings.LastIndexAny(file, `:\/`) < i
 }
 
-// findExecutable returns the path to an existing executable file.
-func findExecutable(dir, file string, exts []string) (string, error) {
+// find returns the path to an existing file, trying each of the extensions
+// if there are any, as is the case for executables on Windows.
+func (l pathLookup) find(file string, exts []string) (string, error) {
 	if len(exts) == 0 {
-		// non-windows
-		return checkStat(dir, file, true)
+		return l.check(file)
 	}
 	if winHasExt(file) {
-		if file, err := checkStat(dir, file, true); err == nil {
+		if file, err := l.check(file); err == nil {
 			return file, nil
 		}
 	}
 	for _, e := range exts {
-		f := file + e
-		if f, err := checkStat(dir, f, true); err == nil {
+		if f, err := l.check(file + e); err == nil {
 			return f, nil
 		}
 	}
 	return "", fmt.Errorf("not found")
-}
-
-// findFile returns the path to an existing file.
-func findFile(dir, file string, _ []string) (string, error) {
-	return checkStat(dir, file, false)
 }
 
 // LookPath is deprecated; see [LookPathDir].
@@ -343,53 +350,53 @@ func LookPath(env expand.Environ, file string) (string, error) {
 // provided environment. env is used to fetch relevant environment variables
 // such as PWD and PATH.
 //
+// It always uses [os.Stat], like [DefaultExecHandler], and not a [StatHandler].
+//
 // If no error is returned, the returned path must be valid.
 func LookPathDir(cwd string, env expand.Environ, file string) (string, error) {
-	return lookPathDir(cwd, env, file, findExecutable)
+	return pathLookup{stat: os.Stat, dir: cwd}.look(env, file)
 }
 
-// findAny defines a function to pass to [lookPathDir].
-type findAny = func(dir string, file string, exts []string) (string, error)
+// lookPath is like [LookPathDir], but it uses the runner's state and handlers.
+// If anyFile is set, it finds non-executable files too.
+func (r *Runner) lookPath(ctx context.Context, file string, anyFile bool) (string, error) {
+	ctx = r.handlerCtx(ctx, handlerKindStat, todoPos)
+	return pathLookup{
+		// Unlike [Runner.stat], do not clean absolute paths, as "/file/" or "/missing/../file"
+		// must not be found, and "/symlink/../file" may be a different file.
+		stat:    func(path string) (fs.FileInfo, error) { return r.statHandler(ctx, path, true) },
+		dir:     r.Dir,
+		paths:   internal.PathsFor(r.Dir),
+		anyFile: anyFile,
+	}.look(r.writeEnv, file)
+}
 
-func lookPathDir(cwd string, env expand.Environ, file string, find findAny) (string, error) {
-	pathList := filepath.SplitList(env.Get("PATH").String())
+func (l pathLookup) look(env expand.Environ, file string) (string, error) {
+	pathList := l.paths.SplitList(env.Get("PATH").String())
 	if len(pathList) == 0 {
 		pathList = []string{""}
 	}
 	chars := `/`
-	if runtime.GOOS == "windows" {
+	var exts []string
+	if l.paths.Windows() {
 		chars = `:\/`
+		if !l.anyFile {
+			exts = pathExts(env)
+		}
 	}
-	exts := pathExts(env)
 	if strings.ContainsAny(file, chars) {
-		return find(cwd, file, exts)
+		return l.find(file, exts)
 	}
 	for _, elem := range pathList {
-		var path string
-		switch elem {
-		case "", ".":
-			// otherwise "foo" won't be "./foo"
-			path = "." + string(filepath.Separator) + file
-		default:
-			path = filepath.Join(elem, file)
-		}
-		if f, err := find(cwd, path, exts); err == nil {
+		if f, err := l.find(l.paths.Join(elem, file), exts); err == nil {
 			return f, nil
 		}
 	}
 	return "", fmt.Errorf("%q: executable file not found in $PATH", file)
 }
 
-// scriptFromPathDir is similar to [LookPathDir], with the difference that it looks
-// for both executable and non-executable files.
-func scriptFromPathDir(cwd string, env expand.Environ, file string) (string, error) {
-	return lookPathDir(cwd, env, file, findFile)
-}
-
+// pathExts returns the extensions of executable files on Windows.
 func pathExts(env expand.Environ) []string {
-	if runtime.GOOS != "windows" {
-		return nil
-	}
 	pathext := env.Get("PATHEXT").String()
 	if pathext == "" {
 		return []string{".com", ".exe", ".bat", ".cmd"}
@@ -484,6 +491,13 @@ func DefaultReadDirHandler2() ReadDirHandlerFunc2 {
 }
 
 // StatHandlerFunc is a handler which gets a file's information.
+// It is called by the test operators and by builtins such as cd.
+// Absolute paths may not be clean, such as "/a/../b" or "/a/".
+//
+// It is also called by builtins which search PATH, such as `command -v`,
+// which only find programs with an executable bit in their mode.
+// [DefaultExecHandler] does not use it, as it runs programs from the OS.
+//
 // The context includes a [HandlerContext] value.
 type StatHandlerFunc func(ctx context.Context, name string, followSymlinks bool) (fs.FileInfo, error)
 

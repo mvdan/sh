@@ -705,8 +705,7 @@ command -v prog; type prog; type -P prog
 command -v noexec || echo "noexec not found"
 command -v "$GOSH_PROG" >/dev/null || echo "GOSH_PROG not found"
 source script`,
-		// TODO: PATH is searched in the OS filesystem, so only $GOSH_PROG is found.
-		want: "type: prog: not found\nnoexec not found\nsource: open script: file does not exist\nexit status 1",
+		want: "/usr/bin/prog\nprog is /usr/bin/prog\n/usr/bin/prog\nnoexec not found\nGOSH_PROG not found\nsourced\n",
 	},
 	{
 		name: "ProcSubstVirtualIn",
