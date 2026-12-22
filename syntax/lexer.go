@@ -1575,7 +1575,7 @@ func (p *Parser) advanceLitHdoc(r rune) {
 				return
 			}
 			fallthrough
-		case '\n', runeEOF:
+		case ')', '\n', runeEOF:
 			if lineStart && p.closesHdoc(lStart, r, lPos) {
 				p.tok = _LitWord
 				p.val = p.endLit()[:lBeg]
@@ -1583,6 +1583,9 @@ func (p *Parser) advanceLitHdoc(r rune) {
 					p.tok = _Newl
 				}
 				return
+			}
+			if r == ')' {
+				break // part of the body
 			}
 			if r != '\n' {
 				// Like other shells, end an unclosed heredoc
@@ -1608,6 +1611,7 @@ func (p *Parser) quotedHdocWord() *Word {
 		}
 		lStart := p.litLen()
 		lPos := p.nextPos()
+		closed := false
 	runeLoop:
 		for {
 			switch r {
@@ -1615,6 +1619,10 @@ func (p *Parser) quotedHdocWord() *Word {
 				break runeLoop
 			case '`':
 				if p.backquoteEnd() {
+					break runeLoop
+				}
+			case ')':
+				if closed = p.closesHdoc(lStart, r, lPos); closed {
 					break runeLoop
 				}
 			case escNewl:
@@ -1627,7 +1635,7 @@ func (p *Parser) quotedHdocWord() *Word {
 			}
 			r = p.rune()
 		}
-		if p.closesHdoc(lStart, r, lPos) {
+		if closed || p.closesHdoc(lStart, r, lPos) {
 			if r == escNewl {
 				// The closing line is a lone backslash, so its newline
 				// ends the heredoc like any other, as in [Parser.comment].
@@ -1664,6 +1672,8 @@ func (p *Parser) dollarInStop(line []byte) bool {
 		return true
 	case '`':
 		return p.backquoteEnd()
+	case ')':
+		return p.hdocParenEnd
 	}
 	return false
 }
@@ -1672,9 +1682,12 @@ func (p *Parser) dollarInStop(line []byte) bool {
 // ending at r, is the stop word of the innermost heredoc.
 // If so, it closes the heredoc, whose closing word is at lPos.
 func (p *Parser) closesHdoc(lStart int, r rune, lPos Pos) bool {
+	if r == ')' && !p.hdocParenEnd {
+		return false
+	}
 	line := p.litBytes()[lStart:]
 	if r != runeEOF && len(line) > 0 {
-		line = line[:len(line)-1] // minus the trailing newline or backquote
+		line = line[:len(line)-1] // minus the trailing newline, backquote, or parenthesis
 	}
 	if !bytes.Equal(line, p.hdocStops[len(p.hdocStops)-1]) {
 		return false

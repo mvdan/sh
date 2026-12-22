@@ -2864,6 +2864,10 @@ read -r l <err; echo "$l"`,
 			"[]\n",
 		},
 		{
+			"exec 2>/dev/null\nx=$(cat <<'EOF'\nfoo\nEOF)\necho \"[$x]\"",
+			"[foo]\n",
+		},
+		{
 			"cat <<EOF\nfoo\\\"bar\\baz\nEOF",
 			"foo\\\"bar\\baz\n",
 		},

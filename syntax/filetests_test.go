@@ -7053,36 +7053,76 @@ var fileTestsHeredoc = []fileTestCase{
 	// Bash and mksh let the `)` ending a substitution follow the closing word.
 	fileTest(
 		[]string{"$(foo <<EOF\nbar\nEOF)"},
-		langErr("1:1: reached EOF without matching `$(` with `)`", LangBash|LangPOSIX|LangZsh),
-		langErr("1:7: unclosed here-document `EOF`", LangMirBSDKorn),
-		flipConfirm(LangBash|LangMirBSDKorn, "we do not close a heredoc whose closing word is followed by `)`"),
+		printsAs("$(foo <<EOF\nbar\nEOF\n)"),
+		langFile(cmdSubst(&Stmt{
+			Cmd: litCall("foo"),
+			Redirs: []*Redirect{{
+				Op:   Hdoc,
+				Word: litWord("EOF"),
+				Hdoc: litWord("bar\n"),
+			}},
+		}), LangBash|LangMirBSDKorn),
+		langErr("1:1: reached EOF without matching `$(` with `)`", LangPOSIX|LangZsh),
 	),
 	fileTest(
 		[]string{"$(foo <<'EOF'\nbar)EOF\nEOF)"},
-		langErr("1:1: reached EOF without matching `$(` with `)`", LangBash|LangPOSIX|LangZsh),
-		langErr("1:7: unclosed here-document `EOF`", LangMirBSDKorn),
-		flipConfirm(LangBash|LangMirBSDKorn, "we do not close a heredoc whose closing word is followed by `)`"),
+		printsAs("$(foo <<'EOF'\nbar)EOF\nEOF\n)"),
+		langFile(cmdSubst(&Stmt{
+			Cmd: litCall("foo"),
+			Redirs: []*Redirect{{
+				Op:   Hdoc,
+				Word: word(sglQuoted("EOF")),
+				Hdoc: litWord("bar)EOF\n"),
+			}},
+		}), LangBash|LangMirBSDKorn),
+		langErr("1:1: reached EOF without matching `$(` with `)`", LangPOSIX|LangZsh),
 	),
 	fileTest(
 		[]string{"$(foo <<-a$\n\tbar\n\ta$)"},
-		langErr("1:1: reached EOF without matching `$(` with `)`", LangBash|LangPOSIX|LangZsh),
-		langErr("1:7: unclosed here-document `a$`", LangMirBSDKorn),
-		flipConfirm(LangBash|LangMirBSDKorn, "we do not close a heredoc whose closing word is followed by `)`"),
+		printsAs("$(foo <<-a$\n\tbar\na$\n)"),
+		langFile(cmdSubst(&Stmt{
+			Cmd: litCall("foo"),
+			Redirs: []*Redirect{{
+				Op:   DashHdoc,
+				Word: word(lit("a"), lit("$")),
+				Hdoc: litWord("\tbar\n"),
+			}},
+		}), LangBash|LangMirBSDKorn),
+		langErr("1:1: reached EOF without matching `$(` with `)`", LangPOSIX|LangZsh),
 	),
 	fileTest(
 		[]string{"$( (foo <<EOF\nbar\nEOF))"},
-		langErr("1:4: reached EOF without matching `(` with `)`", LangBash|LangPOSIX|LangZsh),
-		langErr("1:9: unclosed here-document `EOF`", LangMirBSDKorn),
-		flipConfirm(LangBash|LangMirBSDKorn, "we do not close a heredoc whose closing word is followed by `)`"),
+		printsAs("$( (foo <<EOF\nbar\nEOF\n) )"),
+		langFile(cmdSubst(stmt(subshell(&Stmt{
+			Cmd: litCall("foo"),
+			Redirs: []*Redirect{{
+				Op:   Hdoc,
+				Word: litWord("EOF"),
+				Hdoc: litWord("bar\n"),
+			}},
+		}))), LangBash|LangMirBSDKorn),
+		langErr("1:4: reached EOF without matching `(` with `)`", LangPOSIX|LangZsh),
 	),
 	fileTest(
 		[]string{"<(foo <<EOF\nbar\nEOF)"},
-		langErr("1:1: reached EOF without matching `<(` with `)`", LangBash|LangZsh),
+		printsAs("<(foo <<EOF\nbar\nEOF\n)"),
+		langFile(&ProcSubst{
+			Op: CmdIn,
+			Stmts: []*Stmt{{
+				Cmd: litCall("foo"),
+				Redirs: []*Redirect{{
+					Op:   Hdoc,
+					Word: litWord("EOF"),
+					Hdoc: litWord("bar\n"),
+				}},
+			}},
+		}, LangBash),
+		langErr("1:1: reached EOF without matching `<(` with `)`", LangZsh),
 		langErr("1:1: `<` must be followed by a word", LangPOSIX|LangMirBSDKorn),
-		flipConfirm(LangBash, "we do not close a heredoc whose closing word is followed by `)`"),
 	),
 	fileTest(
 		[]string{"$(foo <<EOF\nEOF)\nEOF\n)"},
+		langErr("4:1: `)` can only be used to close a subshell", LangBash|LangMirBSDKorn),
 		langFile(cmdSubst(&Stmt{
 			Cmd: litCall("foo"),
 			Redirs: []*Redirect{{
@@ -7090,8 +7130,7 @@ var fileTestsHeredoc = []fileTestCase{
 				Word: litWord("EOF"),
 				Hdoc: litWord("EOF)\n"),
 			}},
-		})),
-		flipConfirm(LangBash|LangMirBSDKorn, "we do not close a heredoc whose closing word is followed by `)`"),
+		}), LangPOSIX|LangZsh),
 	),
 	// Outside of a substitution, the closing word must be alone in its line.
 	fileTest(
@@ -12523,6 +12562,8 @@ func (c sanityChecker) visit(node Node) bool {
 		case end < len(c.src) && (c.src[end] == '\n' || c.src[end] == '`'):
 			// heredoc literals that end with the
 			// stop word and a newline or closing backquote
+		case end < len(c.src) && c.src[end] == ')' && strings.HasSuffix(node.Value, "\n"):
+			// same as above, but with a closing parenthesis
 		case end == len(c.src):
 			// same as above, but with word and EOF
 		case end != want:

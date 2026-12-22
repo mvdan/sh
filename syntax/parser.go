@@ -585,6 +585,10 @@ type Parser struct {
 
 	hdocClosePos Pos // position of the last closing heredoc word
 
+	// hdocParenEnd is whether a heredoc's closing word can be followed by `)`,
+	// as Bash and mksh allow inside `$(` and `<(`.
+	hdocParenEnd bool
+
 	// openNodes tracks how many entire statements, words, or expressions
 	// we're currently parsing.
 	// A non-zero number means that we require certain tokens or words before
@@ -684,7 +688,7 @@ func (p *Parser) reset(r io.Reader, name string) {
 	p.openNodes = 0
 	p.recoveredErrors = 0
 	p.heredocs, p.buriedHdocs = p.heredocs[:0], 0
-	p.hdocStops = nil
+	p.hdocStops, p.hdocParenEnd = nil, false
 	p.openBquotes = 0
 	p.openBquoteDbls = 0
 	p.accComs, p.curComs = nil, &p.accComs
@@ -841,6 +845,7 @@ type saveState struct {
 	rxOpenParens  int
 	wordCont      bool
 	nakedIndex    bool
+	hdocParenEnd  bool
 	accComs       []Comment
 }
 
@@ -849,6 +854,7 @@ func (p *Parser) preNested(quote quoteState) (s saveState) {
 	s.rxOpenParens, s.wordCont, s.nakedIndex = p.rxOpenParens, p.wordCont, p.nakedIndex
 	p.buriedHdocs, p.quote, p.zshBraceDepth = len(p.heredocs), quote, 0
 	p.rxOpenParens = 0
+	s.hdocParenEnd, p.hdocParenEnd = p.hdocParenEnd, false
 	p.wordCont, p.nakedIndex = false, false
 	s.accComs, p.accComs = p.accComs, nil
 	return s
@@ -857,6 +863,7 @@ func (p *Parser) preNested(quote quoteState) (s saveState) {
 func (p *Parser) postNested(s saveState) {
 	p.quote, p.buriedHdocs, p.zshBraceDepth = s.quote, s.buriedHdocs, s.zshBraceDepth
 	p.rxOpenParens, p.wordCont, p.nakedIndex = s.rxOpenParens, s.wordCont, s.nakedIndex
+	p.hdocParenEnd = s.hdocParenEnd
 	p.accComs = append(s.accComs, p.accComs...)
 }
 
@@ -1509,10 +1516,7 @@ func (p *Parser) wordPart() WordPart {
 	case cmdIn, cmdOut:
 		p.ensureNoNested(p.pos)
 		ps := &ProcSubst{Op: ProcOperator(p.tok), OpPos: p.pos}
-		old := p.preNested(subCmd)
-		p.next()
-		ps.Stmts, ps.Last = p.stmtList()
-		p.postNested(old)
+		ps.Stmts, ps.Last = p.substStmts()
 		ps.Rparen = p.matched(ps.OpPos, token(ps.Op), rightParen)
 		return ps
 	case sglQuote, dollSglQuote:
@@ -1680,12 +1684,19 @@ func appendLit(wps []WordPart, wp WordPart) []WordPart {
 
 func (p *Parser) cmdSubst() *CmdSubst {
 	cs := &CmdSubst{Left: p.pos}
-	old := p.preNested(subCmd)
-	p.next()
-	cs.Stmts, cs.Last = p.stmtList()
-	p.postNested(old)
+	cs.Stmts, cs.Last = p.substStmts()
 	cs.Right = p.matched(cs.Left, dollParen, rightParen)
 	return cs
+}
+
+// substStmts parses the statements in a substitution ended by `)`.
+func (p *Parser) substStmts() ([]*Stmt, []Comment) {
+	old := p.preNested(subCmd)
+	p.hdocParenEnd = p.lang.in(langBashLike | LangMirBSDKorn)
+	p.next()
+	stmts, last := p.stmtList()
+	p.postNested(old)
+	return stmts, last
 }
 
 func (p *Parser) dblQuoted() *DblQuoted {
@@ -2819,6 +2830,7 @@ func (p *Parser) subshell(s *Stmt) {
 	// Unlike command substitutions, a subshell reads pending heredocs
 	// at its first newline.
 	p.buriedHdocs = old.buriedHdocs
+	p.hdocParenEnd = old.hdocParenEnd // only within a substitution
 	p.next()
 	sub.Stmts, sub.Last = p.followStmts("(", sub.Lparen)
 	p.postNested(old)
