@@ -2442,6 +2442,10 @@ func startsWithLparen(node Node) bool {
 		return true // keep ( (
 	case *ArithmCmd:
 		return true // keep ( ((
+	case *BinaryTest:
+		return startsWithLparen(node.X)
+	case *ParenTest:
+		return true // keep ( ( as mksh rejects (( in a test
 	}
 	return false
 }

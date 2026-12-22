@@ -838,14 +838,14 @@ var printTables = []printTable{
 	}},
 	{name: "Tests", cases: []printCase{
 		samePrint("[[ (a =~ b$) ]]"),
-		// These should print "( (", as mksh fails to parse "((" in a test.
+		// mksh fails to parse "((" in a test.
 		{
 			"[[ a && ((b || c) && d) ]]",
-			"[[ a && ((b || c) && d) ]]",
+			"[[ a && ( (b || c) && d) ]]",
 		},
 		{
 			"[[ ( (a && b) || c) && ( (d)) ]]",
-			"[[ ((a && b) || c) && ((d)) ]]",
+			"[[ ( (a && b) || c) && ( (d)) ]]",
 		},
 		samePrint("[[ (! (a) || b) ]]"),
 		samePrint("[[ (\n\t(a) || b) ]]"),
