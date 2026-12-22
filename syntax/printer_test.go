@@ -1520,39 +1520,41 @@ var printTables = []printTable{
 			"a \\\n\t| b \\\n\t|\n\t#c2\n\tc",
 		},
 		samePrint("a \\\n\t&"),
-		samePrint("[[ a\n\t|| b ]]"),
+		{
+			"[[ a\n\t|| b ]]",
+			"[[ a \\\n\t|| b ]]",
+		},
 		{
 			"[[ a &&\nb ]]",
-			"[[ a\n\t&& b ]]",
+			"[[ a \\\n\t&& b ]]",
 		},
 		{
 			"[[ a ||\nb ||\nc ]]",
-			"[[ a\n\t|| b\n\t|| c ]]",
+			"[[ a \\\n\t|| b \\\n\t|| c ]]",
 		},
 		{
 			"if [[ a ||\nb ]]; then\nc\nfi",
-			"if [[ a\n\t|| b ]]; then\n\tc\nfi",
+			"if [[ a \\\n\t|| b ]]; then\n\tc\nfi",
 		},
 		samePrint("[[ a =~ b$\n\t|| c ]]"),
 		samePrint("[[ a =~ $b\n\t|| c ]]"),
 		samePrint("[[ -n a\n\t|| (b)\n\t|| c ]]"),
-		// These should escape the newline or avoid it,
-		// as Bash and mksh reject a newline after a lone word in a test.
+		// Bash and mksh reject an unescaped newline after a lone word in a test.
 		{
 			"[[ ! a &&\nb ||\nc ]]",
-			"[[ ! a\n\t&& b\n\t|| c ]]",
+			"[[ ! a \\\n\t&& b \\\n\t|| c ]]",
 		},
 		{
 			"[[ (a ||\n\nb) ]]",
-			"[[ (a\n\n\t|| b) ]]",
+			"[[ (a \\\n\t|| b) ]]",
 		},
 		{
 			"[[ a || # foo\nb ]]",
-			"[[ a # foo\n\t|| b ]]",
+			"[[ a || # foo\n\tb ]]",
 		},
 		{
 			"[[ a # foo\n|| b ]]",
-			"[[ a # foo\n\t|| b ]]",
+			"[[ a || # foo\n\tb ]]",
 		},
 		{
 			"((a \\\n\t|| b))",
@@ -1582,7 +1584,7 @@ var printTables = []printTable{
 		{"{\nfoo &&\nbar |\nbaz\n}", "{\n  foo \\\n    && bar \\\n    | baz\n}"},
 		{"if a \\\n&& b; then\nc \\\n|| d\nfi", "if a \\\n  && b; then\n  c \\\n    || d\nfi"},
 		samePrint("f() {\n  x=$(a \\\n    && b)\n}"),
-		{"{\n[[ a &&\nb ]]\n}", "{\n  [[ a\n    && b ]]\n}"},
+		{"{\n[[ a &&\nb ]]\n}", "{\n  [[ a \\\n    && b ]]\n}"},
 	}},
 	{name: "SwitchCaseIndent", opts: []PrinterOption{SwitchCaseIndent(true)}, cases: []printCase{
 		{

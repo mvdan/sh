@@ -1527,10 +1527,15 @@ func (p *Printer) heldNewlines(pos Pos, coms *[]Comment) {
 	p.newlines(pos)
 }
 
+// heldBefore reports whether any of the held back comments in coms come before pos.
+func heldBefore(pos Pos, coms *[]Comment) bool {
+	return len(*coms) > 0 && pos.After((*coms)[0].Pos())
+}
+
 // heldBreak is like [Printer.heldNewlines] if any of the held back comments
 // in coms come before pos, reporting whether they did.
 func (p *Printer) heldBreak(pos Pos, coms *[]Comment) bool {
-	if len(*coms) == 0 || !pos.After((*coms)[0].Pos()) {
+	if !heldBefore(pos, coms) {
 		return false
 	}
 	p.heldNewlines(pos, coms)
@@ -1546,12 +1551,21 @@ func (p *Printer) testExprSameLine(expr TestExpr, coms *[]Comment) {
 		p.testExprSameLine(expr.X, coms)
 		switch expr.Op {
 		case AndTest, OrTest:
-			// Keep a comment before the operator in place.
+			yPos := expr.Y.Pos()
 			switch {
+			case endsWithLoneWord(expr.X):
+				// A comment cannot follow an escaped newline.
+				if p.binNextLine && p.wantsNewline(yPos, true) && !heldBefore(yPos, coms) {
+					p.bslashNewl()
+					p.advanceLine(yPos.Line())
+				} else {
+					p.space()
+				}
 			case p.heldBreak(expr.OpPos, coms):
-			case p.binNextLine && p.wantsNewline(expr.Y.Pos(), false):
+				// Keep a comment before the operator in place.
+			case p.binNextLine && p.wantsNewline(yPos, false):
 				// No need to escape the newlines here.
-				p.heldNewlines(expr.Y.Pos(), coms)
+				p.heldNewlines(yPos, coms)
 			default:
 				p.space()
 			}
@@ -1588,6 +1602,20 @@ func (p *Printer) testExprSameLine(expr TestExpr, coms *[]Comment) {
 		p.wantSpace = spaceRequired
 	}
 	p.advanceLine(expr.End().Line())
+}
+
+// endsWithLoneWord reports whether x ends with a word without an operator,
+// after which Bash and mksh reject an unescaped newline.
+func endsWithLoneWord(x TestExpr) bool {
+	switch x := x.(type) {
+	case *Word:
+		return true
+	case *BinaryTest:
+		return (x.Op == AndTest || x.Op == OrTest) && endsWithLoneWord(x.Y)
+	case *UnaryTest:
+		return x.Op == TsNot && endsWithLoneWord(x.X)
+	}
+	return false
 }
 
 // splitComments splits coms, sorted by position, at pos.
