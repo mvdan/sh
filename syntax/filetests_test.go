@@ -7050,6 +7050,77 @@ var fileTestsHeredoc = []fileTestCase{
 		langErr("1:3: unclosed here-document `EOF`", LangMirBSDKorn),
 		// Note that this fails on external shells as they treat ")" as part of the heredoc.
 	),
+	// Bash and mksh let the `)` ending a substitution follow the closing word.
+	fileTest(
+		[]string{"$(foo <<EOF\nbar\nEOF)"},
+		langErr("1:1: reached EOF without matching `$(` with `)`", LangBash|LangPOSIX|LangZsh),
+		langErr("1:7: unclosed here-document `EOF`", LangMirBSDKorn),
+		flipConfirm(LangBash|LangMirBSDKorn, "we do not close a heredoc whose closing word is followed by `)`"),
+	),
+	fileTest(
+		[]string{"$(foo <<'EOF'\nbar)EOF\nEOF)"},
+		langErr("1:1: reached EOF without matching `$(` with `)`", LangBash|LangPOSIX|LangZsh),
+		langErr("1:7: unclosed here-document `EOF`", LangMirBSDKorn),
+		flipConfirm(LangBash|LangMirBSDKorn, "we do not close a heredoc whose closing word is followed by `)`"),
+	),
+	fileTest(
+		[]string{"$(foo <<-a$\n\tbar\n\ta$)"},
+		langErr("1:1: reached EOF without matching `$(` with `)`", LangBash|LangPOSIX|LangZsh),
+		langErr("1:7: unclosed here-document `a$`", LangMirBSDKorn),
+		flipConfirm(LangBash|LangMirBSDKorn, "we do not close a heredoc whose closing word is followed by `)`"),
+	),
+	fileTest(
+		[]string{"$( (foo <<EOF\nbar\nEOF))"},
+		langErr("1:4: reached EOF without matching `(` with `)`", LangBash|LangPOSIX|LangZsh),
+		langErr("1:9: unclosed here-document `EOF`", LangMirBSDKorn),
+		flipConfirm(LangBash|LangMirBSDKorn, "we do not close a heredoc whose closing word is followed by `)`"),
+	),
+	fileTest(
+		[]string{"<(foo <<EOF\nbar\nEOF)"},
+		langErr("1:1: reached EOF without matching `<(` with `)`", LangBash|LangZsh),
+		langErr("1:1: `<` must be followed by a word", LangPOSIX|LangMirBSDKorn),
+		flipConfirm(LangBash, "we do not close a heredoc whose closing word is followed by `)`"),
+	),
+	fileTest(
+		[]string{"$(foo <<EOF\nEOF)\nEOF\n)"},
+		langFile(cmdSubst(&Stmt{
+			Cmd: litCall("foo"),
+			Redirs: []*Redirect{{
+				Op:   Hdoc,
+				Word: litWord("EOF"),
+				Hdoc: litWord("EOF)\n"),
+			}},
+		})),
+		flipConfirm(LangBash|LangMirBSDKorn, "we do not close a heredoc whose closing word is followed by `)`"),
+	),
+	// Outside of a substitution, the closing word must be alone in its line.
+	fileTest(
+		[]string{"foo $(bar) <<EOF\nEOF)\nEOF"},
+		langFile(&Stmt{
+			Cmd: call(litWord("foo"), word(cmdSubst(litStmt("bar")))),
+			Redirs: []*Redirect{{
+				Op:   Hdoc,
+				Word: litWord("EOF"),
+				Hdoc: litWord("EOF)\n"),
+			}},
+		}),
+	),
+	fileTest(
+		[]string{"$(${ foo <<EOF\nEOF)\nEOF\n})"},
+		langFile(cmdSubst(stmt(call(word(&CmdSubst{
+			TempFile: true,
+			Stmts: []*Stmt{{
+				Cmd: litCall("foo"),
+				Redirs: []*Redirect{{
+					Op:   Hdoc,
+					Word: litWord("EOF"),
+					Hdoc: litWord("EOF)\n"),
+				}},
+			}},
+		})))), LangBash|LangMirBSDKorn),
+		langErr("1:3: `${ stmts;}` is a bash/mksh feature; tried parsing as LANG", LangPOSIX|LangZsh),
+		flipConfirm(LangMirBSDKorn, "mksh also ends the heredoc at `EOF)` inside `${ stmts;}`"),
+	),
 	// A literal `$` in the delimiter, as in `a$` or `$/b`.
 	fileTest(
 		[]string{"$(cat <<a$\nfoo\na$\n)", "`cat <<a$\nfoo\na$`"},
