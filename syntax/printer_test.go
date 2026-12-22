@@ -109,6 +109,10 @@ var printTables = []printTable{
 		{"echo $((x))<(a) `b`<(c)", "echo $((x))<(a) $(b)<(c)"},
 		samePrint("echo 2> <(a)<(b)<(c) d"),
 		samePrint("a=([1]=<(b) [2]=<(c))"),
+		{"a=([1 + 1]= y)", "a=([1 + 1]=y)"}, // joins two elements
+		samePrint("a=([1]= # c\n\ty)"),
+		{"a=([1]=\\\ny)", "a=([1]= \\\n\ty)"}, // splits an element
+		{"a=([1]= \\\ny)", "a=([1]= \\\n\ty)"},
 		samePrint("declare a[1]=<(b)"),
 		samePrint("[[ ! <(a)<(b) =~ c ]]"),
 		samePrint("case $(a)<(b) in c) d ;; esac"),

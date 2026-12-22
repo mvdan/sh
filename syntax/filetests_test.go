@@ -5089,6 +5089,37 @@ var fileTestsArrays = []fileTestCase{
 		flipConfirm(LangZsh, "zsh requires numeric subscripts unless the array is associative"),
 	),
 	fileTest(
+		[]string{"a=([1]= y)"},
+		langFile(&CallExpr{Assigns: []*Assign{{
+			Name: lit("a"),
+			Array: &ArrayExpr{Elems: []*ArrayElem{
+				// Should be two elements, the first with an empty value.
+				{Index: litWord("1"), Value: litWord("y")},
+			}},
+		}}}, LangBash|LangZsh),
+		langFile(&CallExpr{Assigns: []*Assign{{
+			Name:  lit("a"),
+			Array: arrValues(litWords("[1]=", "y")...),
+		}}}, LangMirBSDKorn),
+		langErr("1:3: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		printsAs("a=([1]=y)"), // assigns y to a different element
+	),
+	fileTest(
+		[]string{"a=([1] =y)"},
+		langFile(&CallExpr{Assigns: []*Assign{{
+			Name: lit("a"),
+			Array: &ArrayExpr{Elems: []*ArrayElem{
+				{Index: litWord("1"), Value: litWord("y")},
+			}},
+		}}}, LangBash|LangZsh),
+		langFile(&CallExpr{Assigns: []*Assign{{
+			Name:  lit("a"),
+			Array: arrValues(litWords("[1]", "=y")...),
+		}}}, LangMirBSDKorn),
+		langErr("1:3: arrays are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		printsAs("a=([1]=y)"), // the shells see two words
+	),
+	fileTest(
 		[]string{`a=(foo[0-9])`},
 		langFile(&CallExpr{Assigns: []*Assign{{
 			Name: lit("a"),
