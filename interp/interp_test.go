@@ -1390,6 +1390,10 @@ var runTests = []runTestGroup{
 			"1a: value too great for base\nexit status 1 #JUSTERR",
 		},
 		{
+			"false && echo $((1.5)); echo before; echo $((1.5)); echo after",
+			"before\n1.5: value too great for base\nexit status 1 #JUSTERR",
+		},
+		{
 			"x='3 4'; echo $((x+1)); echo after",
 			"3 4: arithmetic syntax error in expression\nexit status 1 #JUSTERR",
 		},
@@ -4782,6 +4786,7 @@ done <<< 2`,
 		{`declare -A m=([foo-bar]=x); echo "${m[foo-bar]}"`, "x\n"},
 		{`declare -A m; : "${m[x+1]=y}"; echo "${m["x+1"]}"`, "y\n"},
 		{`declare -A m; x=a; m[$x-1]=v; echo "${m["a-1"]}" "${m[$x-1]}"`, "v v\n"},
+		{`declare -A m=([.a]=1); m[a.b]=2; m[1.5]=3; echo "${m[".a"]}" "${m["a.b"]}" "${m["1.5"]}" "${m[a.b]}"`, "1 2 3 2\n"},
 		// key-value pairs without subscripts
 		{"declare -A m=(a 1 b 2); echo ${m[a]} ${m[b]}", "1 2\n"},
 		{"declare -A m=(a 1 b); echo ${m[a]} ${m[b]+set}", "1 set\n"},
