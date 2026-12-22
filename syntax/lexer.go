@@ -405,7 +405,9 @@ skipSpace:
 				p.rune()
 				p.rune()
 				p.tok = assgnParen
-			} else if p.quote == arrayElems {
+			} else if p.quote == arrayElems && p.tok == rightBrack && !p.wordCont {
+				// Only the `=` in an `[idx]=val` element is an operator;
+				// any other is part of a word, like in `$foo=bar`.
 				p.rune()
 				p.tok = assgn
 			} else {
