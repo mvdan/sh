@@ -1535,6 +1535,25 @@ var printTables = []printTable{
 		},
 		samePrint("[[ a =~ b$\n\t|| c ]]"),
 		samePrint("[[ a =~ $b\n\t|| c ]]"),
+		samePrint("[[ -n a\n\t|| (b)\n\t|| c ]]"),
+		// These should escape the newline or avoid it,
+		// as Bash and mksh reject a newline after a lone word in a test.
+		{
+			"[[ ! a &&\nb ||\nc ]]",
+			"[[ ! a\n\t&& b\n\t|| c ]]",
+		},
+		{
+			"[[ (a ||\n\nb) ]]",
+			"[[ (a\n\n\t|| b) ]]",
+		},
+		{
+			"[[ a || # foo\nb ]]",
+			"[[ a # foo\n\t|| b ]]",
+		},
+		{
+			"[[ a # foo\n|| b ]]",
+			"[[ a # foo\n\t|| b ]]",
+		},
 		{
 			"((a \\\n\t|| b))",
 			"((a\n\t|| b))",
