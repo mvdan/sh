@@ -694,7 +694,7 @@ func formatBytes(src []byte, path string, l syntax.LangVariant) error {
 			}
 			return errFormattingDiffers
 		}
-		if list.val != "false" && !write.val {
+		if list.val != "false" {
 			return errFormattingDiffers
 		}
 	}

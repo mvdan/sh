@@ -42,7 +42,7 @@ stdout 'plain\.other'
 ! exec shfmt -l --detect=all .
 stdout 'plain\.other'
 
-exec shfmt -l -w --detect=all .
+! exec shfmt -l -w --detect=all .
 stdout 'plain\.other'
 grep '^foo' plain.other
 

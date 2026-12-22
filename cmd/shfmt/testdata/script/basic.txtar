@@ -23,16 +23,35 @@ cmp input.sh input.sh.orig
 ! exec shfmt -l input.sh input.sh
 stdout -count=2 'input.sh'
 
+# Listing files is an error even if they are also written, just like with -d.
+! exec shfmt -l -w input.sh
+stdout 'input\.sh'
+! stdout foo
+! stderr .
+cmp input.sh input.sh.golden
+
+# Nothing is left to list nor write.
 exec shfmt -l -w input.sh
+! stdout .
+! stderr .
+
+cp input.sh.orig input.sh
+! exec shfmt --list --write input.sh
 stdout 'input\.sh'
 ! stdout foo
 ! stderr .
 cmp input.sh input.sh.golden
 
 cp input.sh.orig input.sh
-exec shfmt --list --write input.sh
-stdout 'input\.sh'
-! stdout foo
+! exec shfmt -d -w input.sh
+stdout '^- foo'
+! stderr .
+cmp input.sh input.sh.golden
+
+# Without -l or -d, writing files is not an error.
+cp input.sh.orig input.sh
+exec shfmt -w input.sh
+! stdout .
 ! stderr .
 cmp input.sh input.sh.golden
 
