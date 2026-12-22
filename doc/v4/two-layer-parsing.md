@@ -250,7 +250,7 @@ x, err = parser.ArithmString("1+2 * 2") // from $(( $x * 2 )) with x='1+2'
 ## Subscripts as words
 
 **Today.** v3 parses Bash subscripts as arithmetic, which is wrong for the
-keys of associative arrays:
+keys of associative arrays (#1463, #1473, #1499):
 
 | Script | Bash | v3 |
 | --- | --- | --- |

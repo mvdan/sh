@@ -20,7 +20,7 @@ starting with the changes which do not break the build.
 | --- | --- | --- |
 | [Syntax tree](v4/syntax-tree.md): one node per level of the grammar, so `AndOr` and `Pipeline` replace `Stmt` and `BinaryCmd`, redirections move onto commands, and nodes are named in shell terms | code which walks or builds a tree, readers of `shfmt --to-json` | #1019, #1472, #1495 |
 | [Nodes held by value](v4/node-values.md): a child which is always there is a value field, and `Word` and `Lit` have `IsValid` in place of nil | the same | |
-| [Two-layer parsing](v4/two-layer-parsing.md): arithmetic and subscripts stay words until they are evaluated, like in Bash, and the arithmetic nodes leave the tree | the same, scripts run by `interp`, and `shfmt`, which stops rejecting `$((1+))` | #558, #686, #1233, #1471, #1489 |
+| [Two-layer parsing](v4/two-layer-parsing.md): arithmetic and subscripts stay words until they are evaluated, like in Bash, and the arithmetic nodes leave the tree | the same, scripts run by `interp`, and `shfmt`, which stops rejecting `$((1+))` | #558, #686, #1233, #1463, #1471, #1473, #1489, #1499 |
 | [`LineParser`](v4/line-parser.md): a parser which is fed lines and never blocks, replacing `InteractiveSeq` | interactive hosts, such as line editors and browser terminals | #294, #1100 |
 | [Conventions](v4/conventions.md): options structs in place of functional options, iterators, `int64`, and errors as pointers | every caller of `NewParser`, `NewPrinter`, and `interp.New` | #736, #801 |
 | [Dialects](v4/packages.md#dialects): `LangVariant` becomes `Dialect`, with an unset zero value and no `LangAuto` | callers which select a language | #735 |
