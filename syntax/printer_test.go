@@ -2589,6 +2589,20 @@ func TestPrintHeredocCloseOverflow(t *testing.T) {
 	qt.Assert(t, qt.Equals(got, "cat <<-EOF\nEOF\n"))
 }
 
+func TestPrintReuse(t *testing.T) {
+	t.Parallel()
+	f, err := NewParser().Parse(strings.NewReader("foo &\nfor x in a; do b; done"), "")
+	qt.Assert(t, qt.IsNil(err))
+	printer := NewPrinter()
+	got, err := strPrint(printer, f.Stmts[0])
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(got, "foo &"))
+	// The semicolon ending the first statement must not carry over.
+	got, err = strPrint(printer, f.Stmts[1].Cmd)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(got, "for x in a do b; done")) // lacks a semicolon
+}
+
 func TestKeepPaddingRepeated(t *testing.T) {
 	t.Parallel()
 	parser := NewParser()
