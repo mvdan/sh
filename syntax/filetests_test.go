@@ -3102,9 +3102,18 @@ var fileTestsSubstitutions = []fileTestCase{
 		)))),
 	),
 	fileTest(
-		[]string{"`case a in b) c; esac`"},
-		langErr("1:2: `case` statement must end with `esac`"),
-		flipConfirm(langResolvedVariants, "a backquote ends the word before it, like any other token"),
+		[]string{
+			"$(case a in b) c ;; esac)",
+			"`case a in b) c; esac`",
+		},
+		langFile(cmdSubst(stmt(&CaseClause{
+			Word: litWord("a"),
+			Items: []*CaseItem{{
+				Op:       Break,
+				Patterns: litWords("b"),
+				Stmts:    litStmts("c"),
+			}},
+		}))),
 	),
 	// In a backquote command substitution within double quotes,
 	// backslashes escape double quotes as well. See issue #1083.

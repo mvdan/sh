@@ -1362,7 +1362,7 @@ loop:
 			}
 			break loop
 		case '`':
-			if p.quote != subCmdBckquo || !p.backquoteEnd() {
+			if !p.backquoteEnd() {
 				tok = _Lit
 			}
 			break loop
