@@ -231,7 +231,7 @@ func arithmValueExpr(expr syntax.ArithmExpr) bool {
 			switch part := part.(type) {
 			case *syntax.Lit:
 			case *syntax.ParamExp:
-				if !part.Short || part.Index == nil || part.Dollar.IsValid() {
+				if part.Dollar.IsValid() {
 					return false // only a[i], whose subscript may expand
 				}
 			default:

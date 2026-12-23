@@ -317,7 +317,7 @@ func (l listEnviron) Each(fn func(name string, vr Variable) bool) {
 	for _, pair := range l.pairs {
 		name, value, ok := strings.Cut(pair, "=")
 		if !ok {
-			// should never happen; see listEnvironWithUpper
+			// should never happen; see listEnviron_
 			panic("expand.listEnviron: did not expect malformed name-value pair: " + pair)
 		}
 		if !fn(name, Variable{Set: true, Exported: true, Kind: String, Str: value}) {

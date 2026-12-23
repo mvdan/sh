@@ -360,7 +360,7 @@ func (e *expander) pattern(word *syntax.Word) (string, error) {
 func (e *expander) patternField(field []fieldPart) (string, error) {
 	sb := e.strBuilder()
 	for _, part := range field {
-		if part.quote > quoteNone {
+		if part.quoted {
 			patternQuoter.WriteString(sb, part.val)
 		} else {
 			sb.WriteString(part.val)
@@ -548,11 +548,7 @@ func formatInto(sb *strings.Builder, format string, args []string, ansiC bool) (
 					// Passing in nil for args ensures that % format
 					// strings aren't processed; only escape sequences
 					// will be handled.
-					_, stop, err := formatInto(sb, arg, nil, false)
-					if err != nil {
-						return 0, false, err
-					}
-					if stop {
+					if _, stop, _ := formatInto(sb, arg, nil, false); stop {
 						return initialArgs, true, nil
 					}
 				} else if c != 's' {
@@ -631,7 +627,7 @@ func (e *expander) escapedGlobField(ps internal.Paths, parts []fieldPart) (root 
 	}
 	candidate := false
 	for _, part := range parts {
-		if part.quote == quoteNone && (strings.ContainsAny(part.val, "*?[") ||
+		if !part.quoted && (strings.ContainsAny(part.val, "*?[") ||
 			(e.ExtGlob && strings.Contains(part.val, "("))) {
 			candidate = true
 			break
@@ -649,7 +645,7 @@ func (e *expander) escapedGlobField(ps internal.Paths, parts []fieldPart) (root 
 		if sep != "/" {
 			s = strings.ReplaceAll(s, sep, "/")
 		}
-		if part.quote > quoteNone {
+		if part.quoted {
 			patternQuoter.WriteString(sb, s)
 		} else {
 			sb.WriteString(s)
@@ -795,8 +791,8 @@ func (e *expander) fieldsSeq(words []*syntax.Word, yield func(string, error) boo
 }
 
 type fieldPart struct {
-	val   string
-	quote quoteLevel
+	val    string
+	quoted bool
 }
 
 type quoteLevel uint
@@ -805,10 +801,9 @@ const (
 	quoteNone quoteLevel = iota
 	quoteDouble
 	quoteHeredoc
-	quoteSingle
 
 	// quoteDoubleOperand is quoteDouble in a word like "${x:-word}", which
-	// also removes backslashes before '}'. It is never a [fieldPart.quote].
+	// also removes backslashes before '}'.
 	quoteDoubleOperand
 )
 
@@ -830,7 +825,7 @@ func (e *expander) wordField(wps []syntax.WordPart, ql quoteLevel, assign bool) 
 						// The home directory may be empty, so check whether the tilde was consumed.
 						if prefix, rest := e.expandUser(s, more, assign); rest != s {
 							// Quoted, so that patterns match the home directory literally.
-							field = append(field, fieldPart{quote: quoteSingle, val: prefix})
+							field = append(field, fieldPart{quoted: true, val: prefix})
 							s = rest
 						}
 					}
@@ -847,8 +842,7 @@ func (e *expander) wordField(wps []syntax.WordPart, ql quoteLevel, assign bool) 
 					s, tilde = s[j:], true
 				}
 				field, s = appendUnescaped(field, s)
-			}
-			if (ql == quoteDouble || ql == quoteHeredoc || ql == quoteDoubleOperand) && strings.Contains(s, "\\") {
+			} else if strings.Contains(s, "\\") {
 				sb := e.strBuilder()
 				for i := 0; i < len(s); i++ {
 					b := s[i]
@@ -870,7 +864,7 @@ func (e *expander) wordField(wps []syntax.WordPart, ql quoteLevel, assign bool) 
 			s, _, _ = strings.Cut(s, "\x00")
 			field = append(field, fieldPart{val: s})
 		case *syntax.SglQuoted:
-			fp := fieldPart{quote: quoteSingle, val: wp.Value}
+			fp := fieldPart{quoted: true, val: wp.Value}
 			if wp.Dollar {
 				fp.val = e.ansiCQuoted(fp.val)
 			}
@@ -1018,15 +1012,15 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 			if i == 0 {
 				prefix, rest := e.expandUser(s, len(wps) > 1, false)
 				curField = append(curField, fieldPart{
-					quote: quoteSingle,
-					val:   prefix,
+					quoted: true,
+					val:    prefix,
 				})
 				s = rest
 			}
 			curField, s = appendUnescaped(curField, s)
 			curField = append(curField, fieldPart{val: s})
 		case *syntax.SglQuoted:
-			fp := fieldPart{quote: quoteSingle, val: wp.Value}
+			fp := fieldPart{quoted: true, val: wp.Value}
 			if wp.Dollar {
 				fp.val = e.ansiCQuoted(fp.val)
 			}
@@ -1092,8 +1086,8 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 								return errTooManyFields
 							}
 							curField = append(curField, fieldPart{
-								quote: quoteDouble,
-								val:   elem,
+								quoted: true,
+								val:    elem,
 							})
 						}
 						continue
@@ -1102,7 +1096,7 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 					if err != nil {
 						return err
 					}
-					curField = append(curField, fieldPart{quote: quoteDouble, val: val})
+					curField = append(curField, fieldPart{quoted: true, val: val})
 				}
 				return nil
 			}
@@ -1113,7 +1107,7 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 				curField = curField[:start] // the empty parts produce no field
 			} else if len(curField) == 0 {
 				// Mark the field as started, even if empty.
-				curField = append(curField, fieldPart{quote: quoteDouble})
+				curField = append(curField, fieldPart{quoted: true})
 			}
 		case *syntax.ParamExp:
 			p, err := e.resolveParam(wp)
@@ -1204,7 +1198,7 @@ func appendUnescaped(parts []fieldPart, s string) ([]fieldPart, string) {
 		}
 		parts = append(parts,
 			fieldPart{val: before},
-			fieldPart{quote: quoteSingle, val: escaped},
+			fieldPart{quoted: true, val: escaped},
 		)
 		s = after
 	}
@@ -1262,7 +1256,7 @@ func (e *expander) appendDblQuoted(field []fieldPart, wps []syntax.WordPart, ope
 		return nil, err
 	}
 	for _, part := range wfield {
-		part.quote = quoteDouble
+		part.quoted = true
 		field = append(field, part)
 	}
 	return field, nil
@@ -1487,11 +1481,6 @@ func compilePattern(pat string, anchor byte) *regexp.Regexp {
 	return rx
 }
 
-var (
-	rxGlobStar        = regexp.MustCompile(`^[^/.][^/]*$`)
-	rxGlobStarDotGlob = regexp.MustCompile(`^[^/]*$`)
-)
-
 // pathJoin2 is a simpler version of [filepath.Join] without cleaning the result,
 // since that's needed for globbing.
 func pathJoin2(sep, elem1, elem2 string) string {
@@ -1595,12 +1584,9 @@ func (e *expander) glob(ps internal.Paths, base, root string, elems []string) ([
 				}
 
 				// If dir is not a directory, we keep the stack as-is and continue.
-				rx := rxGlobStar.MatchString
-				if e.DotGlob {
-					rx = rxGlobStarDotGlob.MatchString
-				}
+				matcher := func(name string) bool { return e.DotGlob || !strings.HasPrefix(name, ".") }
 				n := len(stack)
-				e.globDir(ps, base, dir.path, rx, wantDir, last, func(path string, link bool) {
+				e.globDir(ps, base, dir.path, matcher, wantDir, last, func(path string, link bool) {
 					stack = append(stack, walkDir{path: path, link: link})
 				})
 				slices.Reverse(stack[n:])

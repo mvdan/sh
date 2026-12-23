@@ -291,7 +291,7 @@ func overridingUnset(pe *syntax.ParamExp) bool {
 // an empty string. An element like ${a[i]} is replaced in p by its value,
 // so that its subscript is not evaluated again.
 func (e *expander) operandWord(pe *syntax.ParamExp, p *param) (*syntax.Word, bool, error) {
-	if pe.Exp == nil || pe.Length || namesExp(pe) {
+	if pe.Exp == nil || namesExp(pe) {
 		return nil, false, nil
 	}
 	switch pe.Exp.Op {
@@ -752,7 +752,7 @@ func cutAnchor(field []fieldPart) byte {
 		if part.val == "" {
 			continue
 		}
-		if b := part.val[0]; part.quote == quoteNone && (b == '#' || b == '%') {
+		if b := part.val[0]; !part.quoted && (b == '#' || b == '%') {
 			field[i].val = part.val[1:]
 			return b
 		}

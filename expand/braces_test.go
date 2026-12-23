@@ -27,9 +27,6 @@ func litWords(strs ...string) []*syntax.Word {
 var braceTests = []struct {
 	in   *syntax.Word
 	want []*syntax.Word
-
-	// bashDiff is why bash disagrees with want, if it does.
-	bashDiff string
 }{
 	{
 		in:   litWord("a{b"),
@@ -331,11 +328,6 @@ func TestBracesConfirm(t *testing.T) {
 			cmd := testenv.Command(t.Context(), "bash", "-c", `printf '%s\n' `+inStr)
 			out, err := cmd.CombinedOutput()
 			qt.Assert(t, qt.IsNil(err), qt.Commentf("input: %q, output: %q", inStr, out))
-			if tc.bashDiff != "" {
-				qt.Assert(t, qt.Not(qt.Equals(string(out), want.String())),
-					qt.Commentf("input: %q; bash agrees despite: %s", inStr, tc.bashDiff))
-				return
-			}
 			qt.Assert(t, qt.Equals(string(out), want.String()), qt.Commentf("input: %q", inStr))
 		})
 	}
