@@ -707,7 +707,8 @@ func (p *Printer) flushHeredocs() {
 			}
 			if r.Op == DashHdoc && !p.minify && r.ClosePos.IsValid() {
 				// Keep the closing line's leading tabs, like the body's.
-				p.writeLit(strings.Repeat("\t", int(r.ClosePos.Col())-1))
+				// The column is zero if it overflowed.
+				p.writeLit(strings.Repeat("\t", max(0, int(r.ClosePos.Col())-1)))
 			}
 			p.unquotedWord(r.Word)
 			p.w = w

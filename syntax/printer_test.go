@@ -2579,6 +2579,16 @@ func TestPrintPosOverflow(t *testing.T) {
 	}
 }
 
+func TestPrintHeredocCloseOverflow(t *testing.T) {
+	t.Parallel()
+	in := "cat <<-EOF\n" + strings.Repeat("\t", colMax) + "EOF"
+	f, err := NewParser().Parse(strings.NewReader(in), "")
+	qt.Assert(t, qt.IsNil(err))
+	got, err := strPrint(NewPrinter(Indent(2)), f)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(got, "cat <<-EOF\nEOF\n"))
+}
+
 func TestKeepPaddingRepeated(t *testing.T) {
 	t.Parallel()
 	parser := NewParser()
