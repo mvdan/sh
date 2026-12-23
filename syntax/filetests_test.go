@@ -8183,6 +8183,16 @@ var fileTestsBlocks = []fileTestCase{
 		printsAs("{ let x=1; }"),
 	),
 	fileTest(
+		[]string{"`{ let x=1}`"},
+		langErr("1:2: reached \"`\" without matching `{` with `}`"),
+		flipConfirm(LangZsh, "the closing backquote ends the word, so `}` closes the block"),
+	),
+	fileTest(
+		[]string{"`{ let \"x=1\"}`"},
+		langErr("1:2: reached \"`\" without matching `{` with `}`"),
+		flipConfirm(LangZsh, "the closing backquote ends the word, so `}` closes the block"),
+	),
+	fileTest(
 		[]string{"{ [[ a ]]}"},
 		langFile(block(stmt(&TestClause{X: litWord("a")})), LangZsh),
 		langErr("1:8: not a valid test operator: `]]}`", LangBash|LangMirBSDKorn),
