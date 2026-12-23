@@ -4308,14 +4308,23 @@ var fileTestsArithmetic = []fileTestCase{
 		langFile(call(litWord("let"), word(lit("a="), cmdSubst(litStmt("echo", "3")))), LangPOSIX),
 	),
 	fileTest(
-		[]string{"`let a=1+\\`echo 3\\``"},
-		printsAs("$(let a=1+$(echo 3))"),
-		langErr("1:9: `+` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		[]string{
+			"$(let a=1+$(echo 3))",
+			"`let a=1+\\`echo 3\\``",
+		},
+		langFile(cmdSubst(stmt(letClause(&BinaryArithm{
+			Op: Assgn,
+			X:  litWord("a"),
+			Y: &BinaryArithm{
+				Op: Add,
+				X:  litWord("1"),
+				Y:  word(cmdSubst(litStmt("echo", "3"))),
+			},
+		}))), LangBash|LangMirBSDKorn|LangZsh),
 		langFile(cmdSubst(stmt(call(
 			litWord("let"),
 			word(lit("a=1+"), cmdSubst(litStmt("echo", "3"))),
 		))), LangPOSIX),
-		flipConfirm(LangBash|LangMirBSDKorn|LangZsh, "the shells allow a nested backquote after an operator"),
 	),
 	fileTest(
 		[]string{
