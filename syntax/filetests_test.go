@@ -5256,40 +5256,22 @@ var fileTestsArrays = []fileTestCase{
 	),
 	fileTest(
 		[]string{`a["="]$b`},
-		printsAs(`a["="]=b`), // the index counts as the assignment's `=`
-		langFile(&CallExpr{Assigns: []*Assign{{
-			Name:  lit("a"),
-			Index: word(dblQuoted(lit("="))),
-			Value: litWord("b"),
-		}}}, LangBash|LangMirBSDKorn),
-		langErr("1:1: `a[b]` must be followed by `=`", LangZsh),
+		langErr("1:1: `a[b]` must be followed by `=`", LangBash|LangMirBSDKorn|LangZsh),
 		langFile(call(word(lit("a["), dblQuoted(lit("=")), lit("]"), litParamExp("b"))), LangPOSIX),
-		flipConfirm(LangZsh, "the shells run `a[=]$b` as a command"),
+		flipConfirm(LangBash|LangMirBSDKorn|LangZsh, "the shells run `a[=]$b` as a command"),
 	),
 	fileTest(
 		[]string{`a["+="]$b`},
-		printsAs(`a["+="]+=b`), // the index counts as the assignment's `+=`
-		langFile(&CallExpr{Assigns: []*Assign{{
-			Append: true,
-			Name:   lit("a"),
-			Index:  word(dblQuoted(lit("+="))),
-			Value:  litWord("b"),
-		}}}, LangBash|LangMirBSDKorn),
-		langErr("1:1: `a[b]` must be followed by `=`", LangZsh),
+		langErr("1:1: `a[b]` must be followed by `=`", LangBash|LangMirBSDKorn|LangZsh),
 		langFile(call(word(lit("a["), dblQuoted(lit("+=")), lit("]"), litParamExp("b"))), LangPOSIX),
-		flipConfirm(LangZsh, "the shells run `a[+=]$b` as a command"),
+		flipConfirm(LangBash|LangMirBSDKorn|LangZsh, "the shells run `a[+=]$b` as a command"),
 	),
 	fileTest(
 		[]string{"a[$i=]$b"},
-		printsAs("a[$i=]=b"), // the index counts as the assignment's `=`
 		langErr("1:5: `=` must follow a name", LangBash|LangMirBSDKorn),
-		langFile(&CallExpr{Assigns: []*Assign{{
-			Name:  lit("a"),
-			Index: word(litParamExp("i"), lit("=")),
-			Value: litWord("b"),
-		}}}, LangZsh),
+		langErr("1:1: `a[b]` must be followed by `=`", LangZsh),
 		langFile(call(word(lit("a["), litParamExp("i"), lit("=]"), litParamExp("b"))), LangPOSIX),
-		flipConfirm(LangBash|LangMirBSDKorn, "the shells run `a[$i=]$b` as a command"),
+		flipConfirm(LangBash|LangMirBSDKorn|LangZsh, "the shells run `a[$i=]$b` as a command"),
 	),
 	fileTest(
 		[]string{"a[$i]+ b"},

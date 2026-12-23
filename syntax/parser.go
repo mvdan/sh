@@ -2336,6 +2336,9 @@ func (p *Parser) assign(needEqual bool) *Assign {
 			p.tok = leftParen
 			p.pos = posAddCol(p.pos, 1)
 		} else {
+			if !p.tok.isLit() {
+				p.val = "" // left over from the index
+			}
 			if len(p.val) > 0 && p.val[0] == '+' {
 				as.Append = true
 				p.val = p.val[1:]
