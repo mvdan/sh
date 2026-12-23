@@ -1235,7 +1235,12 @@ loop:
 				tok = _Lit
 				break loop
 			}
-		case '"', '`', '$':
+		case '`':
+			if !p.backquoteEnd() {
+				tok = _Lit
+			}
+			break loop
+		case '"', '$':
 			tok = _Lit
 			break loop
 		case '}':
@@ -1298,7 +1303,7 @@ func (p *Parser) zshWordEnd(r rune) bool {
 	case ' ', '\t', '\r', '\n', ';', '&', '|', ')', '<', '>', runeEOF:
 		return true
 	case '`':
-		return p.quote == subCmdBckquo
+		return p.backquoteEnd()
 	}
 	return false
 }

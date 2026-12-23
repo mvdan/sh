@@ -8184,13 +8184,21 @@ var fileTestsBlocks = []fileTestCase{
 	),
 	fileTest(
 		[]string{"`{ let x=1}`"},
-		langErr("1:2: reached \"`\" without matching `{` with `}`"),
-		flipConfirm(LangZsh, "the closing backquote ends the word, so `}` closes the block"),
+		langFile(cmdSubst(stmt(block(stmt(letClause(&BinaryArithm{
+			Op: Assgn,
+			X:  litWord("x"),
+			Y:  litWord("1"),
+		}))))), LangZsh),
+		langErr("1:2: reached \"`\" without matching `{` with `}`", LangBash|LangPOSIX|LangMirBSDKorn),
+		printsAs("$({ let x=1; })"),
 	),
 	fileTest(
 		[]string{"`{ let \"x=1\"}`"},
-		langErr("1:2: reached \"`\" without matching `{` with `}`"),
-		flipConfirm(LangZsh, "the closing backquote ends the word, so `}` closes the block"),
+		langFile(cmdSubst(stmt(block(stmt(letClause(
+			word(dblQuoted(lit("x=1"))),
+		))))), LangZsh),
+		langErr("1:2: reached \"`\" without matching `{` with `}`", LangBash|LangPOSIX|LangMirBSDKorn),
+		printsAs("$({ let \"x=1\"; })"),
 	),
 	fileTest(
 		[]string{"{ [[ a ]]}"},
