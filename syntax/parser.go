@@ -2075,7 +2075,7 @@ func (p *Parser) paramExpExp(inDblQuotes bool) *Expansion {
 	}
 	p.next()
 	if op == OtherParamOps {
-		if !p.tok.isLit() {
+		if p.tok != _LitWord {
 			p.curErr("@ expansion operator requires a literal")
 		}
 		switch p.val {

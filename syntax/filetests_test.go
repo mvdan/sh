@@ -2758,6 +2758,16 @@ var fileTestsParams = []fileTestCase{
 		langErr("1:32: this expansion operator is a bash/mksh feature; tried parsing as LANG", LangPOSIX|LangZsh),
 	),
 	fileTest(
+		[]string{
+			"foo=force_expansion; echo ${foo@Q$}",
+			"foo=force_expansion; echo ${foo@Q$x}",
+			"foo=force_expansion; echo ${foo@Q\"x\"}",
+		},
+		langErr("1:33: @ expansion operator requires a literal", LangBash|LangMirBSDKorn),
+		langErr("1:32: this expansion operator is a bash/mksh feature; tried parsing as LANG", LangPOSIX|LangZsh),
+		flipConfirm(LangMirBSDKorn, "mksh ignores anything after the operator"),
+	),
+	fileTest(
 		[]string{"foo=force_expansion; echo ${foo@'Q'}"},
 		langErr("1:33: @ expansion operator requires a literal", LangBash|LangMirBSDKorn),
 		langErr("1:32: this expansion operator is a bash/mksh feature; tried parsing as LANG", LangPOSIX|LangZsh),
