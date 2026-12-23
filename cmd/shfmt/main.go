@@ -114,7 +114,8 @@ var (
 	readBuf, writeBuf bytes.Buffer
 	color             bool
 
-	copyBuf = make([]byte, 32*1024)
+	// Linux reads at most 256 bytes of a shebang line.
+	shebangBuf [256]byte
 )
 
 func main() {
@@ -534,8 +535,7 @@ func formatPath(path string, checkShebang, obeyIgnore bool) error {
 	shebangForAuto := l == syntax.LangAuto
 	readBuf.Reset()
 	if checkShebang || shebangForAuto {
-		// Linux reads at most 256 bytes of a shebang line.
-		n, err := io.ReadAtLeast(f, copyBuf[:256], len("#!/bin/sh"))
+		n, err := io.ReadAtLeast(f, shebangBuf[:], len("#!/bin/sh"))
 		switch {
 		case !checkShebang:
 			// only wanted the shebang for LangAuto
@@ -544,14 +544,14 @@ func formatPath(path string, checkShebang, obeyIgnore bool) error {
 		case err != nil:
 			return err // some other read error
 		}
-		shebangLang := fileutil.Shebang(copyBuf[:n])
+		shebangLang := fileutil.Shebang(shebangBuf[:n])
 		if checkShebang && shebangLang == "" {
 			return nil // not a shell script
 		}
 		if shebangForAuto {
 			l = langFromShebang(shebangLang)
 		}
-		readBuf.Write(copyBuf[:n])
+		readBuf.Write(shebangBuf[:n])
 	}
 	if obeyIgnore {
 		ignore, err := ecIgnore(path, l)
@@ -571,7 +571,7 @@ func formatPath(path string, checkShebang, obeyIgnore bool) error {
 		fmt.Print("\000")
 		return nil
 	}
-	if _, err := io.CopyBuffer(&readBuf, f, copyBuf); err != nil {
+	if _, err := readBuf.ReadFrom(f); err != nil {
 		return err
 	}
 	f.Close()

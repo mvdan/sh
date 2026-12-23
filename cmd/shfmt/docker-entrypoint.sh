@@ -18,5 +18,3 @@ else
 	# else default to run the command
 	exec /bin/shfmt "${@}"
 fi
-
-exit 0
