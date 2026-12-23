@@ -223,6 +223,9 @@ language_dialect = bash
 [*_mksh.sh]
 shell_variant = mksh
 
+[*_auto.sh]
+language_dialect = auto
+
 [*_both.sh]
 # The newer spelling takes precedence.
 shell_variant = posix
@@ -265,6 +268,9 @@ minify = true
 -- otherknobs/shell_variant_bash.sh --
 array=(elem)
 -- otherknobs/shell_variant_mksh.sh --
+coprocess |&
+-- otherknobs/shell_variant_auto.sh --
+#!/bin/mksh
 coprocess |&
 -- otherknobs/shell_variant_both.sh --
 coprocess |&

@@ -483,8 +483,13 @@ func ecFind(path string, langs []string) (editorconfig.Section, error) {
 }
 
 func propsOptions(lang syntax.LangVariant, props editorconfig.Section) (_ syntax.LangVariant, validLang bool) {
-	// if language_dialect is set to a valid string, it will take precedence
-	langErr := lang.Set(propGet(props, "language_dialect", "shell_variant"))
+	// If language_dialect is set to a valid string, it will take precedence.
+	// Just like when it is unset, "auto" keeps the detected language.
+	propLang := syntax.LangAuto
+	propLang.Set(propGet(props, "language_dialect", "shell_variant"))
+	if propLang != syntax.LangAuto {
+		lang, validLang = propLang, true
+	}
 	syntax.Variant(lang)(parser)
 
 	size := uint(0)
@@ -509,7 +514,7 @@ func propsOptions(lang syntax.LangVariant, props editorconfig.Section) (_ syntax
 	// Just like the CLI flags, minify=true implies simplify=true.
 	simplify.val = minify || props.Get("simplify") == "true"
 
-	return lang, langErr == nil
+	return lang, validLang
 }
 
 // propGet returns the value of the first property which is set.
