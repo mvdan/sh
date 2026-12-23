@@ -175,12 +175,6 @@ func TestMain(m *testing.M) {
 
 	defer testenv.TestMainSetup()()
 
-	wd, err := os.Getwd()
-	if err != nil {
-		panic(err)
-	}
-	os.Setenv("GO_TEST_DIR", wd)
-
 	os.Setenv("INTERP_GLOBAL", "value")
 	os.Setenv("MULTILINE_INTERP_GLOBAL", "\nwith\nnewlines\n\n")
 
@@ -7562,7 +7556,6 @@ func TestRunnerRunConfirm(t *testing.T) {
 	for _, g := range runTests {
 		for i, c := range g.cases {
 			t.Run(runTestName(g, i), func(t *testing.T) {
-				skipIfUnsupported(t, c.in)
 				t.Parallel()
 				tdir := t.TempDir()
 				want, marker, reason := parseWant(t, c.want, tdir)

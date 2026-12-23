@@ -1671,9 +1671,7 @@ func hdocQuotedDelim(word *syntax.Word) bool {
 // in which case the parser only gives us literal parts.
 func (r *Runner) hdocWord(word *syntax.Word, quoted bool) string {
 	if quoted {
-		if lit := word.Lit(); lit != "" {
-			return lit
-		}
+		return word.Lit()
 	}
 	return r.document(word)
 }

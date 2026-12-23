@@ -40,10 +40,7 @@ func (p *testParser) next() {
 	p.rem = p.rem[1:]
 }
 
-func (p *testParser) followWord(fval string) *syntax.Word {
-	if p.eof {
-		p.errf("%s must be followed by a word", fval)
-	}
+func (p *testParser) word() *syntax.Word {
 	w := expandedWord(p.val)
 	p.next()
 	return w
@@ -57,7 +54,7 @@ func expandedWord(s string) *syntax.Word {
 
 // classicTest is like [syntax.Parser]'s testExprBinary, with "-a" and "-o"
 // in place of "&&" and "||".
-func (p *testParser) classicTest(fval string, level int) syntax.TestExpr {
+func (p *testParser) classicTest(level int) syntax.TestExpr {
 	p.depth++
 	defer func() { p.depth-- }()
 	if p.depth > maxTestNesting {
@@ -69,9 +66,9 @@ func (p *testParser) classicTest(fval string, level int) syntax.TestExpr {
 	}
 	var left syntax.TestExpr
 	if level == 2 {
-		left = p.testExprBase(fval)
+		left = p.testExprBase()
 	} else {
-		left = p.classicTest(fval, level+1)
+		left = p.classicTest(level + 1)
 	}
 	if left == nil || p.eof || p.val == ")" {
 		return left
@@ -91,16 +88,19 @@ func (p *testParser) classicTest(fval string, level int) syntax.TestExpr {
 	p.next()
 	switch b.Op {
 	case syntax.AndTest, syntax.OrTest:
-		if b.Y = p.classicTest(opStr, level); b.Y == nil {
+		if b.Y = p.classicTest(level); b.Y == nil {
 			p.errf("%s must be followed by an expression", opStr)
 		}
 	default:
-		b.Y = p.followWord(opStr)
+		if p.eof {
+			p.errf("%s must be followed by a word", opStr)
+		}
+		b.Y = p.word()
 	}
 	return b
 }
 
-func (p *testParser) testExprBase(fval string) syntax.TestExpr {
+func (p *testParser) testExprBase() syntax.TestExpr {
 	if p.eof || p.val == ")" {
 		return nil
 	}
@@ -109,19 +109,19 @@ func (p *testParser) testExprBase(fval string) syntax.TestExpr {
 	case syntax.TsNot:
 		u := &syntax.UnaryTest{Op: op}
 		p.next()
-		u.X = p.classicTest(op.String(), 2)
+		u.X = p.classicTest(2)
 		return u
 	case syntax.TsParen:
 		pe := &syntax.ParenTest{}
 		p.next()
-		pe.X = p.classicTest(op.String(), 0)
+		pe.X = p.classicTest(0)
 		if p.val != ")" {
 			p.errf("reached %s without matching '(' with ')'", p.val)
 		}
 		p.next()
 		return pe
 	case illegalTok:
-		return p.followWord(fval)
+		return p.word()
 	default:
 		u := &syntax.UnaryTest{Op: op}
 		p.next()
@@ -130,7 +130,7 @@ func (p *testParser) testExprBase(fval string) syntax.TestExpr {
 			// the operator as an argument
 			return expandedWord(op.String())
 		}
-		u.X = p.followWord(op.String())
+		u.X = p.word()
 		return u
 	}
 }

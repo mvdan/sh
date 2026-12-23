@@ -660,7 +660,7 @@ dispatch:
 			},
 		}
 		p.next()
-		expr := p.classicTest("[", 0)
+		expr := p.classicTest(0)
 		if parseErr {
 			exit.code = 2
 			return exit

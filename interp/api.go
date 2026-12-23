@@ -1110,7 +1110,7 @@ var bashOptsTable = [...]bashOpt{
 // know which option we're after at compile time. First come the shell options,
 // then the bash options.
 const (
-	// These correspond to indexes in [shellOptsTable]
+	// These correspond to indexes in [posixOptsTable]
 	optAllExport = iota
 	optErrExit
 	optErrTrace
@@ -1439,8 +1439,8 @@ func (r *Runner) subshell(background bool) *Runner {
 	if !r.didReset {
 		r.Reset()
 	}
-	// Keep in sync with the Runner type. Manually copy fields, to not copy
-	// sensitive ones like [errgroup.Group], and to do deep copies of slices.
+	// Keep in sync with the Runner type. Manually copy fields, to leave out
+	// those which must not be shared, and to do deep copies of slices.
 	r2 := &Runner{
 		Env:        r.Env,
 		runnerBase: r.runnerBase,

@@ -326,12 +326,7 @@ func (r *Runner) lookupVar(name string) expand.Variable {
 		vr.Kind, vr.Str = expand.String, strconv.Itoa(len(r.Params))
 	case "@", "*":
 		vr.Kind = expand.Indexed
-		if r.Params == nil {
-			// r.Params may be nil but positional parameters always exist
-			vr.List = []string{}
-		} else {
-			vr.List = r.Params
-		}
+		vr.List = r.Params
 	case "!":
 		if n := len(r.bgProcs); n > 0 {
 			vr.Kind, vr.Str = expand.String, r.bgProcID(&r.bgProcs[n-1])

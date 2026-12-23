@@ -38,7 +38,7 @@ func defaultAccess(ctx context.Context, path string, mode AccessMode) error {
 	return nil
 }
 
-// unTestOwnOrGrp panics. Under Unix, it implements the -O and -G unary tests,
+// unTestOwnOrGrp reports an error. Under Unix, it implements the -O and -G unary tests,
 // but under Windows, it's unclear how to implement those tests, since Windows
 // doesn't have the concept of a file owner, just ACLs, and it's unclear how
 // to map the one to the other.

@@ -53,7 +53,7 @@ func (t *tracer) stringf(f string, a ...any) {
 }
 
 // expr prints x to tracer.buf if tracer is non-nil,
-// prepending "+" if tracer.isFirstPrint is true.
+// prepending "+" if tracer.needsPlus is true.
 func (t *tracer) expr(x syntax.Node) {
 	if t == nil {
 		return
@@ -68,24 +68,15 @@ func (t *tracer) expr(x syntax.Node) {
 	}
 }
 
-// flush writes the contents of tracer.buf to the tracer.stdout.
-func (t *tracer) flush() {
-	if t == nil {
-		return
-	}
-
-	t.output.Write(t.buf.Bytes())
-	t.buf.Reset()
-}
-
-// newLineFlush is like flush, but with extra new line before tracer.buf gets flushed.
+// newLineFlush ends tracer.buf with a newline and writes it to tracer.output.
 func (t *tracer) newLineFlush() {
 	if t == nil {
 		return
 	}
 
 	t.buf.WriteString("\n")
-	t.flush()
+	t.output.Write(t.buf.Bytes())
+	t.buf.Reset()
 	// reset state
 	t.needsPlus = true
 }
