@@ -1190,29 +1190,22 @@ func TestParseHighControlRunes(t *testing.T) {
 	t.Parallel()
 	// U+0080 and U+0081 must parse as regular characters even though the
 	// lexer uses rune sentinels for "reached EOF" and "escaped newline".
-	tests := []struct {
-		in, want string // want is an error string when wantErr
-		wantErr  bool
-	}{
-		{in: "echo a\u0080b", want: "echo a\u0080b\n"},
-		{in: "echo 'a\u0080b'", want: "echo 'a\u0080b'\n"},
-		{in: "echo \"a\u0080b\"", want: "echo \"a\u0080b\"\n"},
-		{in: "echo a\u0081b", want: "echo a\u0081b\n"},
-		{in: "echo 'a\u0081b'", want: "echo 'a\u0081b'\n"},
-		{in: "echo \"a\u0081b\"", want: "echo \"a\u0081b\"\n"},
+	tests := []string{
+		"echo a\u0080b",
+		"echo 'a\u0080b'",
+		"echo \"a\u0080b\"",
+		"echo a\u0081b",
+		"echo 'a\u0081b'",
+		"echo \"a\u0081b\"",
 	}
 	p := NewParser()
 	printer := NewPrinter()
-	for _, tc := range tests {
-		f, err := p.Parse(strings.NewReader(tc.in), "")
-		if tc.wantErr {
-			qt.Assert(t, qt.ErrorMatches(err, regexp.QuoteMeta(tc.want)), qt.Commentf("input: %q", tc.in))
-			continue
-		}
-		qt.Assert(t, qt.IsNil(err), qt.Commentf("input: %q", tc.in))
+	for _, in := range tests {
+		f, err := p.Parse(strings.NewReader(in), "")
+		qt.Assert(t, qt.IsNil(err), qt.Commentf("input: %q", in))
 		var sb strings.Builder
 		qt.Assert(t, qt.IsNil(printer.Print(&sb, f)))
-		qt.Check(t, qt.Equals(sb.String(), tc.want), qt.Commentf("input: %q", tc.in))
+		qt.Check(t, qt.Equals(sb.String(), in+"\n"), qt.Commentf("input: %q", in))
 	}
 }
 

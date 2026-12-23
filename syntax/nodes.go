@@ -273,7 +273,8 @@ func (s *Stmt) End() Pos {
 //
 // These are [*CallExpr], [*IfClause], [*WhileClause], [*ForClause], [*RepeatClause],
 // [*CaseClause], [*Block], [*TryClause], [*Subshell], [*BinaryCmd], [*FuncDecl],
-// [*ArithmCmd], [*TestClause], [*DeclClause], [*LetClause], [*TimeClause], and [*CoprocClause].
+// [*ArithmCmd], [*TestClause], [*DeclClause], [*LetClause], [*TimeClause], [*CoprocClause],
+// and [*TestDecl].
 type Command interface {
 	Node
 	commandNode()
@@ -673,7 +674,7 @@ func (w *Word) Lit() string {
 // WordPart represents all nodes that can form part of a word.
 //
 // These are [*Lit], [*SglQuoted], [*DblQuoted], [*ParamExp], [*CmdSubst], [*ArithmExp],
-// [*ProcSubst], and [*ExtGlob].
+// [*ProcSubst], [*ExtGlob], and [*BraceExp].
 type WordPart interface {
 	Node
 	wordPartNode()
@@ -1062,8 +1063,7 @@ type BinaryTest struct {
 func (b *BinaryTest) Pos() Pos { return b.X.Pos() }
 func (b *BinaryTest) End() Pos { return b.Y.End() }
 
-// UnaryTest represents a unary test expression. The unary operator may come
-// before or after the sub-expression.
+// UnaryTest represents a unary test expression.
 type UnaryTest struct {
 	OpPos Pos
 	Op    UnTestOperator

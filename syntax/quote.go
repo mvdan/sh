@@ -84,7 +84,6 @@ func Quote(s string, lang LangVariant) (string, error) {
 	if nonPrintable {
 		b.WriteString("$'")
 		lastRequoteIfHex := false
-		offs := 0
 		for rem := s; len(rem) > 0; {
 			nextRequoteIfHex := false
 			r, size := utf8.DecodeRuneInString(rem)
@@ -136,7 +135,6 @@ func Quote(s string, lang LangVariant) (string, error) {
 			}
 			rem = rem[size:]
 			lastRequoteIfHex = nextRequoteIfHex
-			offs += size
 		}
 		b.WriteString("'")
 		return b.String(), nil

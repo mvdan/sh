@@ -310,9 +310,6 @@ func (s *braceSplitter) sequence(open, close int) *BraceExp {
 // which only checks the start of each term around the first "..".
 func (s *braceSplitter) looseSequence(open, close int) bool {
 	d := s.toks[open].dotsAt
-	if d >= close {
-		return false
-	}
 	start, end := s.span(open, close)
 	lhs, rhs := s.text[start:s.toks[d].off], s.text[s.toks[d].off+2:end]
 	if len(lhs) == 0 || len(rhs) == 0 {

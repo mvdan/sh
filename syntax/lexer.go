@@ -26,16 +26,6 @@ func regOps(r rune) bool {
 	return false
 }
 
-// tokenize these inside parameter expansions
-func paramOps(r rune) bool {
-	switch r {
-	case '}', '#', '!', ':', '-', '+', '=', '?', '%', '[', ']', '/', '^',
-		',', '@', '*':
-		return true
-	}
-	return false
-}
-
 // tokenize these inside arithmetic expansions
 func arithmOps(r rune) bool {
 	switch r {
@@ -449,7 +439,7 @@ skipSpace:
 		p.tok = p.regToken(r)
 	case p.quote&allArithmExpr != 0 && arithmOps(r):
 		p.tok = p.arithmToken(r)
-	case p.quote&allParamExp != 0 && paramOps(r):
+	case p.quote&allParamExp != 0 && (r == '}' || r == '@'):
 		p.tok = p.paramToken(r)
 	case p.quote == testExprRegexp:
 		if p.wordCont && p.spaced {
@@ -535,9 +525,6 @@ func (p *Parser) peekAt(i int) int {
 
 // atStopWord reports whether [Parser.stopAt] starts at r.
 func (p *Parser) atStopWord(r rune) bool {
-	if r > utf8.MaxRune {
-		return false // runeEOF or escNewl
-	}
 	var buf [utf8.UTFMax]byte
 	rest, ok := bytes.CutPrefix(p.stopAt, utf8.AppendRune(buf[:0], r))
 	return ok && p.peekHasPrefix(rest)
@@ -854,7 +841,6 @@ func (p *Parser) dollarToken() token {
 		return dollBrace
 	case '[':
 		if !p.lang.in(langBashLike) {
-			// latter to not tokenise ${$[@]} as $[
 			break
 		}
 		p.rune()
@@ -1267,12 +1253,7 @@ loop:
 			if p.quote&allArithmExpr != 0 {
 				break loop
 			}
-		case '[', ']':
-			if p.lang.in(langBashLike|LangMirBSDKorn|LangZsh) && p.quote&allArithmExpr != 0 {
-				break loop
-			}
-			fallthrough
-		case '+', '-', ' ', '\t', ';', '&', '>', '<', '|', '(', ')', '\n', '\r':
+		case '[', ']', '+', '-', ' ', '\t', ';', '&', '>', '<', '|', '(', ')', '\n', '\r':
 			if p.quote&allKeepSpaces == 0 {
 				break loop
 			}
@@ -1723,7 +1704,6 @@ func (p *Parser) advanceLitRe(r rune) {
 			return
 		case runeEOF:
 			p.tok, p.val = _LitWord, p.endLit()
-			p.quote = noState
 			return
 		}
 	}

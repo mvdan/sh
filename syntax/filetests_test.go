@@ -5,6 +5,7 @@ package syntax
 
 import (
 	"fmt"
+	"math/bits"
 	"reflect"
 	"slices"
 	"strings"
@@ -162,6 +163,11 @@ var (
 	flipConfirmUnclosedHeredoc = flipConfirm(LangPOSIX, "yash rejects a heredoc not closed by the end of input, which POSIX only recommends treating as a redirection error")
 	flipConfirmSelectCmd       = flipConfirm(LangPOSIX, "yash runs `select` as a command")
 )
+
+// index is the position of a single language in [fileTestCase.byLangIndex].
+func (l LangVariant) index() int {
+	return bits.TrailingZeros32(uint32(l))
+}
 
 func (c *fileTestCase) setForLangs(val any, langSets ...LangVariant) {
 	// The parameter is a slice to allow omitting the argument.

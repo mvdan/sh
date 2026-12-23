@@ -144,16 +144,7 @@ func (p *Printer) Print(w io.Writer, node Node) error {
 
 	// TODO: consider adding a raw mode to skip the tab writer, much like in
 	// go/printer.
-	twmode := tabwriter.DiscardEmptyColumns | tabwriter.StripEscape
-	tabwidth := 8
-	if p.indentSpaces == 0 {
-		// indenting with tabs
-		twmode |= tabwriter.TabIndent
-	} else {
-		// indenting with spaces
-		tabwidth = int(p.indentSpaces)
-	}
-	p.tabWriter.Init(w, 0, tabwidth, 1, ' ', twmode)
+	p.tabWriter.Init(w, 0, 0, 1, ' ', tabwriter.StripEscape)
 	w = p.tabWriter
 
 	if p.keepPadding {
@@ -357,7 +348,7 @@ type Printer struct {
 
 	wantSpace wantSpaceState // whether space is required or has been written
 
-	wantNewline bool // newline is wanted for pretty-printing; ignored by singleLine; ignored by singleLine
+	wantNewline bool // newline is wanted for pretty-printing; ignored by singleLine
 	mustNewline bool // newline is required to keep shell syntax valid
 	wroteSemi   bool // the last token written, such as ';' or ';;', ends a statement
 
@@ -558,15 +549,14 @@ type levelInc struct {
 }
 
 func (p *Printer) incLevel() {
-	var inc levelInc
-	if p.level <= p.lastLevel || len(p.levelIncs) == 0 {
+	inc := levelInc{inc: true}
+	if p.level <= p.lastLevel {
 		p.level++
-		inc.inc = true
-	} else if last := &p.levelIncs[len(p.levelIncs)-1]; last.inc {
+	} else {
 		// No line was indented at the current level yet,
 		// so share the increment rather than indenting twice.
-		last.inc = false
-		inc = levelInc{inc: true, borrowed: true}
+		p.levelIncs[len(p.levelIncs)-1].inc = false
+		inc.borrowed = true
 	}
 	p.levelIncs = append(p.levelIncs, inc)
 }
@@ -592,8 +582,8 @@ func (p *Printer) decLevel() {
 // starting a new line, so that they line up with their compound command,
 // as with "esac" in "foo=$(case bar in baz) ;;\nesac)".
 func (p *Printer) dedentUnused() {
-	if n := len(p.levelIncs); n > 0 && p.levelIncs[n-1].inc && p.lastLevel < p.level {
-		p.levelIncs[n-1].inc = false
+	if p.lastLevel < p.level {
+		p.levelIncs[len(p.levelIncs)-1].inc = false
 		p.level--
 	}
 }
@@ -729,7 +719,6 @@ func (p *Printer) flushHeredocs() {
 		} else if r.Hdoc != nil { // ended by EOF or a closing backquote
 			p.advanceLine(r.Hdoc.End().Line())
 		}
-		p.wantSpace = spaceNotRequired
 	}
 	p.level = newLevel
 	p.pendingComments = coms
@@ -954,7 +943,6 @@ func (p *Printer) flushComments() {
 		p.advanceLine(cline)
 		p.w.WriteByte('#')
 		p.writeLit(strings.TrimRightFunc(c.Text, unicode.IsSpace))
-		p.wantNewline = true
 		p.mustNewline = true
 	}
 	p.pendingComments = nil
@@ -966,7 +954,6 @@ func (p *Printer) comments(comments ...Comment) {
 			if fileutil.Shebang([]byte("#"+c.Text)) != "" && c.Hash.Col() == 1 && c.Hash.Line() == 1 {
 				p.writeLit(strings.TrimRightFunc("#"+c.Text, unicode.IsSpace))
 				p.w.WriteString("\n")
-				p.line++
 			}
 		}
 		return
@@ -1024,7 +1011,6 @@ func (p *Printer) wordPart(wp, next WordPart) {
 		p.w.WriteByte('\'')
 		p.writeLit(wp.Value)
 		p.w.WriteByte('\'')
-		p.advanceLine(wp.End().Line())
 	case *DblQuoted:
 		p.dblQuoted(wp)
 	case *CmdSubst:
@@ -1749,7 +1735,7 @@ func (p *Printer) stmt(s *Stmt) {
 			p.pendingHdocs = append(p.pendingHdocs, r)
 		}
 	}
-	sep := s.Semicolon.IsValid() && s.Semicolon.Line() > p.line && !p.singleLine
+	sep := s.Semicolon.Line() > p.line && !p.singleLine
 	if sep || s.Background || s.Coprocess || s.Disown {
 		if sep {
 			p.bslashNewl()
@@ -1845,7 +1831,7 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 			// to avoid the ambiguity between `((` and `( (`.
 			// Breaking the line drops the space.
 			p.wantSpace = spaceRequired
-			if p.minify && !p.singleLine &&
+			if p.minify &&
 				(cmd.Lparen.Line() != stmts[0].Pos().Line() || len(stmts) > 1) {
 				p.wantSpace = spaceNotRequired
 				p.mustNewline = true
@@ -1919,7 +1905,6 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 				}
 				p.spacedToken(cmd.Op.String(), cmd.OpPos)
 				if len(lead) > 0 {
-					p.wantSpace = spaceNotRequired
 					p.newline(cmd.Y.Pos())
 					p.comments(lead...)
 					p.newline(Pos{})
@@ -1965,7 +1950,7 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 				// below only does so for funcNextLine.
 				p.wantNewline = true
 			}
-		} else if !cmd.Parens || !p.minify {
+		} else if !p.minify {
 			p.space()
 		}
 		p.advanceLine(cmd.Body.Pos().Line())
@@ -2013,9 +1998,7 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 			p.casePatternJoin(ci.Patterns)
 			p.w.WriteByte(')')
 			// zsh reads "(esac)foo" as a single pattern.
-			if !p.minify || lparen {
-				p.wantSpace = spaceRequired
-			} else {
+			if p.minify && !lparen {
 				p.wantSpace = spaceNotRequired
 			}
 
@@ -2171,7 +2154,7 @@ func (p *Printer) ifClause(ic *IfClause, elif bool) {
 func (p *Printer) stmtList(stmts []*Stmt, last []Comment) {
 	sep := p.wantNewline || (len(stmts) > 0 && stmts[0].Pos().Line() > p.line)
 	for i, s := range stmts {
-		if i > 0 && p.singleLine && p.wantNewline && !p.wroteSemi {
+		if i > 0 && p.singleLine && !p.wroteSemi {
 			// In singleLine mode, ensure we use semicolons between
 			// statements.
 			p.w.WriteByte(';')

@@ -35,7 +35,7 @@ const (
 	// LangBash corresponds to the GNU Bash language, as described in its
 	// manual at https://www.gnu.org/software/bash/manual/bash.html.
 	//
-	// We currently follow Bash version 5.2.
+	// We currently follow Bash version 5.3.
 	//
 	// Its string representation is "bash".
 	LangBash LangVariant = 1 << iota
@@ -81,8 +81,7 @@ const (
 	// Its string representation is "zsh".
 	LangZsh
 
-	// langResolvedVariantsCount is the number of variants declared above,
-	// that is, langResolvedVariants.count() as a constant.
+	// langResolvedVariantsCount is the number of variants declared above.
 	langResolvedVariantsCount = iota
 
 	// LangAuto corresponds to automatic language detection,
@@ -162,14 +161,6 @@ func (l *LangVariant) Set(s string) error {
 
 func (l LangVariant) in(l2 LangVariant) bool {
 	return l&l2 == l
-}
-
-func (l LangVariant) count() int {
-	return bits.OnesCount32(uint32(l))
-}
-
-func (l LangVariant) index() int {
-	return bits.TrailingZeros32(uint32(l))
 }
 
 func (l LangVariant) bits() iter.Seq[LangVariant] {
@@ -1830,7 +1821,7 @@ zshPrefixLoop:
 		p.checkLang(p.nextPos(), langBashLike|LangMirBSDKorn|LangZsh, "arrays")
 		// In zsh some of these like ${@[-1]} or ${*[1,3]} work,
 		// so we don't do this sort of check at all.
-		if !p.lang.in(LangZsh) && pe.Param != nil && !ValidName(pe.Param.Value) {
+		if !p.lang.in(LangZsh) && !ValidName(pe.Param.Value) {
 			p.posErr(p.nextPos(), "cannot index a special parameter name")
 		}
 		p.pos = p.nextPos()

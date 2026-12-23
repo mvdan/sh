@@ -168,7 +168,6 @@ parts:
 				if escaped {
 					continue parts
 				}
-				escaped = false
 			}
 			sb.WriteRune(r)
 		}
