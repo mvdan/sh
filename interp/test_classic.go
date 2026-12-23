@@ -23,11 +23,14 @@ type testParser struct {
 
 	depth int
 
-	err func(err error)
+	err error // the first error, which stops the parsing
 }
 
 func (p *testParser) errf(format string, a ...any) {
-	p.err(fmt.Errorf(format, a...))
+	if p.err == nil {
+		p.err = fmt.Errorf(format, a...)
+	}
+	p.eof = true
 }
 
 func (p *testParser) next() {
@@ -59,9 +62,6 @@ func (p *testParser) classicTest(level int) syntax.TestExpr {
 	defer func() { p.depth-- }()
 	if p.depth > maxTestNesting {
 		p.errf("nesting is deeper than %d levels", maxTestNesting)
-		// Stop parsing, ignoring any further errors caused by doing so.
-		p.eof, p.val, p.rem = true, "", nil
-		p.err = func(error) {}
 		return nil
 	}
 	var left syntax.TestExpr
@@ -92,6 +92,9 @@ func (p *testParser) classicTest(level int) syntax.TestExpr {
 			p.errf("%s must be followed by an expression", opStr)
 		}
 	default:
+		if _, ok := left.(*syntax.Word); !ok {
+			p.errf("%s must follow a word", opStr)
+		}
 		if p.eof {
 			p.errf("%s must be followed by a word", opStr)
 		}

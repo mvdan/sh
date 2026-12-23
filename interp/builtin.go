@@ -651,19 +651,11 @@ dispatch:
 				return failf(2, "%v: %s: unary operator expected\n", pos, args[0])
 			}
 		}
-		parseErr := false
-		p := testParser{
-			rem: args,
-			err: func(err error) {
-				r.errf("%v: %v\n", pos, err)
-				parseErr = true
-			},
-		}
+		p := testParser{rem: args}
 		p.next()
 		expr := p.classicTest(0)
-		if parseErr {
-			exit.code = 2
-			return exit
+		if p.err != nil {
+			return failf(2, "%v: %v\n", pos, p.err)
 		}
 		exit.oneIf(r.bashTest(ctx, expr, true) == "")
 	case "exec":
