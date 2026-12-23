@@ -253,7 +253,7 @@ func jsonTypeName(enc any) string {
 	case map[string]any:
 		return "object"
 	default:
-		return fmt.Sprintf("%T", enc)
+		panic(fmt.Sprintf("unexpected JSON value type %T", enc))
 	}
 }
 
@@ -437,15 +437,13 @@ func decodeValue(val reflect.Value, enc any) error {
 		default:
 			return fmt.Errorf("cannot decode JSON number into %s", val.Type())
 		}
-	default:
-		// Note that a JSON null leaves the destination as its zero value.
-		if enc != nil {
-			encVal := reflect.ValueOf(enc)
-			if !encVal.Type().AssignableTo(val.Type()) {
-				return fmt.Errorf("cannot decode JSON %s into %s", jsonTypeName(enc), val.Type())
-			}
-			val.Set(encVal)
+	case bool:
+		if val.Kind() != reflect.Bool {
+			return fmt.Errorf("cannot decode JSON boolean into %s", val.Type())
 		}
+		val.SetBool(enc)
+	case nil:
+		// A JSON null leaves the destination as its zero value.
 	}
 	return nil
 }
