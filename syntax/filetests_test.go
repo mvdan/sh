@@ -3083,6 +3083,19 @@ var fileTestsSubstitutions = []fileTestCase{
 		)))),
 	),
 	fileTest(
+		[]string{"`echo a\\`b\\``"},
+		printsAs("$(echo a $(b))"), // the escaped backquote splits the word
+		langFile(cmdSubst(stmt(call(
+			litWord("echo"),
+			litWord("a"),
+			word(cmdSubst(litStmt("b"))),
+		))), LangBash|LangMirBSDKorn|LangPOSIX),
+		langFile(cmdSubst(stmt(call(
+			litWord("echo"),
+			word(lit("a"), cmdSubst(litStmt("b"))),
+		))), LangZsh),
+	),
+	fileTest(
 		[]string{
 			"$($(foo bar))",
 			"`\\`foo bar\\``",
