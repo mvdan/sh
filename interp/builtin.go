@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -1182,7 +1183,11 @@ dispatch:
 		}
 
 		vr := expand.Variable{Set: true, Kind: expand.Indexed}
-		scanner := bufio.NewScanner(r.stdin)
+		var stdin io.Reader = r.stdin
+		if r.stdin == nil {
+			stdin = strings.NewReader("") // like Bash, a closed stdin has no lines
+		}
+		scanner := bufio.NewScanner(stdin)
 		scanner.Split(mapfileSplit(delim[0], dropDelim))
 		size := 0
 		for scanner.Scan() {

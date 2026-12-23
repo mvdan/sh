@@ -1542,6 +1542,10 @@ var runTests = []runTestGroup{
 			"declare -a a=()\n",
 		},
 		{
+			`a=(x y); mapfile a <&-; echo $?; declare -p a`,
+			"0\ndeclare -a a=()\n",
+		},
+		{
 			`declare -p nonexistent 2>/dev/null; echo "exit: $?"`,
 			"exit: 1\n",
 		},
