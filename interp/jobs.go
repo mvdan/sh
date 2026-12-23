@@ -155,6 +155,11 @@ func (r *Runner) jobsBuiltin(args []string) exitStatus {
 		jobs, exit = r.findJobs("jobs", specs)
 	}
 	for _, bg := range jobs {
+		if bg.hidden { // found by its process ID, or listed twice
+			r.errf("jobs: %s: no such job\n", r.bgProcID(bg))
+			exit.code = 1
+			continue
+		}
 		done := isDone(bg.done)
 		if form == "-p" {
 			r.outf("%s\n", r.bgProcID(bg))
