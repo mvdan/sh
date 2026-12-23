@@ -3101,6 +3101,11 @@ var fileTestsSubstitutions = []fileTestCase{
 			word(cmdSubst(litStmt("foo", "bar"))),
 		)))),
 	),
+	fileTest(
+		[]string{"`case a in b) c; esac`"},
+		langErr("1:2: `case` statement must end with `esac`"),
+		flipConfirm(langResolvedVariants, "a backquote ends the word before it, like any other token"),
+	),
 	// In a backquote command substitution within double quotes,
 	// backslashes escape double quotes as well. See issue #1083.
 	fileTest(
