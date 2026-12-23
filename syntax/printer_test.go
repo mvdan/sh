@@ -2600,7 +2600,7 @@ func TestPrintReuse(t *testing.T) {
 	// The semicolon ending the first statement must not carry over.
 	got, err = strPrint(printer, f.Stmts[1].Cmd)
 	qt.Assert(t, qt.IsNil(err))
-	qt.Assert(t, qt.Equals(got, "for x in a do b; done")) // lacks a semicolon
+	qt.Assert(t, qt.Equals(got, "for x in a; do b; done"))
 }
 
 func TestKeepPaddingRepeated(t *testing.T) {
