@@ -787,7 +787,6 @@ const (
 	runeByRune
 
 	subCmd
-	subCmdBckquo
 	// subCmdBraces is like subCmd, but for `${ stmts;}` and `${|stmts;}`,
 	// whose bodies end at a word beginning with `}`.
 	subCmdBraces
@@ -821,7 +820,7 @@ const (
 
 	allKeepSpaces = runeByRune | paramExpRepl | dblQuotes | hdocBody |
 		hdocBodyTabs | allParamExpExp | zshSubscript | extGlobPattern
-	allRegTokens = noState | subCmd | subCmdBckquo | subCmdBraces |
+	allRegTokens = noState | subCmd | subCmdBraces |
 		hdocWord | switchCase | arrayElems | testExpr
 	allArithmExpr = arithmExpr | arithmExprLet |
 		paramExpArithm | paramExpSlice
@@ -1552,7 +1551,7 @@ func (p *Parser) wordPart() WordPart {
 		}
 		p.ensureNoNested(p.pos)
 		cs := &CmdSubst{Left: p.pos, Backquotes: true}
-		old := p.preNested(subCmdBckquo)
+		old := p.preNested(noState)
 		p.openBquotes++
 		if old.quote == dblQuotes {
 			p.openBquoteDbls++
