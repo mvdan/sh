@@ -122,6 +122,9 @@ var simplifyTests = [...]simplifyTest{
 	noSimple(`"fo\\'o"`),
 	noSimple(`"fo\no"`),
 	{`"fo\$o"`, `'fo$o'`},
+	// Dollar single quotes give backslashes a meaning, and are not translated.
+	{`$"fo\\no"`, `$'fo\no'`}, // turns the backslash and "n" into a newline
+	{`$"fo\$o"`, `$'fo$o'`},   // loses the translation
 	{`"fo\"o"`, `'fo"o'`},
 	{"\"fo\\`o\"", "'fo`o'"},
 	noSimple(`fo"o"bar`),
