@@ -171,14 +171,6 @@ func (sl *stringLexer) next() rune {
 	return c
 }
 
-func (sl *stringLexer) last() rune {
-	if sl.i < 2 {
-		return '\x00'
-	}
-	c, _ := utf8.DecodeLastRuneInString(sl.s[:sl.i-1])
-	return c
-}
-
 func (sl *stringLexer) peekNext() rune {
 	if sl.i >= len(sl.s) {
 		return '\x00'
@@ -261,7 +253,7 @@ func regexpNext(sb *strings.Builder, sl *stringLexer, mode Mode) error {
 			break
 		}
 		// "**" only acts as globstar if it is alone as a path element.
-		singleBefore := sl.i == 1 || sl.last() == '/'
+		singleBefore := sl.i == 1 || sl.s[sl.i-2] == '/'
 		if sl.peekNext() == '*' {
 			sl.i++
 			singleAfter := sl.i == len(sl.s) || sl.peekNext() == '/'
@@ -321,8 +313,7 @@ func regexpNext(sb *strings.Builder, sl *stringLexer, mode Mode) error {
 		var bsb strings.Builder
 		bsb.WriteByte('[')
 		hasSlash := false
-		var deferredErr error // reported only if the bracket expression closes
-		var classErr error    // reported even if the bracket is unmatched
+		var classErr error
 		// Like Bash, an unmatched "[" is a literal; emit it and reparse
 		// the rest of the pattern.
 		literalBracket := func() error {
@@ -388,8 +379,8 @@ func regexpNext(sb *strings.Builder, sl *stringLexer, mode Mode) error {
 					sb.WriteString(regexp.QuoteMeta(string([]rune(sl.s[lit-1 : sl.i]))))
 					return nil
 				}
-				if deferredErr != nil {
-					return deferredErr
+				if classErr != nil {
+					return classErr
 				}
 				bsb.WriteByte(']')
 				// Reject reversed ranges like "z-a", the only errors left;
@@ -402,13 +393,8 @@ func regexpNext(sb *strings.Builder, sl *stringLexer, mode Mode) error {
 			case '[':
 				rest := sl.peekRest()
 				n, err := charClass(rest)
-				if err != nil {
-					if classErr == nil {
-						classErr = &SyntaxError{msg: "invalid bracket expression", err: err}
-					}
-					if deferredErr == nil {
-						deferredErr = classErr
-					}
+				if err != nil && classErr == nil {
+					classErr = &SyntaxError{msg: "invalid bracket expression", err: err}
 				}
 				if n > 0 {
 					bsb.WriteByte('[')
