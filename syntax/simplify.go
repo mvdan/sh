@@ -144,7 +144,7 @@ func (s *simplifier) simplifyWord(wps []WordPart) []WordPart {
 parts:
 	for i, wp := range wps {
 		dq, _ := wp.(*DblQuoted)
-		if dq == nil || len(dq.Parts) != 1 {
+		if dq == nil || dq.Dollar || len(dq.Parts) != 1 {
 			break
 		}
 		lit, _ := dq.Parts[0].(*Lit)
@@ -177,10 +177,9 @@ parts:
 		}
 		s.modified = true
 		wps[i] = &SglQuoted{
-			Left:   dq.Pos(),
-			Right:  dq.End(),
-			Dollar: dq.Dollar,
-			Value:  newVal,
+			Left:  dq.Pos(),
+			Right: dq.End(),
+			Value: newVal,
 		}
 	}
 	return wps
