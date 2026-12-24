@@ -628,11 +628,8 @@ func (e *expander) fieldJoin(parts []fieldPart) (string, error) {
 			return "", errTooLarge
 		}
 	}
-	switch len(parts) {
-	case 0:
-		return "", nil
-	case 1: // short-cut without a string copy
-		return parts[0].val, nil
+	if len(parts) == 1 {
+		return parts[0].val, nil // short-cut without a string copy
 	}
 	sb := e.strBuilder()
 	for _, part := range parts {
@@ -674,11 +671,7 @@ func (e *expander) escapedGlobField(ps internal.Paths, parts []fieldPart) (root 
 			sb.WriteString(s)
 		}
 	}
-	pat := sb.String()
-	if !e.hasMeta(pat) {
-		return "", nil, false
-	}
-	elems = strings.Split(pat, "/")
+	elems = strings.Split(sb.String(), "/")
 	if len(elems) > 1 {
 		if r := internal.UnescapeMeta(elems[0]) + sep; ps.IsAbs(r) {
 			root, elems = r, elems[1:]
