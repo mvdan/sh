@@ -3743,7 +3743,8 @@ func (p *Parser) funcDecl(s *Stmt, pos Pos, long, withParens bool, names ...*Lit
 		fd.Names = names
 	}
 	p.got(_Newl)
-	if p.tok == _LitWord && p.val == "!" {
+	negated := p.tok == _LitWord && p.val == "!"
+	if negated {
 		// mksh accepts `foo() ! bar`, and zsh `function foo() ! bar`.
 		langs := LangMirBSDKorn
 		if long {
@@ -3751,11 +3752,19 @@ func (p *Parser) funcDecl(s *Stmt, pos Pos, long, withParens bool, names ...*Lit
 		}
 		p.checkLang(p.pos, langs, "negated function bodies")
 	}
-	// Check the body's first token, as the statement may continue
-	// with operators, as in `f() { :; } && echo`.
 	compound := isBashCompound(p.tok, p.val)
 	block := p.tok == _LitWord && p.val == "{"
-	if fd.Body = p.getStmt(false, false); fd.Body == nil {
+	if negated {
+		// The negation covers a list in zsh, and a pipeline in mksh.
+		fd.Body = p.getStmt(false, !p.lang.in(LangZsh))
+	} else {
+		// Any operator which follows, as in `f() { :; } && echo`,
+		// applies to the declaration rather than to its body.
+		p.enterNode()
+		fd.Body = p.gotStmtPipe(p.newStmt(p.pos), true)
+		p.leaveNode()
+	}
+	if fd.Body == nil {
 		p.followErr(fd.Pos(), "foo()", noQuote("a statement"))
 	} else if tc, ok := fd.Body.Cmd.(*TryClause); ok {
 		// Zsh only allows `always` after a block which is a statement by itself.

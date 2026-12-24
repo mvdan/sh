@@ -2144,8 +2144,8 @@ var runTests = []runTestGroup{
 		},
 	}},
 	{"func", []runTest{
-		{"f() { echo a; } && echo b; echo c; f", "c\na\nb\n #IGNORE the operator is parsed as part of the function body"},
-		{"fn1() { echo a; } | cat; type fn1 >/dev/null 2>&1 || echo undefined", " #IGNORE the operator is parsed as part of the function body"},
+		{"f() { echo a; } && echo b; echo c; f", "b\nc\na\n"},
+		{"fn1() { echo a; } | cat; type fn1 >/dev/null 2>&1 || echo undefined", "undefined\n"},
 		{
 			"foo() { echo bar; }; foo",
 			"bar\n",

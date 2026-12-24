@@ -10264,28 +10264,28 @@ var fileTestsFunctions = []fileTestCase{
 	),
 	fileTest(
 		[]string{"function foo() { a; } && b"},
-		langFile(&FuncDecl{
-			RsrvWord: true,
-			Parens:   true,
-			Name:     lit("foo"),
-			Body: stmt(&BinaryCmd{
-				Op: AndStmt,
-				X:  stmt(block(litStmt("a"))),
-				Y:  litStmt("b"),
+		langFile(&BinaryCmd{
+			Op: AndStmt,
+			X: stmt(&FuncDecl{
+				RsrvWord: true,
+				Parens:   true,
+				Name:     lit("foo"),
+				Body:     stmt(block(litStmt("a"))),
 			}),
+			Y: litStmt("b"),
 		}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `function` declarations are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
 		[]string{"foo() { a; } | b"},
-		langFile(&FuncDecl{
-			Parens: true,
-			Name:   lit("foo"),
-			Body: stmt(&BinaryCmd{
-				Op: Pipe,
-				X:  stmt(block(litStmt("a"))),
-				Y:  litStmt("b"),
+		langFile(&BinaryCmd{
+			Op: Pipe,
+			X: stmt(&FuncDecl{
+				Parens: true,
+				Name:   lit("foo"),
+				Body:   stmt(block(litStmt("a"))),
 			}),
+			Y: litStmt("b"),
 		}),
 	),
 	// Bash and POSIX require a function body to be a compound command,
@@ -10343,12 +10343,7 @@ var fileTestsFunctions = []fileTestCase{
 			Body:   litStmt("coproc", "x"),
 		}, LangMirBSDKorn),
 		langErr("1:7: non-compound function bodies are a mksh/zsh feature; tried parsing as LANG", LangBash|LangPOSIX),
-		langFile(&FuncDecl{
-			Parens: true,
-			Name:   lit("foo"),
-			Body:   stmt(&CoprocClause{Stmt: litStmt("x")}),
-		}, LangZsh),
-		flipConfirm(LangZsh, "zsh does not allow `coproc` as a function body"),
+		langErr("1:7: `coproc` can only be used to start a pipeline", LangZsh),
 	),
 	fileTest(
 		[]string{"function foo() echo hi"},
@@ -10384,17 +10379,18 @@ var fileTestsFunctions = []fileTestCase{
 		langErr("1:16: negated function bodies are a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
 		langErr("1:1: `function` declarations are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
-	// The same applies to a body which is a list with `&&` or `||`.
+	// An operator after a negated body applies to the declaration in mksh,
+	// like with any other body, but it is part of the body in zsh.
 	fileTest(
 		[]string{"foo() ! bar && baz"},
-		langFile(&FuncDecl{
-			Parens: true,
-			Name:   lit("foo"),
-			Body: stmt(&BinaryCmd{
-				Op: AndStmt,
-				X:  &Stmt{Negated: true, Cmd: litCall("bar")},
-				Y:  litStmt("baz"),
+		langFile(&BinaryCmd{
+			Op: AndStmt,
+			X: stmt(&FuncDecl{
+				Parens: true,
+				Name:   lit("foo"),
+				Body:   &Stmt{Negated: true, Cmd: litCall("bar")},
 			}),
+			Y: litStmt("baz"),
 		}, LangMirBSDKorn),
 		langErr("1:7: negated function bodies are a mksh feature; tried parsing as LANG", LangPOSIX|LangBash|LangZsh),
 	),
