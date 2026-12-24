@@ -718,6 +718,13 @@ var printTables = []printTable{
 		samePrint("if foo &&\n\tbar\nthen\n\tbar\nfi"),
 		samePrint("if foo &&\n\tbar; then\n\tbar\nfi"),
 		samePrint("if a; then\n\tb\nelif c &&\n\td\nthen\n\te\nfi"),
+		// Joined lines do not make a condition span multiple lines.
+		{"if [[ a \\\n== b ]]\nthen\n\tfoo\nfi", "if [[ a == b ]]; then\n\tfoo\nfi"},
+		{"while a()\n{ b; }\ndo\n\tfoo\ndone", "while a() { b; }; do\n\tfoo\ndone"},
+		{"if [[ '\f' \\\n== b ]]\nthen\n\tfoo\nfi", "if [[ '\f' == b ]]; then\n\tfoo\nfi"},
+		// Lines which we break ourselves do.
+		{"if { a; b; }\nthen\n\tfoo\nfi", "if {\n\ta\n\tb\n}\nthen\n\tfoo\nfi"},
+		samePrint("cat <<-EOF\n\t$(if foo &&\n\t\tbar\n\tthen\n\t\tbar\n\tfi)\nEOF"),
 		samePrint("while foo &&\n\tbar\ndo\n\tbar\ndone"),
 		samePrint("until foo &&\n\tbar\ndo\n\tbar\ndone"),
 		samePrint("for i in a b \\\n\tc\ndo\n\td\ndone"),

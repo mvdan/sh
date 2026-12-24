@@ -145,11 +145,7 @@ func (p *Printer) Print(w io.Writer, node Node) error {
 	p.tabWriter.Init(w, 0, 0, 1, ' ', tabwriter.StripEscape)
 	w = p.tabWriter
 
-	if p.keepPadding {
-		p.w = &p.cols
-	} else {
-		p.w = &p.buf
-	}
+	p.w = &p.cols
 	p.w.Reset(w)
 	switch node := node.(type) {
 	case *File:
@@ -187,6 +183,7 @@ type bufWriter interface {
 	WriteByte(byte) error
 	Reset(io.Writer)
 	Flush() error
+	lineBreaks() int
 }
 
 type colCounter struct {
@@ -194,7 +191,11 @@ type colCounter struct {
 	column    int
 	lineStart bool
 	escaped   bool // within a tabwriter escape sequence
+	breaks    int
 }
+
+// lineBreaks returns the number of line breaks printed so far.
+func (c *colCounter) lineBreaks() int { return c.breaks }
 
 func (c *colCounter) addByte(b byte) {
 	switch b {
@@ -203,6 +204,7 @@ func (c *colCounter) addByte(b byte) {
 			c.lineStart = false // literal content, not a line break
 			break
 		}
+		c.breaks++
 		c.column = 0
 		c.lineStart = true
 	case tabwriter.Escape:
@@ -237,6 +239,7 @@ func (c *colCounter) Reset(w io.Writer) {
 	c.column = 1
 	c.lineStart = true
 	c.escaped = false
+	c.breaks = 0
 	c.lineBuffer.Reset(w)
 }
 
@@ -340,7 +343,7 @@ type Printer struct {
 	w         bufWriter
 	tabWriter *tabwriter.Writer
 	buf       lineBuffer
-	cols      colCounter // used for [KeepPadding]
+	cols      colCounter
 
 	printerOptions
 	printerState
@@ -1873,23 +1876,23 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		} else {
 			p.spacedString("while", cmd.Pos())
 		}
-		condLine := p.line
+		start := p.w.lineBreaks()
 		p.nestedStmts(cmd.Cond, cmd.CondLast, Pos{})
-		p.doBlock(condLine, cmd.Short, cmd.DoPos, cmd.Do, cmd.DoLast, cmd.DonePos)
+		p.doBlock(start, cmd.Short, cmd.DoPos, cmd.Do, cmd.DoLast, cmd.DonePos)
 	case *ForClause:
 		if cmd.Select {
 			p.w.WriteString("select ")
 		} else {
 			p.w.WriteString("for ")
 		}
-		loopLine := p.line
+		start := p.w.lineBreaks()
 		p.loop(cmd.Loop)
-		p.doBlock(loopLine, cmd.Short, cmd.DoPos, cmd.Do, cmd.DoLast, cmd.DonePos)
+		p.doBlock(start, cmd.Short, cmd.DoPos, cmd.Do, cmd.DoLast, cmd.DonePos)
 	case *RepeatClause:
 		p.w.WriteString("repeat ")
-		countLine := p.line
+		start := p.w.lineBreaks()
 		p.word(cmd.Count)
-		p.doBlock(countLine, cmd.Short, cmd.DoPos, cmd.Do, cmd.DoLast, cmd.DonePos)
+		p.doBlock(start, cmd.Short, cmd.DoPos, cmd.Do, cmd.DoLast, cmd.DonePos)
 	case *BinaryCmd:
 		// Only binary operands continue a chain which is already indented,
 		// so that chains within other operands such as blocks are indented.
@@ -2138,14 +2141,14 @@ func (p *Printer) ifClause(ic *IfClause, elif bool) {
 	if !elif {
 		p.spacedString("if", ic.Pos())
 	}
-	condLine := p.line
+	start := p.w.lineBreaks()
 	p.nestedStmts(ic.Cond, ic.CondLast, Pos{})
 	thenEnd := ic.FiPos
 	el := ic.Else
 	if el != nil {
 		thenEnd = el.Position
 	}
-	if p.blockNewline(ic.Then, ic.ThenLast, thenEnd) || p.keepBlockNewline(condLine, ic.ThenPos) {
+	if p.blockNewline(ic.Then, ic.ThenLast, thenEnd) || p.keepBlockNewline(start, ic.ThenPos) {
 		p.wantNewline = true
 	}
 	p.semiOrNewl("then", ic.ThenPos)
@@ -2296,20 +2299,20 @@ func (p *Printer) blockNewline(stmts []*Stmt, last []Comment, closing Pos) bool 
 
 // keepBlockNewline reports whether a "then" or "do" token on its own line
 // should stay there, which we allow when the condition or loop before it
-// spans multiple lines, having started at startLine.
-func (p *Printer) keepBlockNewline(startLine uint, pos Pos) bool {
+// was printed across multiple lines, having started after start line breaks.
+func (p *Printer) keepBlockNewline(start int, pos Pos) bool {
 	if p.minify || p.singleLine {
 		return false
 	}
-	return p.line > startLine && pos.Line() > p.line
+	return p.w.lineBreaks() > start && pos.Line() > p.line
 }
 
-// doBlock prints the body of a loop whose header started at startLine,
+// doBlock prints the body of a loop whose header started after start line breaks,
 // as `do` and `done` with the statements nested between them.
-func (p *Printer) doBlock(startLine uint, short bool, doPos Pos, do []*Stmt, last []Comment, donePos Pos) {
+func (p *Printer) doBlock(start int, short bool, doPos Pos, do []*Stmt, last []Comment, donePos Pos) {
 	// Zsh's forms without `do` must not keep it on its own line,
 	// so that they all print alike after a multi-line header.
-	if p.blockNewline(do, last, donePos) || p.keepBlockNewline(startLine, doPos) {
+	if p.blockNewline(do, last, donePos) || p.keepBlockNewline(start, doPos) {
 		p.wantNewline = true
 	}
 	if short && len(do) > 0 {
