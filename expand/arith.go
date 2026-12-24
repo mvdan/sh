@@ -267,6 +267,9 @@ func parseArithmNum(s string) (n int64, ok bool) {
 	case strings.HasPrefix(s, "0x") || strings.HasPrefix(s, "0X"):
 		base = 16
 		s = s[2:]
+		if s == "" {
+			return 0, true // unlike `16#`, which is an error
+		}
 	case strings.HasPrefix(s, "0") && len(s) > 1:
 		base = 8
 		s = s[1:]
