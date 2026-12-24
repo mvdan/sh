@@ -10276,6 +10276,18 @@ var fileTestsFunctions = []fileTestCase{
 		}, LangBash|LangMirBSDKorn|LangZsh),
 		langErr("1:1: `function` declarations are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
+	fileTest(
+		[]string{"foo() { a; } | b"},
+		langFile(&FuncDecl{
+			Parens: true,
+			Name:   lit("foo"),
+			Body: stmt(&BinaryCmd{
+				Op: Pipe,
+				X:  stmt(block(litStmt("a"))),
+				Y:  litStmt("b"),
+			}),
+		}),
+	),
 	// Bash and POSIX require a function body to be a compound command,
 	// while mksh and zsh also accept simple commands.
 	fileTest(
