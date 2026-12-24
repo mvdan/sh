@@ -7781,6 +7781,12 @@ func TestRunnerOpts(t *testing.T) {
 			"b\n",
 		},
 		{
+			"EnvPositional",
+			opts(withPath("1=foo")),
+			`echo "[$1]"; set -- bar; echo "[$1]"`,
+			"[foo]\n[bar]\n",
+		},
+		{
 			"EnvUppercase",
 			opts(withPath("A=b")),
 			"$ENV_PROG | grep '^A='; echo $A",
