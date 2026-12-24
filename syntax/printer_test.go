@@ -439,6 +439,14 @@ var printTables = []printTable{
 		samePrint("<<EOF\nEOF"),
 		samePrint("foo <<EOF\nEOF\n\nbar"),
 		samePrint("foo <<'EOF'\nEOF\n\nbar"),
+		// Escaped newlines before a heredoc body are not part of it.
+		{
+			"foo <<EOF \\\n| bar \\\n| baz\nl1\nEOF",
+			"foo <<EOF |\n\\\nl1\nEOF\n\tbar | baz",
+		},
+		{"foo <<EOF; \\\nbar\nl1\nEOF", "foo <<EOF\n\\\nl1\nEOF\nbar"},
+		{"foo <<EOF; bar\n\\\nl1\nEOF", "foo <<EOF\n\\\nl1\nEOF\nbar"},
+		samePrint("foo <<EOF |\n\\\nl1\nEOF\n\tbar"),
 		// The end of a chain can be that of a heredoc body.
 		samePrint("foo && bar <<EOF\nl1\nEOF\n\nbaz"),
 		samePrint("foo <<A | bar <<B\nl1\nA\nl2\nB\n\nbaz"),
