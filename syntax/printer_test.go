@@ -397,10 +397,10 @@ var printTables = []printTable{
 		samePrint("exec {foo}>&-"),
 		samePrint("> >(foo)"),
 		samePrint("x > >(foo) y"),
-		{">$(\n\tfoo\n) bar", ">$(foo) bar"},                     // wrong
-		{"< <(foo |\n\tbar) baz", "< <(foo | bar) baz"},          // wrong
-		{"<<<\"a \\\nb\" foo", "<<<\"a b\" foo"},                 // wrong
-		{"foo a >$(\n\tbar\n) b", "foo a \\\n\t\\\n\tb >$(bar)"}, // wrong
+		samePrint(">$(\n\tfoo\n) bar"),
+		samePrint("< <(foo |\n\tbar) baz"),
+		samePrint("<<<\"a \\\nb\" foo"),
+		{"foo a >$(\n\tbar\n) b", "foo a \\\n\t\\\n\tb >$(\n\t\tbar\n\t)"},
 	}},
 	{name: "Heredocs", cases: []printCase{
 		{"foo <<EOF bar\nl1\nEOF", "foo bar <<EOF\nl1\nEOF"},
@@ -412,7 +412,7 @@ var printTables = []printTable{
 		samePrint("foo <<EOF &&\nl1\nEOF\n\tbar"),
 		samePrint("foo <<EOF\nl1\nEOF\n\nfoo2"),
 		samePrint("<<EOF\nfoo\\\nbar\nEOF"),
-		{">$(cat <<EOF\nfoo\nEOF\n) bar", ">$(cat <<EOF) bar\nfoo\nEOF"}, // wrong
+		samePrint(">$(cat <<EOF\nfoo\nEOF\n) bar"),
 		samePrint("<<'EOF'\nfoo\\\nbar\nEOF"),
 		samePrint("<<EOF\n\\\n$foo\nEOF"),
 		samePrint("<<'EOF'\n\\\nEOF"),
@@ -1041,8 +1041,8 @@ var printTables = []printTable{
 		samePrint("foo | bar # inline"),
 		samePrint("foo && bar # inline"),
 		samePrint("foo `# inline` \\\n\tbar"),
-		{">a`# inline` \\\nfoo", ">a$( # inline\n) foo"},                           // wrong
-		{"< <(\n\t# one\n\tfoo\n\t# two\n) bar", "< <( # one\n\tfoo # two\n) bar"}, // wrong
+		{">a`# inline` \\\nfoo", ">a`# inline` foo"},
+		samePrint("< <(\n\t# one\n\tfoo\n\t# two\n) bar"),
 		samePrint("foo bar # one\nif a; then\n\tb\nfi # two"),
 		{
 			"# foo\n\n\nbar",

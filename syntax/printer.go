@@ -1755,6 +1755,10 @@ func (p *Printer) stmt(s *Stmt) {
 }
 
 func (p *Printer) redirect(r *Redirect) {
+	// We may already be past the redirect's line, such as when it comes before
+	// the command. Go back to print it, as its newlines depend on p.line.
+	line := p.line
+	p.line = min(line, r.Word.Pos().Line())
 	if p.wantSpace == spaceRequired {
 		p.spacePad(r.Pos())
 	}
@@ -1771,6 +1775,7 @@ func (p *Printer) redirect(r *Redirect) {
 		p.wantSpace = spaceRequired
 	}
 	p.word(r.Word)
+	p.advanceLine(line)
 }
 
 func (p *Printer) printRedirsUntil(redirs []*Redirect, startRedirs int, pos Pos) int {
