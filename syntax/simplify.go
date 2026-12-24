@@ -231,8 +231,8 @@ func (s *simplifier) inlineSubshell(stmts []*Stmt) []*Stmt {
 			break
 		}
 		sub, _ := st.Cmd.(*Subshell)
-		if sub == nil {
-			break
+		if sub == nil || len(st.Comments) > 0 || len(sub.Last) > 0 {
+			break // these comments would have no statement to belong to
 		}
 		s.modified = true
 		stmts = sub.Stmts

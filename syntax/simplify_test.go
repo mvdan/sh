@@ -120,11 +120,11 @@ var simplifyTests = [...]simplifyTest{
 	// stmts
 	{"$( (sts))", "$(sts)"},
 	{"( ( (sts)))", "(sts)"},
-	// The comments around the statements in the inner subshell are lost.
-	{"(\n\t(\n\t\tsts # 1\n\t) # 2\n)", "(\n\n\tsts # 1\n\n)"},
-	{"(\n\t# 1\n\t(sts)\n)", "(\n\n\tsts\n)"},
-	{"( (\n\tsts\n\t# 1\n) )", "(\n\tsts\n\n)"},
-	{"$(\n\t(sts) # 1\n)", "$(\n\tsts\n)"},
+	// Comments keep the inner subshell which they belong to.
+	noSimple("(\n\t(\n\t\tsts # 1\n\t) # 2\n)"),
+	noSimple("(\n\t# 1\n\t(sts)\n)"),
+	noSimple("( (\n\tsts\n\t# 1\n) )"),
+	noSimple("$(\n\t(sts) # 1\n)"),
 	{"(\n\t(sts)\n\t# 1\n)", "(\n\tsts\n\t# 1\n)"},
 	noSimple("( (sts) >f)"),
 	noSimple("(\n\tx\n\t(sts)\n)"),
