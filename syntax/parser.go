@@ -2019,6 +2019,9 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
 		}
 		return pe
 	}
+	for p.r == escNewl {
+		p.rune()
+	}
 	// The parameter name itself, like $foo or $?.
 	switch p.r {
 	case '@', '*', '#', '$', '?', '!', '-':

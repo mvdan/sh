@@ -563,7 +563,7 @@ var fileTestsQuoting = []fileTestCase{
 		langFile(dblQuoted(lit("foo"), lit("$"))),
 	),
 	fileTest(
-		[]string{`"foo$$"`},
+		[]string{`"foo$$"`, "\"foo$\\\n$\""},
 		langFile(dblQuoted(lit("foo"), litParamExp("$"))),
 	),
 	fileTest(
@@ -779,10 +779,8 @@ var fileTestsParams = []fileTestCase{
 		langFile(&ParamExp{Param: lit("foo")}),
 	),
 	fileTest(
-		[]string{"${\\\n@}"}, // wrong; the shells expand `${@}`
-		langErr("1:3: invalid parameter name"),
-		langErr("2:1: this expansion operator is a bash/mksh feature; tried parsing as LANG", LangZsh),
-		flipConfirm(langResolvedVariants, "we do not skip the escaped newline"),
+		[]string{"${@}", "${\\\n@}"},
+		langFile(&ParamExp{Param: lit("@")}),
 	),
 	fileTest(
 		[]string{`${}`},
