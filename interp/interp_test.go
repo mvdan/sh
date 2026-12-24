@@ -4727,6 +4727,25 @@ done <<< 2`,
 		{`a=("x,y" z); IFS=,; set -- "${a[@]@A}"; echo $#; set -- ${a[@]@A}; echo $#; IFS=; set -- "${a[@]@A}" ${a[@]@A}; echo $#`, "3\n2\n4\n #IGNORE the words are not split on IFS"},
 		{`set -- "p q" "r s"; IFS=,; printf "<%s>" "${@@A}" ${@@A}; IFS=; printf "<%s>" "${@@A}" ${*@A}; echo`, "<set><--><'p q'><'r s'><set -- 'p q' 'r s'><set><--><'p q'><'r s'><set -- 'p q' 'r s'>\n #IGNORE the words are not split on IFS"},
 
+		// Unset variables can still have attributes.
+		{`declare s; declare -x x; declare -r r; printf "<%s>" "${s[*]@A}" "${x[*]@a}" ${x[@]@a} "${r[@]@A}" "${r[@]@a}"; echo`, "<><x><x>\n #IGNORE bash gives the attributes of $r too"},
+		// Unquoted list expansions with operators split into fields for any IFS.
+		{`a=(xa xb); IFS=,; printf "<%s>" ${a[@]#x} ${a[@]/x/y} ${!a[@]} ${a[@]:-z}; echo`, "<a b><ya yb><0 1><xa xb>\n #IGNORE bash gives a field per element"},
+		{`a=(xa xb); IFS=; printf "<%s>" ${a[@]/x/y} ${a[@]^} ${a[*]:-z}; echo`, "<ya yb><Xa Xb><xaxb>\n #IGNORE bash gives a field per element"},
+		// A few of them still join their elements when IFS is null.
+		{`a=(xa xb); foo1=; foo2=; IFS=; printf "<%s>" ${a[@]#x} ${a[@]%b} ${!foo*}; echo`, "<a b><xa x><foo1foo2>\n"},
+		{`set -u; declare -a e; x="${e[*]}"; echo "<$x>"`, "e: unbound variable\nexit status 1 #IGNORE bash allows empty lists"},
+		{`set -u; echo "<${!nopre*}>"`, "nopre: unbound variable\nexit status 1 #IGNORE bash allows empty lists"},
+		{`set -u; printf "<%s>" a ${u[@]} "${!u[@]}"; echo`, "u: unbound variable\nexit status 1 #IGNORE bash allows empty lists"},
+		{`echo "${*:=x}"; echo unreachable`, "\nunreachable\n #IGNORE bash cannot assign to $*"},
+		{`echo "${@:=x}"; echo unreachable`, "\nunreachable\n #IGNORE bash cannot assign to $@"},
+		{`a=(); (echo "${a[@]:=x}"; echo unreachable) || echo failed`, "\nunreachable\n #IGNORE bash cannot assign to a[@]"},
+		{`(echo ${u[*]=x}; echo unreachable) || echo failed`, "x\nunreachable\n #IGNORE bash cannot assign to u[*]"},
+		{`declare -A m; echo "${m[@]:=x}" ${m[@]} "${!m[@]}"`, "\n #IGNORE bash assigns to the key @"},
+		// The word of an operator is only expanded when it is used.
+		{`x=1; i=0; : ${x:-$((i++))} "${x-$((i++))}" ${x:=$((i++))} ${x:?$((i++))} ${u:+$((i++))}; echo $i`, "5\n #IGNORE bash does not expand unused words"},
+		{`i=0; a=(); : "${a[@]#$((i++))}" ${u/x/$((i++))} "${u[@]^^$((i++))}"; echo $i`, "2\n #IGNORE bash does not expand unused words"},
+
 		// Unquoted backslashes are removed from assignment values and
 		// other words which do not undergo field splitting.
 		{`x=a\ b; echo "$x"; x=\$y; echo "$x"; echo "${u-\$y}"; x=a\\b; echo "$x"; x=\"q\"; echo "$x"`, "a b\n$y\n$y\na\\b\n\"q\"\n"},
