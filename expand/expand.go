@@ -740,13 +740,10 @@ func (e *expander) fieldsSeq(words []*syntax.Word, yield func(string, error) boo
 				// really benefit from using an iterator.
 				matches, err := e.glob(ps, dir, root, elems)
 				if err != nil {
-					// We avoid [errors.As] as it allocates,
-					// and we know that [expander.glob] returns [pattern.Regexp] errors without wrapping.
-					if _, ok := err.(*pattern.SyntaxError); !ok {
-						yield("", err)
-						return true
-					}
-				} else if len(matches) > 0 || e.NullGlob {
+					yield("", err)
+					return true
+				}
+				if len(matches) > 0 || e.NullGlob {
 					// The matches replace the field, already counted.
 					if e.fields += len(matches) - 1; e.fields > internal.MaxExpandFields {
 						yield("", errTooManyFields)
@@ -1602,9 +1599,10 @@ func (e *expander) glob(ps internal.Paths, base, root string, elems []string) ([
 			mode |= pattern.ExtendedOperators
 		}
 		matcher, err := internal.ExtendedPatternMatcher(part, mode)
-		if err == internal.ErrPatternTooLarge {
-			// No file name is nearly as long as a pattern which cannot be
-			// compiled, so treat it like any other without matches.
+		if _, ok := errors.AsType[*pattern.SyntaxError](err); ok || err == internal.ErrPatternTooLarge {
+			// Malformed patterns have no matches, although Bash only ignores
+			// the invalid items in a bracket, as in "[z-ab]". The same goes for
+			// those too large to compile, as no file name is nearly as long.
 			return nil, nil
 		} else if err != nil {
 			return nil, err

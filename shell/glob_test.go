@@ -42,7 +42,7 @@ func TestGlob(t *testing.T) {
 		{"**/*.go", []string{"a.go", "b.go", "sub/c.go", "sub/deep/d.go"}},
 		{"sub/**", []string{"sub/", "sub/c.go", "sub/deep", "sub/deep/d.go"}},
 		{"*.zzz", nil},
-		{"[[:foo:]] [z-a].go", []string{"[[:foo:]]", "[z-a].go"}}, // TODO: should match nothing
+		{"[[:foo:]] [z-a].go", nil},
 		{"", nil},
 
 		// Several patterns, quoting, braces, and default values.

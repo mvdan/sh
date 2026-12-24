@@ -4044,11 +4044,11 @@ done <<< 2`,
 		},
 		{
 			"touch a; shopt -s nullglob; echo x [[:foo:]] [z-a]* zz/[z-a] x; shopt -u nullglob; echo [[:foo:]] [z-a]*",
-			"x [[:foo:]] [z-a]* zz/[z-a] x\n[[:foo:]] [z-a]*\n #IGNORE malformed patterns should match nothing",
+			"x x\n[[:foo:]] [z-a]*\n",
 		},
 		{
 			"touch a b; shopt -s nullglob; echo x [[=a=]] [[.a.]] [![:foo:]] [z-ab]",
-			"x [[=a=]] [[.a.]] [![:foo:]] [z-ab]\n #IGNORE bash supports collating symbols and only ignores the invalid items in a bracket",
+			"x\n #IGNORE bash supports collating symbols and only ignores the invalid items in a bracket",
 		},
 		// shopt -q queries option states without printing
 		{
@@ -5741,8 +5741,7 @@ echo "${m[k]}"; declare -p a || echo unset`,
 			`x=a p='*'; for i in {1..13}; do x=$x$x p=$p$p; done; y=${x##${p}b} z=${x//${p}b/c} u=${x^^$p}; echo ${#y} ${#z} ${#u}; [[ $x == ${p}b ]]; echo $?`,
 			"8192 8192 8192\n1\n",
 		},
-		// Ensure that setting nullglob does not return invalid globs as null
-		// strings.
+		// A lone "[" is not a pattern, so nullglob does not remove it.
 		{
 			"shopt -s nullglob; [ -n butter ] && echo bubbles",
 			"bubbles\n",
