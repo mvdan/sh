@@ -1028,7 +1028,7 @@ dispatch:
 
 			switch mode {
 			case "-s", "-u":
-				if !supported {
+				if !supported && *opt != (mode == "-s") {
 					return failf(1, "shopt: unsupported option %q\n", arg)
 				}
 				*opt = mode == "-s"

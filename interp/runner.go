@@ -676,15 +676,15 @@ func (r *Runner) stmtSync(ctx context.Context, st *syntax.Stmt) {
 		r.cmd(ctx, st.Cmd)
 		r.execHolds = nil
 	}
-	if st.Negated {
+	if r.exit.exiting || r.exit.returning {
+		// Like in Bash, exit, return, and abandoning the current commands
+		// skip a negation, the ERR trap, and errexit.
+	} else if st.Negated {
 		if r.exit.ok() {
 			r.exit.code = 1
 		} else {
 			r.exit.clear()
 		}
-	} else if r.exit.exiting || r.exit.returning {
-		// Like in Bash, exit, return, and abandoning the current commands
-		// skip the ERR trap and errexit.
 	} else if ran && isCompound(st.Cmd) {
 		// Like in Bash, a failed command within already ran the ERR trap
 		// and errexit, unless it was exempt from them.
@@ -696,7 +696,7 @@ func (r *Runner) stmtSync(ctx context.Context, st *syntax.Stmt) {
 		//
 		//   conditions (if <cond>, while <cond>, etc)
 		//   part of && or || lists; excluded via isCompound above
-		//   preceded by !; excluded via "else" above
+		//   preceded by !; excluded above
 		if r.opts[optErrExit] && !r.exit.returning {
 			// A return within the ERR trap leaves errexit to the caller.
 			r.exit.exiting = true
@@ -953,7 +953,8 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 			if cm.Select {
 				ps3 := cmp.Or(r.envGet(shellReplyPS3Var), shellDefaultPS3)
 
-				for menu := true; ; {
+				// Like Bash, never prompt without any words.
+				for menu := true; len(items) > 0; {
 					if menu {
 						// display menu
 						for i, word := range items {

@@ -738,7 +738,7 @@ func BashOpts(args ...string) RunnerOption {
 			if opt == nil {
 				return fmt.Errorf("invalid option name: %q", name)
 			}
-			if !supported {
+			if !supported && *opt != (mode == "-s") {
 				return fmt.Errorf("unsupported option: %q", name)
 			}
 			*opt = mode == "-s"
@@ -1069,7 +1069,10 @@ var bashOptsTable = [...]bashOpt{
 		name:         "force_fignore",
 		defaultState: true,
 	},
-	{name: "globasciiranges"},
+	{
+		name:         "globasciiranges",
+		defaultState: true,
+	},
 	{name: "gnu_errfmt"},
 	{name: "histappend"},
 	{name: "histreedit"},
