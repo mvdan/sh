@@ -661,19 +661,16 @@ func Params(args ...string) RunnerOption {
 				continue
 			}
 			value := fp.value()
-			if value == "" && enable {
+			if value == "" {
 				for i, opt := range &posixOptsTable {
-					r.printOptLine(opt.name, r.opts[i], true)
-				}
-				continue
-			}
-			if value == "" && !enable {
-				for i, opt := range &posixOptsTable {
-					setFlag := "+o"
-					if r.opts[i] {
-						setFlag = "-o"
+					switch {
+					case enable:
+						r.printOptLine(opt.name, r.opts[i], true)
+					case r.opts[i]:
+						r.outf("set -o %s\n", opt.name)
+					default:
+						r.outf("set +o %s\n", opt.name)
 					}
-					r.outf("set %s %s\n", setFlag, opt.name)
 				}
 				continue
 			}
@@ -722,12 +719,7 @@ func BashOpts(args ...string) RunnerOption {
 			return fmt.Errorf("either -s or -u must be given to set or unset options")
 		}
 		for _, name := range names {
-			opt, supported := (*bool)(nil), true
-			if posixOpts {
-				opt = r.posixOptByName(name)
-			} else {
-				opt, supported = r.bashOptByName(name)
-			}
+			opt, supported := r.shoptByName(name, posixOpts)
 			if opt == nil {
 				return fmt.Errorf("invalid option name: %q", name)
 			}
@@ -826,22 +818,17 @@ func OpenHandler(f OpenHandlerFunc) RunnerOption {
 //
 // Deprecated: use [ReadDirHandler2].
 func ReadDirHandler(f ReadDirHandlerFunc) RunnerOption {
-	return func(r *Runner) error {
-		r.readDirHandler = func(ctx context.Context, path string) ([]fs.DirEntry, error) {
-			// A custom handler may be arbitrarily slow, e.g. when globbing.
-			HandlerCtx(ctx).runner.reportBgStart(0)
-			infos, err := f(ctx, path)
-			if err != nil {
-				return nil, err
-			}
-			entries := make([]fs.DirEntry, len(infos))
-			for i, info := range infos {
-				entries[i] = fs.FileInfoToDirEntry(info)
-			}
-			return entries, nil
+	return ReadDirHandler2(func(ctx context.Context, path string) ([]fs.DirEntry, error) {
+		infos, err := f(ctx, path)
+		if err != nil {
+			return nil, err
 		}
-		return nil
-	}
+		entries := make([]fs.DirEntry, len(infos))
+		for i, info := range infos {
+			entries[i] = fs.FileInfoToDirEntry(info)
+		}
+		return entries, nil
+	})
 }
 
 // ReadDirHandler2 sets the read directory handler. See [ReadDirHandlerFunc2] for more info.
@@ -950,7 +937,11 @@ func (r *Runner) posixOptByFlag(flag byte) *bool {
 	return nil
 }
 
-func (r *Runner) bashOptByName(name string) (status *bool, supported bool) {
+// shoptByName finds a Bash option, or a POSIX one like the -o flag to shopt.
+func (r *Runner) shoptByName(name string, posix bool) (status *bool, supported bool) {
+	if posix {
+		return r.posixOptByName(name), true
+	}
 	for i, opt := range bashOptsTable {
 		if opt.name == name {
 			index := len(posixOptsTable) + i

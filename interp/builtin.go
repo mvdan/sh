@@ -1013,12 +1013,7 @@ dispatch:
 		}
 		allSet := true
 		for _, arg := range args {
-			opt, supported := (*bool)(nil), true
-			if posixOpts {
-				opt = r.posixOptByName(arg)
-			} else {
-				opt, supported = r.bashOptByName(arg)
-			}
+			opt, supported := r.shoptByName(arg, posixOpts)
 			if opt == nil {
 				return failf(1, "shopt: invalid option name %q\n", arg)
 			}
