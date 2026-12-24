@@ -439,6 +439,19 @@ var printTables = []printTable{
 		samePrint("<<EOF\nEOF"),
 		samePrint("foo <<EOF\nEOF\n\nbar"),
 		samePrint("foo <<'EOF'\nEOF\n\nbar"),
+		// The end of a chain can be that of a heredoc body.
+		{
+			"foo && bar <<EOF\nl1\nEOF\n\nbaz",
+			"foo && bar <<EOF\nl1\nEOF\nbaz",
+		},
+		{
+			"foo <<A | bar <<B\nl1\nA\nl2\nB\n\nbaz",
+			"foo <<A | bar <<B\nl1\nA\nl2\nB\nbaz",
+		},
+		{
+			"foo && bar <<EOF\n\\\nl1\nEOF",
+			"foo && bar <<EOF\nl1\nEOF",
+		},
 		{"foo <<-EOF\n\t\\\n\tEOF\nbar", "foo <<-EOF\nEOF\nbar"},
 		// A line continuation before the closing word adds no blank line.
 		{"foo <<EOF\n\\\nEOF\nbar", "foo <<EOF\nEOF\nbar"},
