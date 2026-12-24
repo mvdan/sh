@@ -57,12 +57,12 @@ var quoteTests = [...]struct {
 	{"\xff\x00", LangBash, &QuoteError{1, quoteErrNull}},
 
 	// On its own, an unquoted "@" in a subscript means all elements.
-	{"@", LangBash, `@`}, // TODO: should be quoted
+	{"@", LangBash, `'@'`},
 	{"user@host", LangBash, `user@host`},
 
 	// The zero value is treated as Bash.
-	{"repeat", 0, `'repeat'`}, // TODO: should not be quoted
-	{"\x1b\x1caaa", 0, `$'\x1b\x1c'$'aaa'`}, // TODO: should be quoted once
+	{"repeat", 0, `repeat`},
+	{"\x1b\x1caaa", 0, `$'\x1b\x1caaa'`},
 }
 
 func TestQuote(t *testing.T) {

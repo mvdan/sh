@@ -43,7 +43,10 @@ func Quote(s string, lang LangVariant) (string, error) {
 		// as otherwise it expands to zero fields.
 		return "''", nil
 	}
-	shellChars := false
+	if lang == langBashLegacy {
+		lang = LangBash
+	}
+	shellChars := s == "@" // would mean all elements in an array subscript
 	nonPrintable := false
 	for offs, r := range s {
 		switch r {
