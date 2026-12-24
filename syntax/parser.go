@@ -3555,6 +3555,7 @@ func (p *Parser) coprocClause(s *Stmt) {
 	} else if cc.Name != nil {
 		if call, ok := cc.Stmt.Cmd.(*CallExpr); ok {
 			// name was in fact the start of a call
+			cc.Stmt.Position = cc.Name.Pos()
 			call.Args = append([]*Word{cc.Name}, call.Args...)
 			cc.Name = nil
 		}

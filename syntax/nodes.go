@@ -1130,6 +1130,9 @@ func (a *ArrayExpr) End() Pos { return posAddCol(a.Rparen, 1) }
 // Index can be nil; for example, declare -a x=(value).
 // Value can be nil; for example, declare -A x=([index]=).
 // Finally, neither can be nil; for example, declare -A x=([index]=value)
+//
+// Its position does not account for any blanks or escaped newlines
+// between the brackets and Index.
 type ArrayElem struct {
 	Index    ArithmExpr // if any
 	Value    *Word      // if any
@@ -1138,7 +1141,7 @@ type ArrayElem struct {
 
 func (a *ArrayElem) Pos() Pos {
 	if a.Index != nil {
-		return a.Index.Pos()
+		return posAddCol(a.Index.Pos(), -len("["))
 	}
 	return a.Value.Pos()
 }
