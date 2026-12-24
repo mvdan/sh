@@ -1391,6 +1391,9 @@ var printTables = []printTable{
 		samePrint("echo ${a:s/x\ty/z/} ${a:s/x\fy/z/}"),
 		samePrint("echo ${a[(ws:\t:)1]} ${a[(ws:\v:)1]}"),
 		samePrint("function a\vb { :; }"),
+		// Only zsh allows comments around these operators.
+		{"[[ a # c\n\t== b ]]", "[[ a == b ]] # c"},
+		{"[[ a == # c\n\tb ]]", "[[ a == b ]] # c"},
 	}},
 	{name: "ZshMinify", lang: LangZsh, opts: []PrinterOption{Minify(true)}, cases: []printCase{
 		{"if a & then; elif b & then; else; fi", "if a&then;elif b&then;else;fi"},
