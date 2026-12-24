@@ -550,6 +550,7 @@ var runTests = []runTestGroup{
 		{"echo 'a\\b'", "a\\b\n"},
 		{"echo \"a\\\nb\"", "ab\n"},
 		{"echo 'a\\\nb'", "a\\\nb\n"},
+		{"set -- a b; echo $\\\n# \"$\\\n#\"", "$# $#\n #IGNORE wrong"},
 		{`echo "\""`, "\"\n"},
 		{`echo \\`, "\\\n"},
 		{`echo \\\\`, "\\\\\n"},
