@@ -150,13 +150,7 @@ func Walk(node Node, f func(Node) bool) {
 		walkList(node.Items, f)
 		walkComments(node.Last, f)
 	case *CaseItem:
-		for i, c := range node.Comments {
-			if c.Pos().After(node.Pos()) {
-				trailing = node.Comments[i:]
-				break
-			}
-			Walk(&node.Comments[i], f)
-		}
+		trailing = walkLeadingComments(node, node.Comments, f)
 		walkList(node.Patterns, f)
 		walkList(node.Stmts, f)
 		walkComments(node.Last, f)
@@ -170,13 +164,7 @@ func Walk(node Node, f func(Node) bool) {
 		walkList(node.Elems, f)
 		walkComments(node.Last, f)
 	case *ArrayElem:
-		for i, c := range node.Comments {
-			if c.Pos().After(node.Pos()) {
-				trailing = node.Comments[i:]
-				break
-			}
-			Walk(&node.Comments[i], f)
-		}
+		trailing = walkLeadingComments(node, node.Comments, f)
 		walkNilable(node.Index, f)
 		walkNilable(node.Value, f)
 	case *ExtGlob:
@@ -238,6 +226,18 @@ func walkList[N Node](list []N, f func(Node) bool) {
 	}
 }
 
+// walkLeadingComments walks the comments in list up to the start of node,
+// returning the rest.
+func walkLeadingComments(node Node, list []Comment, f func(Node) bool) (trailing []Comment) {
+	for i := range list {
+		if list[i].Pos().After(node.Pos()) {
+			return list[i:]
+		}
+		Walk(&list[i], f)
+	}
+	return nil
+}
+
 func walkComments(list []Comment, f func(Node) bool) {
 	// Note that []Comment does not satisfy the generic constraint []Node.
 	for i := range list {
@@ -276,32 +276,26 @@ func (p *debugPrinter) newline() {
 
 func (p *debugPrinter) print(x reflect.Value) {
 	switch x.Kind() {
-	case reflect.Interface:
+	case reflect.Interface, reflect.Pointer:
 		if x.IsNil() {
 			p.printf("nil")
 			return
 		}
-		p.print(x.Elem())
-	case reflect.Pointer:
-		if x.IsNil() {
-			p.printf("nil")
-			return
+		if x.Kind() == reflect.Pointer {
+			p.printf("*")
 		}
-		p.printf("*")
 		p.print(x.Elem())
 	case reflect.Slice:
 		p.printf("%s (len = %d) {", x.Type(), x.Len())
 		if x.Len() > 0 {
 			p.level++
-			p.newline()
 			for i := range x.Len() {
+				p.newline()
 				p.printf("%d: ", i)
 				p.print(x.Index(i))
-				if i == x.Len()-1 {
-					p.level--
-				}
-				p.newline()
 			}
+			p.level--
+			p.newline()
 		}
 		p.printf("}")
 
@@ -314,18 +308,15 @@ func (p *debugPrinter) print(x reflect.Value) {
 			p.printf("%v:%v", v.Line(), v.Col())
 			return
 		}
-		t := x.Type()
-		p.printf("%s {", t)
+		p.printf("%s {", x.Type())
 		p.level++
-		p.newline()
-		for i := range t.NumField() {
-			p.printf("%s: ", t.Field(i).Name)
-			p.print(x.Field(i))
-			if i == x.NumField()-1 {
-				p.level--
-			}
+		for field, fval := range x.Fields() {
 			p.newline()
+			p.printf("%s: ", field.Name)
+			p.print(fval)
 		}
+		p.level--
+		p.newline()
 		p.printf("}")
 	default:
 		if s, ok := reflect.TypeAssert[fmt.Stringer](x); ok && !x.IsZero() {
