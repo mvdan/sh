@@ -274,7 +274,8 @@ func (p *Parser) nextKeepSpaces() {
 			p.advanceLitHdoc(r)
 		}
 	case paramExpRepl:
-		if r == '/' {
+		// In Bash, the pattern after // may start with a slash, as in ${a////-}.
+		if r == '/' && (p.tok != dblSlash || !p.lang.in(langBashLike)) {
 			p.rune()
 			p.tok = slash
 			break
@@ -1251,7 +1252,7 @@ loop:
 				rbraceEnd, rbrace = p.litSize(), p.nextPos()
 			}
 		case '/':
-			if p.quote&allParamExpExp == 0 {
+			if p.quote&allParamExpExp == 0 && p.litSize() > 1 {
 				break loop
 			}
 		case ':', '=', '%', '^', ',', '?', '!', '~', '*':

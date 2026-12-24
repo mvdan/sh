@@ -1216,7 +1216,10 @@ func (p *Printer) paramExp(pe *ParamExp) {
 		if pe.Repl.Orig != nil {
 			p.nestedWord(pe.Repl.Orig)
 		}
-		p.w.WriteByte('/')
+		// Another slash in ${a/} or ${a//} would add to the operator or the pattern.
+		if pe.Repl.Orig != nil || pe.Repl.With != nil {
+			p.w.WriteByte('/')
+		}
 		if pe.Repl.With != nil {
 			p.nestedWord(pe.Repl.With)
 		}

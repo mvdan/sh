@@ -256,6 +256,7 @@ var printTables = []printTable{
 	}},
 	{name: "Substitutions", cases: []printCase{
 		samePrint("$(a) $(b)"),
+		samePrint("echo ${a/} ${a//} ${a////} ${a////-}"),
 		samePrint("a=$(\n\tb\n)"),
 		samePrint("a=$(b $(c) \\\n\td)"),
 		samePrint("foo $(if a \"x\ny\"\nthen\n\tb\nfi)"),

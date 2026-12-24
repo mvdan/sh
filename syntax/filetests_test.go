@@ -1864,11 +1864,40 @@ var fileTestsParams = []fileTestCase{
 		langErr("1:6: search and replace is a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
-		[]string{`${foo///}`, `${foo//}`},
+		[]string{`${foo//}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Repl:  &Replace{All: true},
 		}, LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:6: search and replace is a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+	),
+	fileTest(
+		[]string{`${foo///}`},
+		printsAs(`${foo////}`),
+		langFile(&ParamExp{
+			Param: lit("foo"),
+			Repl:  &Replace{All: true, Orig: litWord("/")},
+		}, LangBash),
+	),
+	fileTest(
+		[]string{`${foo///}`},
+		printsAs(`${foo//}`),
+		langFile(&ParamExp{
+			Param: lit("foo"),
+			Repl:  &Replace{All: true},
+		}, LangMirBSDKorn|LangZsh),
+		langErr("1:6: search and replace is a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+	),
+	fileTest(
+		[]string{`${foo///b/c}`},
+		langFile(&ParamExp{
+			Param: lit("foo"),
+			Repl:  &Replace{All: true, Orig: litWord("/b"), With: litWord("c")},
+		}, LangBash),
+		langFile(&ParamExp{
+			Param: lit("foo"),
+			Repl:  &Replace{All: true, With: litWord("b/c")},
+		}, LangMirBSDKorn|LangZsh),
 		langErr("1:6: search and replace is a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
