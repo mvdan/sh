@@ -2434,8 +2434,7 @@ type extraIndenter struct {
 	bufWriter
 	baseIndent int
 
-	firstIndent int
-	firstChange int
+	firstIndent int // the first line's leading tabs, or negative before it
 	curLine     []byte
 	escaped     bool // within a tabwriter escape sequence
 }
@@ -2465,21 +2464,9 @@ func (e *extraIndenter) WriteByte(b byte) error {
 
 	lineIndent := len(e.curLine) - len(trimmed)
 	if e.firstIndent < 0 {
-		// This is the first heredoc line we add extra indentation to.
-		// Keep track of how much we indented.
 		e.firstIndent = lineIndent
-		e.firstChange = e.baseIndent - lineIndent
-		lineIndent = e.baseIndent
-
-	} else if lineIndent < e.firstIndent {
-		// This line did not have enough indentation; simply indent it
-		// like the first line.
-		lineIndent = e.baseIndent
-	} else {
-		// This line had plenty of indentation. Add the extra
-		// indentation that the first line had, for consistency.
-		lineIndent += e.firstChange
 	}
+	lineIndent = e.baseIndent + max(0, lineIndent-e.firstIndent)
 	e.bufWriter.WriteByte(tabwriter.Escape)
 	for range lineIndent {
 		e.bufWriter.WriteByte('\t')
