@@ -1280,7 +1280,16 @@ func (p *Printer) cmdSubst(cs *CmdSubst) {
 	}
 }
 
+// inKeyword prints the "in" of a for or case clause.
+// Comments before it must end their line.
+func (p *Printer) inKeyword(pos Pos, coms *[]Comment) {
+	p.heldBreak(pos, coms)
+	p.spacedString("in", Pos{})
+	p.advanceLine(pos.Line())
+}
+
 func (p *Printer) loop(loop Loop) {
+	coms, after := p.holdComments(loop.Pos(), loop.End())
 	switch loop := loop.(type) {
 	case *WordIter:
 		if loop.Name != nil {
@@ -1299,7 +1308,6 @@ func (p *Printer) loop(loop Loop) {
 		case loop.Lparen.IsValid():
 			p.spacedString("(", Pos{})
 			p.wantSpace = spaceNotRequired
-			coms, after := p.holdComments(loop.Lparen, loop.Rparen)
 			p.incLevel()
 			for _, w := range loop.Items {
 				// Like in arrays, newlines between the words need no escaping.
@@ -1312,9 +1320,8 @@ func (p *Printer) loop(loop Loop) {
 				p.space() // `()` would be an anonymous function
 			}
 			p.rightParen(loop.Rparen)
-			p.pendingComments = append(p.pendingComments, after...)
 		case loop.InPos.IsValid():
-			p.spacedString("in", Pos{})
+			p.inKeyword(loop.InPos, &coms)
 			p.wordJoin(loop.Items)
 		}
 	case *CStyleLoop:
@@ -1331,6 +1338,7 @@ func (p *Printer) loop(loop Loop) {
 		p.arithmExpr(loop.Post, false)
 		p.w.WriteString("))")
 	}
+	p.pendingComments = append(p.pendingComments, after...)
 }
 
 func (p *Printer) arithmExpr(expr ArithmExpr, compact bool) {
@@ -1986,14 +1994,8 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		p.w.WriteString("case ")
 		coms, after := p.holdComments(cmd.Case, cmd.In)
 		p.word(cmd.Word)
-		// Comments before "in" must end their line.
-		if !p.heldBreak(cmd.In, &coms) {
-			p.space()
-		}
-		p.w.WriteString("in")
+		p.inKeyword(cmd.In, &coms)
 		p.pendingComments = append(p.pendingComments, after...)
-		p.advanceLine(cmd.In.Line())
-		p.wantSpace = spaceRequired
 		if p.swtCaseIndent {
 			p.incLevel()
 		}

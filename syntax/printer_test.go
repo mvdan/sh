@@ -1167,21 +1167,18 @@ var printTables = []printTable{
 		},
 		{
 			"for i #a\n\tin 1; do #b\nx\ndone",
-			"for i in \\\n\t1; do #a\n\t#b\n\tx\ndone",
+			"for i    #a\nin 1; do #b\n\tx\ndone",
 		},
 		// Any shell allows a comment before "in".
-		{
-			"select i # c\nin a b; do foo; done",
-			"select i in \\\n\ta b; do # c\n\tfoo\ndone",
-		},
-		// The newline before "in" moves after it.
+		samePrint("select i # c\nin a b; do foo; done"),
+		// Joining "in" does not make the header span multiple lines.
 		{
 			"for i\nin a b\ndo foo; done",
-			"for i in \\\n\ta b\ndo foo; done",
+			"for i in a b; do foo; done",
 		},
 		{
 			"for i \\\nin a \\\nb\ndo foo; done",
-			"for i in \\\n\ta \\\n\tb\ndo foo; done",
+			"for i in a \\\n\tb\ndo foo; done",
 		},
 		// A comment after the words stays out of a command substitution.
 		samePrint("for i in $(\n\tfoo\n) # c\ndo bar; done"),
