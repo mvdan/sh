@@ -641,6 +641,13 @@ func (p *Printer) advanceLine(line uint) {
 	p.line = max(p.line, line)
 }
 
+// pendingHdocBefore reports whether a pending heredoc body starts before pos.
+func (p *Printer) pendingHdocBefore(pos Pos) bool {
+	return slices.ContainsFunc(p.pendingHdocs, func(r *Redirect) bool {
+		return r.Hdoc != nil && pos.After(r.Hdoc.Pos())
+	})
+}
+
 func (p *Printer) flushHeredocs() {
 	if len(p.pendingHdocs) == 0 {
 		return
@@ -1774,7 +1781,10 @@ func (p *Printer) stmt(s *Stmt) {
 	var startRedirs int
 	if s.Cmd != nil {
 		startRedirs = p.command(s.Cmd, s.Redirs)
-		p.advanceLine(s.Cmd.End().Line())
+		// Don't skip past a heredoc body which is yet to be printed.
+		if end := s.Cmd.End(); !p.pendingHdocBefore(end) {
+			p.advanceLine(end.Line())
+		}
 	}
 	p.incLevel()
 	for _, r := range s.Redirs[startRedirs:] {

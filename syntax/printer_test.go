@@ -440,18 +440,9 @@ var printTables = []printTable{
 		samePrint("foo <<EOF\nEOF\n\nbar"),
 		samePrint("foo <<'EOF'\nEOF\n\nbar"),
 		// The end of a chain can be that of a heredoc body.
-		{
-			"foo && bar <<EOF\nl1\nEOF\n\nbaz",
-			"foo && bar <<EOF\nl1\nEOF\nbaz",
-		},
-		{
-			"foo <<A | bar <<B\nl1\nA\nl2\nB\n\nbaz",
-			"foo <<A | bar <<B\nl1\nA\nl2\nB\nbaz",
-		},
-		{
-			"foo && bar <<EOF\n\\\nl1\nEOF",
-			"foo && bar <<EOF\nl1\nEOF",
-		},
+		samePrint("foo && bar <<EOF\nl1\nEOF\n\nbaz"),
+		samePrint("foo <<A | bar <<B\nl1\nA\nl2\nB\n\nbaz"),
+		samePrint("foo && bar <<EOF\n\\\nl1\nEOF"),
 		{"foo <<-EOF\n\t\\\n\tEOF\nbar", "foo <<-EOF\nEOF\nbar"},
 		// A line continuation before the closing word adds no blank line.
 		{"foo <<EOF\n\\\nEOF\nbar", "foo <<EOF\nEOF\nbar"},
@@ -1170,11 +1161,7 @@ var printTables = []printTable{
 			"coproc for i in a # c\ndo :; done",
 			"coproc for i in a; do # c\n\t:\ndone",
 		},
-		// Like with "&&", a comment after a heredoc moves after its body.
-		{
-			"time foo <<EOF # c\nbody\nEOF",
-			"time foo <<EOF\nbody\nEOF\n# c",
-		},
+		samePrint("time foo <<EOF # c\nbody\nEOF"),
 		{
 			"for foo in a b # inline\ndo\n\tbar\ndone",
 			"for foo in a b; do # inline\n\tbar\ndone",
