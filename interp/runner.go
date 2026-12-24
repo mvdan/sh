@@ -146,7 +146,7 @@ func (r *Runner) fillExpandConfig(ctx context.Context) {
 			// so it is only waited on while it may still be used.
 			openCtx, cancel := context.WithCancel(ctx)
 			r.hold(cancelCloser(cancel), nil)
-			stdout := r.origStdout
+			stdout := r.baseStdio.stdout
 			// TODO: note that `man bash` mentions that `wait` only waits for the last
 			// process substitution as long as it is $!; the logic here would mean we wait for all of them.
 			bg := r.newBgProc()
@@ -638,7 +638,7 @@ func (r *Runner) stmtSync(ctx context.Context, st *syntax.Stmt) {
 	// Like Bash, only run the ERR trap if it was set before the command ran,
 	// and skip it for a background job's or pipeline element's own status.
 	errTrap := r.trapErr != "" && job == 0
-	oldIn, oldOut, oldErr := r.stdin, r.stdout, r.stderr
+	oldStdio := r.stdio
 	n := len(r.holds)
 	defer func() { r.releaseHolds(n) }()
 	var files []*stmtHold // excluding process substitutions, for exec
@@ -711,7 +711,7 @@ func (r *Runner) stmtSync(ctx context.Context, st *syntax.Stmt) {
 		}
 		r.keptFiles = append(r.keptFiles, files...)
 	} else if len(st.Redirs) > 0 {
-		r.stdin, r.stdout, r.stderr = oldIn, oldOut, oldErr
+		r.stdio = oldStdio
 	}
 }
 

@@ -107,9 +107,7 @@ type Runner struct {
 	// see [stmtHold]. Only a background subshell acquires its own.
 	holds []*stmtHold
 
-	stdin  stdinFile // e.g. the read end of a pipe
-	stdout io.Writer
-	stderr io.Writer
+	stdio
 
 	ecfg *expand.Config
 	ectx context.Context // just so that Runner.Subshell can use it again
@@ -222,6 +220,13 @@ type Runner struct {
 	disabledBuiltins map[string]bool
 }
 
+// stdio holds the standard streams of a [Runner].
+type stdio struct {
+	stdin  stdinFile // e.g. the read end of a pipe
+	stdout io.Writer
+	stderr io.Writer
+}
+
 // runnerBase is the part of a [Runner] which [Runner.Reset] keeps
 // and which subshells copy.
 type runnerBase struct {
@@ -246,13 +251,14 @@ type runnerBase struct {
 	jobsCtx context.Context
 
 	// The state recorded by the first reset, which later resets go back to.
-	// Run and process substitutions also use the original streams.
 	origDir    string
 	origParams []string
 	origOpts   runnerOpts
-	origStdin  stdinFile
-	origStdout io.Writer
-	origStderr io.Writer
+	origStdio  stdio
+
+	// baseStdio holds the streams last given to [StdIO], or restored by a reset,
+	// ignoring any redirections.
+	baseStdio stdio
 
 	usedNew bool
 }
@@ -493,8 +499,7 @@ func New(opts ...RunnerOption) (*Runner, error) {
 		},
 
 		// Options like Params("-o") may print before StdIO is applied.
-		stdout: io.Discard,
-		stderr: io.Discard,
+		stdio: stdio{stdout: io.Discard, stderr: io.Discard},
 	}
 	r.dirStack = r.dirBootstrap[:0]
 	// turn "on" the default Bash options
@@ -915,6 +920,7 @@ func StdIO(in io.Reader, out, err io.Writer) RunnerOption {
 			err = io.Discard
 		}
 		r.stderr = err
+		r.baseStdio = r.stdio
 		return nil
 	}
 }
@@ -1153,19 +1159,13 @@ func (r *Runner) Reset() {
 		r.origDir = r.Dir
 		r.origParams = r.Params
 		r.origOpts = r.opts
-		r.origStdin = r.stdin
-		r.origStdout = r.stdout
-		r.origStderr = r.stderr
-
-		// Fill tempDir; only need to do this once given that Env will not change.
-		if dir := r.Env.Get("TMPDIR").String(); filepath.IsAbs(dir) {
-			r.tempDir = dir
-		} else {
-			r.tempDir = os.TempDir()
-		}
-		// Clean it as we will later do a string prefix match.
-		r.tempDir = filepath.Clean(r.tempDir)
+		r.origStdio = r.stdio
 	}
+	r.tempDir = r.Env.Get("TMPDIR").String()
+	if !filepath.IsAbs(r.tempDir) {
+		r.tempDir = os.TempDir()
+	}
+	r.baseStdio = r.origStdio
 	// reset the internal state
 	*r = Runner{
 		Env:        r.Env,
@@ -1179,9 +1179,7 @@ func (r *Runner) Reset() {
 		Dir:    r.origDir,
 		Params: r.origParams,
 		opts:   r.origOpts,
-		stdin:  r.origStdin,
-		stdout: r.origStdout,
-		stderr: r.origStderr,
+		stdio:  r.origStdio,
 
 		// emptied below, to reuse the space
 		Vars: r.Vars,
@@ -1355,7 +1353,7 @@ func (r *Runner) Run(ctx context.Context, node syntax.Node) error {
 		r.trapCallback(ctx, r.trapExit, "exit")
 		if len(r.keptFiles) > 0 {
 			r.closeKeptFiles()
-			r.stdin, r.stdout, r.stderr = r.origStdin, r.origStdout, r.origStderr
+			r.stdio = r.baseStdio
 		}
 	}
 	maps.Insert(r.Vars, r.writeEnv.Each)
@@ -1448,9 +1446,7 @@ func (r *Runner) subshell(background bool) *Runner {
 		Dir:        r.Dir,
 		umask:      r.umask,
 		Params:     r.Params,
-		stdin:      r.stdin,
-		stdout:     r.stdout,
-		stderr:     r.stderr,
+		stdio:      r.stdio,
 		filename:   r.filename,
 		inFunc:     r.inFunc,
 		inSource:   r.inSource,

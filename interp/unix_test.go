@@ -532,9 +532,8 @@ func TestStdIOReplace(t *testing.T) {
 	for _, r := range []*interp.Runner{runner.Subshell(), runner} {
 		qt.Assert(t, qt.IsNil(replace(r)))
 		run(r)
-		// TODO: the first should be empty, and the second should have the output.
-		qt.Check(t, qt.Equals(first.String(), "foo\nbar\n"))
-		qt.Check(t, qt.Equals(second.String(), ""))
+		qt.Check(t, qt.Equals(first.String(), ""))
+		qt.Check(t, qt.Equals(second.String(), "foo\nbar\n"))
 	}
 
 	// Resetting goes back to the initial state.
@@ -557,6 +556,5 @@ func TestEnvTempDirReset(t *testing.T) {
 	runner.Reset()
 	qt.Assert(t, qt.IsNil(runner.Run(runCtx(t), parse(t, nil, "echo <(true)"))))
 	runner.WaitBackground()
-	// TODO: should be tempDir.
-	qt.Assert(t, qt.Equals(filepath.Dir(out.String()), oldTempDir))
+	qt.Assert(t, qt.Equals(filepath.Dir(out.String()), tempDir))
 }
