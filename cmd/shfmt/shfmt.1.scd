@@ -67,13 +67,13 @@ predictable. Some aspects of the format can be configured via printer flags.
 	only shell extensions like *foo.sh* and extensionless files with a shell
 	shebang are used. *exec* also reads the shebangs of executable files,
 	costing an extra stat per skipped file, and *all* reads the shebangs of
-	all regular files.
+	all regular files. Hidden files are always skipped.
 
 *--filename* str
 	Provide a name for the standard input file.
 
-	Use of this flag is necessary for EditorConfig support to work with stdin,
-	since EditorConfig files are found relative to the location of a script.
+	EditorConfig files are found relative to it, or to the current directory
+	by default. Sections like _[\*.sh]_ only apply when this flag is used.
 
 ## Parser flags
 
@@ -124,14 +124,13 @@ predictable. Some aspects of the format can be configured via printer flags.
 *-fn*, *--func-next-line*
 	Function opening braces are placed on a separate line.
 
-	This flag is *DEPRECATED* and will be removed in the next major version;
+	This flag is *DEPRECATED* and may be removed in the next major version;
 	use *-bl* instead. The two flags cannot be used at the same time.
 
 *-bl*, *--block-next-line*
-	The opening tokens of statements which span multiple lines are placed
-	on a separate line: a function's opening brace, *then*, and *do*.
-	Statements formatted on a single line, such as *f() { foo; }* or
-	*if true; then foo; fi*, are not affected.
+	The opening tokens of blocks with multi-line bodies are placed on a
+	separate line: a function's opening brace, *then*, and *do*.
+	Single-line blocks like *f() { foo; }* are not affected.
 
 *-mn*, *--minify*
 	Minify the code to reduce its size (implies *-s*).
@@ -181,8 +180,6 @@ binary_next_line   = true
 case_indent        = true
 space_redirects    = true
 keep_padding       = true
-# --func-next-line
-function_next_line = true
 block_next_line    = true
 minify             = true
 
@@ -208,10 +205,10 @@ more exhaustive, as it parses all syntax statically and requires valid UTF-8:
 ```
 $ echo '${foo:1 2}' | bash -n
 $ echo '${foo:1 2}' | shfmt >/dev/null
-1:9: not a valid arithmetic operator: 2
+<standard input>:1:9: not a valid arithmetic operator: `2`
 $ echo 'foo=(1 2)' | bash --posix -n
 $ echo 'foo=(1 2)' | shfmt -p >/dev/null
-1:5: arrays are a bash feature
+<standard input>:1:5: arrays are a bash/mksh/zsh feature; tried parsing as posix
 ```
 
 # AUTHORS

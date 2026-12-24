@@ -26,7 +26,7 @@ func KeepComments(enabled bool) ParserOption {
 }
 
 // LangVariant describes a shell language variant to use when tokenizing and
-// parsing shell code. The zero value is [LangBash].
+// parsing shell code. The zero value is treated as [LangBash].
 //
 // This type implements [flag.Value] so that it can be used as a CLI flag.
 type LangVariant int
@@ -51,7 +51,7 @@ const (
 	// reserved with unspecified results, are rejected at the start of a command,
 	// as they are reserved in the other dialects.
 	//
-	// Its string representation is "posix" or "sh".
+	// Its string representation is "posix"; "sh" and "dash" are also accepted.
 	LangPOSIX
 
 	// LangMirBSDKorn corresponds to the MirBSD Korn Shell, also known as
@@ -348,35 +348,27 @@ func (p *Parser) Interactive(r io.Reader, fn func([]*Stmt) bool) error {
 	return nil
 }
 
-// InteractiveSeq implements what is necessary to parse statements in an
-// interactive shell. The parser will call the given function under two
-// circumstances outlined below.
+// InteractiveSeq parses statements as needed by an interactive shell,
+// yielding any fully parsed statements after each line. If the line ends in
+// an incomplete statement, [Parser.Incomplete] will return true.
 //
-// If a line containing any number of statements is parsed, the function will be
-// called with said statements.
+// Once the input ends without an error, it yields any statements left,
+// such as on a last line without a newline, or with a heredoc ended by EOF.
 //
-// If a line ending in an incomplete statement is parsed, the function will be
-// called with any fully parsed statements, and [Parser.Incomplete] will return true.
+// A simple interactive shell could be implemented as follows:
 //
-// Once the input ends without an error, the function is called with any
-// statements left, such as on a last line without a newline,
-// or with a heredoc ended by EOF.
-//
-// One can imagine a simple interactive shell implementation as follows:
-//
-//	fmt.Fprintf(os.Stdout, "$ ")
-//	parser.Interactive(os.Stdin, func(stmts []*syntax.Stmt) bool {
+//	fmt.Print("$ ")
+//	for stmts, err := range parser.InteractiveSeq(os.Stdin) {
+//		if err != nil {
+//			return err
+//		}
 //		if parser.Incomplete() {
-//			fmt.Fprintf(os.Stdout, "> ")
-//			return true
+//			fmt.Print("> ")
+//			continue
 //		}
 //		run(stmts)
-//		fmt.Fprintf(os.Stdout, "$ ")
-//		return true
+//		fmt.Print("$ ")
 //	}
-//
-// If the callback function returns false, parsing is stopped and the function
-// is not called again.
 func (p *Parser) InteractiveSeq(r io.Reader) iter.Seq2[[]*Stmt, error] {
 	return func(yield func([]*Stmt, error) bool) {
 		w := wrappedReader{p: p, rd: r, yield: yield, line: 1}
@@ -639,7 +631,7 @@ type Parser struct {
 // to finish properly parsing a statement or word.
 //
 // It is only safe to call while the parser is blocked on a read. For an example
-// use case, see [Parser.Interactive].
+// use case, see [Parser.InteractiveSeq].
 func (p *Parser) Incomplete() bool {
 	// If there are any open nodes, we need to finish them.
 	// If we're constructing a literal, we need to finish it.

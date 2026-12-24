@@ -260,7 +260,7 @@ func (e *expander) lookupParam(pe *syntax.ParamExp, name string, index syntax.Ar
 }
 
 // UnsetParameterError is returned when a parameter expansion encounters an
-// unset variable and [Config.NoUnset] has been set.
+// unset variable with [Config.NoUnset], or when ${name:?message} fails.
 type UnsetParameterError struct {
 	Node    *syntax.ParamExp
 	Message string

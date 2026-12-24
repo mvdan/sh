@@ -11,9 +11,9 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-// Expand performs shell expansion on s as if it were within double quotes,
+// Expand performs shell expansion on s as if it were a here-document body,
 // using env to resolve variables. This includes parameter expansion, arithmetic
-// expansion, and quote removal.
+// expansion, and backslash escapes, but quotes are kept.
 //
 // If env is nil, the current environment variables are used. Empty variables
 // are treated as unset; to support variables which are set but empty, use the

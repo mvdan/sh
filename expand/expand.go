@@ -42,7 +42,8 @@ type Config struct {
 	//
 	// If nil, there are no environment variables set. Use
 	// ListEnviron(os.Environ()...) to use the system's environment
-	// variables.
+	// variables. Expansions which assign, like ${x:=y}, require
+	// a [WriteEnviron].
 	Env Environ
 
 	// CmdSubst expands a command substitution node, writing its standard
@@ -281,8 +282,8 @@ func (e *expander) envGet(name string) string {
 }
 
 // Literal expands a single shell word. It is similar to [Fields], but the result
-// is a single string. This is the behavior when a word is used as the operand
-// of a test expression, for example.
+// is a single string, without brace expansion, word splitting, or globbing,
+// such as for the operand of a test expression.
 //
 // The config specifies shell expansion options; nil behaves the same as an
 // empty config.
@@ -321,8 +322,7 @@ func (e *expander) wordString(word *syntax.Word, ql quoteLevel, assign bool) (st
 }
 
 // Document expands a single shell word as if it were a here-document body.
-// It is similar to [Literal], but without brace expansion, tilde expansion, and
-// globbing.
+// It is similar to [Literal], but without tilde expansion.
 //
 // The config specifies shell expansion options; nil behaves the same as an
 // empty config.
@@ -1447,7 +1447,7 @@ func (e *expander) expandUser(field string, moreFields, assign bool) (prefix, re
 	}
 
 	// Not the current user; try via "HOME <name>", otherwise fall back to
-	// os/user. There isn't a way to lookup user home dirs without cgo.
+	// os/user, which may only read /etc/passwd without cgo.
 
 	if vr := e.Env.Get("HOME " + name); vr.IsSet() {
 		return vr.String(), rest

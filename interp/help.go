@@ -25,8 +25,8 @@ type builtinHelp struct {
 	desc     string
 }
 
-// helpTable is keyed by builtin name. Synopses follow bash 5's wording so the
-// output is familiar; descriptions are ours, and say where this shell differs.
+// helpTable is keyed by builtin name. Synopses follow bash 5's wording,
+// including options we do not support; descriptions are ours.
 var helpTable = map[string]builtinHelp{
 	":":       {": ", "Null command; expands arguments and returns success."},
 	".":       {". filename [arguments]", "Execute commands from a file in the current shell."},

@@ -92,15 +92,14 @@ func SingleLine(enabled bool) PrinterOption {
 //
 // Deprecated: use [BlockNextLine] instead, which also applies to other opening
 // tokens such as "then" and "do", and which leaves single-line statements alone.
-// The next major version, v4, will remove this option.
+// It may be removed in v4; see https://github.com/mvdan/sh/issues/1064.
 // Note that FunctionNextLine and BlockNextLine cannot be used at the same time.
 func FunctionNextLine(enabled bool) PrinterOption {
 	return func(p *Printer) { p.funcNextLine = enabled }
 }
 
-// BlockNextLine will place the opening token of any statement which spans
-// multiple lines on the next line: the brace opening a function's body,
-// as well as "then" and "do". For example:
+// BlockNextLine will place the opening tokens of blocks with multi-line bodies
+// on the next line: a function's opening brace, "then", and "do". For example:
 //
 //	f()
 //	{
@@ -108,8 +107,7 @@ func FunctionNextLine(enabled bool) PrinterOption {
 //		bar
 //	}
 //
-// Statements printed on a single line, such as "f() { foo; }" or
-// "if true; then foo; fi", are not affected.
+// Single-line blocks like "f() { foo; }" are not affected.
 func BlockNextLine(enabled bool) PrinterOption {
 	return func(p *Printer) { p.blockNextLine = enabled }
 }
@@ -1960,8 +1958,7 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 			p.w.WriteString("()")
 			p.wantSpace = spaceNotRequired
 		}
-		// Only place an opening brace on its own line;
-		// other body commands like subshells are left alone.
+		// BlockNextLine only affects braces, not other bodies like subshells.
 		block, _ := cmd.Body.Cmd.(*Block)
 		braceNextLine := block != nil && p.blockNewline(block.Stmts, block.Last, block.Rbrace)
 		if p.funcNextLine || braceNextLine {

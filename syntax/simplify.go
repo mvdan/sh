@@ -17,7 +17,9 @@ import (
 //	Remove dollars from vars in exprs        (($var))
 //	Remove duplicate subshells               $( (stmts) )
 //	Remove redundant quotes                  [[ "$var" == str ]]
-//	Merge negations with unary operators     [[ ! -n $var ]]
+//	Remove parentheses around tests          [[ (a) ]]
+//	Merge negations with test operators      [[ ! -n $var ]]
+//	Use == rather than = in tests            [[ $var = str ]]
 //	Use single quotes to shorten literals    "\$foo"
 //	Join lists of test clauses               [[ a ]] || [[ b ]]
 func Simplify(n Node) bool {

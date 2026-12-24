@@ -151,7 +151,7 @@ Printer options:
   -sr, --space-redirects   redirect operators will be followed by a space
   -kp, --keep-padding      keep column alignment paddings
   -fn, --func-next-line    function opening braces are placed on a separate line (deprecated; use -bl)
-  -bl, --block-next-line   multi-line block opening tokens like '{', 'then', and 'do' are placed on a separate line
+  -bl, --block-next-line   function '{', 'then', and 'do' are placed on a separate line in multi-line blocks
   -mn, --minify             minify the code to reduce its size (implies -s)
 
 Utilities:

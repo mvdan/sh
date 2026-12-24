@@ -2,8 +2,7 @@ package syntax
 
 import "slices"
 
-// compact specifies whether we allow spaces between expressions.
-// This is true for let
+// compact specifies whether spaces end an expression, as in let.
 func (p *Parser) arithmExpr(compact bool) ArithmExpr {
 	p.enterNode()
 	defer p.leaveNode()

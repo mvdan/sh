@@ -6,7 +6,8 @@
 //
 //   - [Split] and [Join] split a command line into arguments and quote arguments
 //     back into one, like Python's shlex or the shellquote and shell-words libraries.
-//   - [Fields] and [Expand] expand parameters like $HOME, tildes, and braces in strings.
+//   - [Fields] and [Expand] expand parameters like $HOME in strings;
+//     [Fields] also expands tildes and braces, and splits words.
 //   - [Match] and [Glob] match names and glob with "**" using shell patterns,
 //     as alternatives to [path.Match], [filepath.Glob], and [fs.Glob].
 //
@@ -16,7 +17,6 @@
 // Windows need to use double backslashes or be within single quotes when given
 // to functions like Fields. For example:
 //
-//	shell.Fields("echo /foo/bar")     // on Unix-like
-//	shell.Fields("echo C:\\foo\\bar") // on Windows
-//	shell.Fields("echo 'C:\foo\bar'") // on Windows, with quotes
+//	shell.Fields(`echo C:\\foo\\bar`, nil)
+//	shell.Fields(`echo 'C:\foo\bar'`, nil)
 package shell

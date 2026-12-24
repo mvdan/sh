@@ -10,8 +10,7 @@
 //
 // The types of all other nodes can be inferred from context alone.
 //
-// For the sake of efficiency and simplicity, the "Type" key
-// described above must be first in each JSON object.
+// Encoding places the "Type" key first, but decoding accepts it anywhere.
 //
 // shfmt exposes this format via its --to-json and --from-json flags.
 //
@@ -78,7 +77,7 @@ func encodeValue(val reflect.Value) (reflect.Value, string) {
 		return enc, ""
 	case reflect.Struct:
 		// Construct a new struct with an optional Type, Pos and End,
-		// and then all the visible fields which aren't positions.
+		// and then all the visible fields.
 		typ := val.Type()
 		fields := []reflect.StructField{typeField, posField, endField}
 		for field := range typ.Fields() {
@@ -262,7 +261,7 @@ func Decode(r io.Reader) (syntax.Node, error) {
 	return DecodeOptions{}.Decode(r)
 }
 
-// DecodeOptions allows configuring how syntax nodes are encoded.
+// DecodeOptions allows configuring how syntax nodes are decoded.
 type DecodeOptions struct {
 	// Empty for now; allows us to add options later.
 }

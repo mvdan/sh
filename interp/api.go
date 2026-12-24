@@ -26,7 +26,7 @@
 //
 // The interpreter currently aims to behave like a non-interactive shell,
 // which is how most shells run scripts, and is more useful to machines.
-// In the future, it may gain an option to behave like an interactive shell.
+// The [Interactive] option currently only enables the expansion of aliases.
 package interp
 
 import (
@@ -961,7 +961,7 @@ func (r *Runner) bashOptByName(name string) (status *bool, supported bool) {
 	return nil, false
 }
 
-// runnerOpts contains all POSIX Shell and Bash options as one contiguous table.
+// runnerOpts contains the POSIX Shell and Bash options we know as one contiguous table.
 type runnerOpts [len(posixOptsTable) + len(bashOptsTable)]bool
 
 type posixOpt struct {
@@ -971,7 +971,7 @@ type posixOpt struct {
 
 type bashOpt struct {
 	name         string
-	defaultState bool // Bash's default value for this option
+	defaultState bool // our default, usually Bash's
 	supported    bool // whether we support the option's non-default state
 }
 
@@ -1074,6 +1074,7 @@ var bashOptsTable = [...]bashOpt{
 	},
 	{name: "huponexit"},
 	{
+		// Unlike in Bash, command substitutions always inherit errexit.
 		name:         "inherit_errexit",
 		defaultState: true,
 	},
@@ -1312,16 +1313,14 @@ func IsExitStatus(err error) (status uint8, ok bool) {
 	return 0, false
 }
 
-// Run interprets a node, which can be a [*File], [*Stmt], or [Command]. If a non-nil
-// error is returned, it will typically contain a command's exit status, which
-// can be retrieved with [IsExitStatus].
+// Run interprets a node, which can be a [*syntax.File], [*syntax.Stmt],
+// or [syntax.Command]. A non-nil error typically contains a command's [ExitStatus].
 //
 // Run can be called multiple times synchronously to interpret programs
 // incrementally. To reuse a [Runner] without keeping the internal shell state,
 // call Reset.
 //
-// Calling Run on an entire [*File] implies an exit, meaning that an exit trap may
-// run.
+// Calling Run on an entire [*syntax.File] implies an exit, so an exit trap may run.
 //
 // Run does not wait for background shells or process substitutions, which may
 // keep running after it returns, writing output and holding the files they
@@ -1420,7 +1419,7 @@ func (r *Runner) WaitBackground() {
 // original. Resetting the copy via [Runner.Reset] returns it to the same
 // initial state that resetting the original would.
 //
-// Subshell is not safe to use concurrently with [Run]. Orchestrating this is
+// Subshell is not safe to use concurrently with [Runner.Run]. Orchestrating this is
 // left up to the caller; no locking is performed.
 //
 // To replace e.g. stdin/out/err, do [StdIO](r.stdin, r.stdout, r.stderr)(r) on

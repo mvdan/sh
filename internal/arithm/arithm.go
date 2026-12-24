@@ -2,8 +2,7 @@
 // See LICENSE for licensing information
 
 // Package arithm holds helpers for arithmetic expressions shared by the
-// expand and interp packages. It is separate from the internal package,
-// which cannot import syntax as the syntax tests import it.
+// expand and interp packages.
 package arithm
 
 import (

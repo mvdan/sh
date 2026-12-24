@@ -25,8 +25,9 @@ const (
 
 // Quote returns s quoted as a single word which expands to s
 // in the given language variant, such as when building a script
-// from arbitrary strings. The result is also valid in an array subscript
-// like name[word], or in an unquoted parameter expansion like ${name:-word}.
+// from arbitrary strings. The result is also valid in an unquoted parameter
+// expansion like ${name:-word} and, except with [LangZsh], in an array
+// subscript like name[word].
 //
 // The shortest quoting is chosen on a best-effort basis.
 // Strings which need no quoting are returned unchanged,

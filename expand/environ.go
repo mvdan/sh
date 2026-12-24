@@ -237,14 +237,13 @@ func (f funcEnviron) Each(func(name string, vr Variable) bool) {}
 // "key=value". All variables will be exported. The last value in pairs is used
 // if multiple values are present.
 //
-// On Windows, where environment variable names are case-insensitive, the
-// resulting variable names will all be uppercase.
+// On Windows, variable names are case-insensitive, but keep their original case.
 func ListEnviron(pairs ...string) Environ {
 	return listEnviron_(runtime.GOOS == "windows", pairs...)
 }
 
 // listEnviron_ implements [ListEnviron], but letting the tests specify
-// whether to uppercase all names or not.
+// whether names are case-insensitive or not.
 func listEnviron_(caseInsensitive bool, pairs ...string) Environ {
 	list := slices.Clone(pairs)
 	env := listEnviron{caseInsensitive: caseInsensitive}

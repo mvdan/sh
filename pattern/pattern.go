@@ -72,7 +72,7 @@ const (
 // Compiling the returned expression may still fail, such as when it is too large.
 // Invalid UTF-8 bytes in the pattern become U+FFFD, matching any invalid byte.
 //
-// For example, Regexp(`foo*bar?`, true) returns `foo.*bar.`.
+// For example, Regexp(`foo*bar?`, 0) returns `(?s)foo.*bar.`.
 //
 // Note that this function (and [QuoteMeta]) should not be directly used with file
 // paths if Windows is supported, as the path separator on that platform is the
@@ -485,7 +485,8 @@ func charClass(s string) (int, error) {
 
 // HasMeta returns whether a string contains any unescaped pattern
 // metacharacters: '*', '?', or '[' followed by a matching ']'. When the
-// function returns false, the given pattern can only match at most one string.
+// function returns false, the given pattern can only match at most one string,
+// unless it is used with [NoGlobCase] or [ExtendedOperators].
 //
 // For example, HasMeta(`foo\*bar`) returns false, but HasMeta(`foo*bar`)
 // returns true.
@@ -518,6 +519,7 @@ func HasMeta(pat string, mode Mode) bool {
 
 // QuoteMeta returns a string that quotes all pattern metacharacters in the
 // given text. The returned string is a pattern that matches the literal text.
+// Note that [ExtendedOperators] like `@(a)` are not quoted.
 //
 // For example, QuoteMeta(`foo*bar?`) returns `foo\*bar\?`.
 //

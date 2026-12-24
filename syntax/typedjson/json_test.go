@@ -128,8 +128,7 @@ coproc foo
 		})
 	}
 
-	// The parser never produces a BraceExp, and [syntax.Walk] does not know
-	// how to walk one either, so cover it on its own.
+	// The parser never produces a BraceExp, so cover it on its own.
 	file, err := syntax.NewParser().Parse(strings.NewReader("{a,b}"), "")
 	qt.Assert(t, qt.IsNil(err))
 	word := file.Stmts[0].Cmd.(*syntax.CallExpr).Args[0]

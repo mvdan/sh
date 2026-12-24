@@ -94,10 +94,9 @@ type HandlerContext struct {
 	// It may be invalid if the operation has no relevant position information.
 	Pos syntax.Pos
 
-	// Stdin is the interpreter's current standard input reader.
-	// It is always an [*os.File], except on js/wasm, where it may be
-	// any reader; the type here remains an [io.Reader]
-	// due to backwards compatibility.
+	// Stdin is the interpreter's current standard input reader, or nil if none.
+	// Otherwise it is an [*os.File], except on js/wasm, where it may be any reader;
+	// the type here remains an [io.Reader] due to backwards compatibility.
 	Stdin io.Reader
 	// Stdout is the interpreter's current standard output writer.
 	Stdout io.Writer
@@ -122,7 +121,8 @@ type HandlerContext struct {
 //
 // This handler is similar to [ExecHandlerFunc], but has two major differences:
 //
-// First, it runs for all simple commands, including function calls and builtins.
+// First, it runs for all simple commands, including function calls and builtins,
+// but not for lone assignments nor declaration builtins like export or let.
 //
 // Second, it is not expected to execute the simple command, but instead to
 // allow running custom code which allows replacing the argument list.
@@ -341,14 +341,15 @@ func (l pathLookup) find(file string, exts []string) (string, error) {
 	return "", fmt.Errorf("not found")
 }
 
-// LookPath is deprecated; see [LookPathDir].
+// LookPath is like [LookPathDir], using PWD as the current directory.
+//
+// Deprecated: use [LookPathDir].
 func LookPath(env expand.Environ, file string) (string, error) {
 	return LookPathDir(env.Get("PWD").String(), env, file)
 }
 
-// LookPathDir is similar to [os/exec.LookPath], with the difference that it uses the
-// provided environment. env is used to fetch relevant environment variables
-// such as PWD and PATH.
+// LookPathDir is similar to [os/exec.LookPath], but it uses the provided current
+// directory, as well as PATH from env, and PATHEXT on Windows.
 //
 // It always uses [os.Stat], like [DefaultExecHandler], and not a [StatHandler].
 //
@@ -525,7 +526,7 @@ const (
 
 // AccessHandlerFunc is a handler which checks whether the current user can
 // access a file. It is called by the unary test operators -r, -w, and -x,
-// and by builtins such as cd. The path is always absolute.
+// and by builtins such as cd. The path is absolute, or empty as in `test -r ''`.
 // A nil error means access is allowed.
 // The context includes a [HandlerContext] value.
 type AccessHandlerFunc func(ctx context.Context, path string, mode AccessMode) error

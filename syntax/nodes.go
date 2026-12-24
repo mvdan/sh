@@ -157,7 +157,7 @@ func (p Pos) String() string {
 }
 
 // IsValid reports whether the position contains useful position information.
-// Some positions returned via [Parse] may be invalid: for example, [Stmt.Semicolon]
+// Some positions returned via [Parser.Parse] may be invalid: for example, [Stmt.Semicolon]
 // will only be valid if a statement contained a closing token such as ';'.
 //
 // Recovered positions, as reported by [Pos.IsRecovered], are not considered valid
@@ -235,7 +235,7 @@ type Stmt struct {
 	Comments   []Comment
 	Cmd        Command // nil without a command, as in ">f" or a lone "!"
 	Position   Pos
-	Semicolon  Pos  // position of ';', '&', or '|&', if any
+	Semicolon  Pos  // position of the ending token like ';' or '&', if any
 	Negated    bool // ! stmt
 	Background bool // stmt &
 	Coprocess  bool // mksh's |&
@@ -308,7 +308,7 @@ func (*TestDecl) commandNode()     {}
 // when the array turns out to be indexed.
 //
 // If Index is non-nil, the value will be a word and not an array as nested
-// arrays are not allowed.
+// arrays are not allowed, except with [LangZsh] as in a[i]=(x y).
 //
 // If Naked is true and Name is nil, the assignment is part of a [DeclClause] and
 // the argument (in the Value field) will be evaluated at run-time. This
@@ -894,8 +894,8 @@ func (*Word) arithmExprNode()         {}
 
 // BinaryArithm represents a binary arithmetic expression.
 //
-// If Op is any assign operator, X will be a word with a single [*Lit] whose value
-// is a valid name.
+// If Op is any assign operator, X will be a word with a single part: a [*Lit]
+// with a valid name, or a [*ParamExp] for an array element like a[i].
 //
 // Ternary operators like "a ? b : c" are fit into this structure. Thus, if
 // Op==[TernQuest], Y will be a [*BinaryArithm] with Op==[TernColon].
@@ -912,8 +912,7 @@ func (b *BinaryArithm) End() Pos { return b.Y.End() }
 // UnaryArithm represents an unary arithmetic expression. The unary operator
 // may come before or after the sub-expression.
 //
-// If Op is [Inc] or [Dec], X will be a word with a single [*Lit] whose value is a
-// valid name.
+// If Post is true, X will be a word like in a [BinaryArithm] assignment.
 type UnaryArithm struct {
 	OpPos Pos
 	Op    UnAritOperator
@@ -1001,7 +1000,7 @@ func (c *CaseClause) End() Pos {
 // CaseItem represents a pattern list (case) within a [CaseClause].
 type CaseItem struct {
 	Op       CaseOperator
-	OpPos    Pos // unset if it was finished by "esac"
+	OpPos    Pos // unset if it was finished by "esac" or "}"
 	Lparen   Pos // unset if the patterns have no optional opening "("
 	Rparen   Pos // closing ")" of the patterns
 	Comments []Comment
