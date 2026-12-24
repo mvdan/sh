@@ -91,8 +91,7 @@ func encodeValue(val reflect.Value) (reflect.Value, string) {
 				Tag:  `json:",omitempty"`,
 			})
 		}
-		encTyp := reflect.StructOf(fields)
-		enc := reflect.New(encTyp).Elem()
+		enc := reflect.New(reflect.StructOf(fields)).Elem()
 
 		// Node methods are defined on struct pointer receivers.
 		if node, _ := reflect.TypeAssert[syntax.Node](val.Addr()); node != nil {
@@ -100,16 +99,12 @@ func encodeValue(val reflect.Value) (reflect.Value, string) {
 			encodePos(enc.Field(2), node.End()) // endField
 		}
 		// Do the rest of the fields.
-		for i := 3; i < encTyp.NumField(); i++ {
-			ftyp := encTyp.Field(i)
-			fval := val.FieldByName(ftyp.Name)
-			if ftyp.Type == exportedPosType {
-				encodePos(enc.Field(i), fval.Interface().(syntax.Pos))
-			} else {
-				encElem, _ := encodeValue(fval)
-				if encElem.IsValid() {
-					enc.Field(i).Set(encElem)
-				}
+		for i := range val.NumField() {
+			encField, field := enc.Field(3+i), val.Field(i)
+			if pos, ok := reflect.TypeAssert[syntax.Pos](field); ok {
+				encodePos(encField, pos)
+			} else if encElem, _ := encodeValue(field); encElem.IsValid() {
+				encField.Set(encElem)
 			}
 		}
 
@@ -127,16 +122,8 @@ func encodeValue(val reflect.Value) (reflect.Value, string) {
 			enc.Index(i).Set(encElem)
 		}
 		return enc, ""
-	case reflect.Bool:
-		if val.Bool() {
-			return val, ""
-		}
-	case reflect.String:
-		if val.String() != "" {
-			return val, ""
-		}
-	case reflect.Uint8, reflect.Uint32:
-		if val.Uint() == 0 {
+	case reflect.Bool, reflect.String, reflect.Uint8, reflect.Uint32:
+		if val.IsZero() {
 			break
 		}
 		// Operators encode as their syntax form via MarshalText,
@@ -183,13 +170,7 @@ func encodePos(encPtr reflect.Value, val syntax.Pos) {
 	if !val.IsValid() {
 		return
 	}
-	enc := reflect.New(exportedPosType.Elem())
-	encPtr.Set(enc)
-	enc = enc.Elem()
-
-	enc.Field(0).SetUint(uint64(val.Offset()))
-	enc.Field(1).SetUint(uint64(val.Line()))
-	enc.Field(2).SetUint(uint64(val.Col()))
+	encPtr.Set(reflect.ValueOf(&exportedPos{val.Offset(), val.Line(), val.Col()}))
 }
 
 // posFieldNames are the fields of [exportedPos], which must all be present.
