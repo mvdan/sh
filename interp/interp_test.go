@@ -6934,7 +6934,7 @@ hello otter
 	},
 	{
 		`set -x; a=; b=""`,
-		"\n+ b=''\n #IGNORE bash traces a= and b=",
+		"+ a=''\n+ b=''\n #IGNORE bash does not quote the empty values",
 	},
 	{
 		`set -x; a=(x); a+=(y)`,

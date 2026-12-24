@@ -795,7 +795,7 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 				// and unlike bash, we print the entire value in `x+=y`.
 				if as.Array != nil || as.Index != nil {
 					trace.expr(as)
-				} else if as.Value != nil {
+				} else {
 					trace.stringf("%s=%s", name, quoteBash(vr.String()))
 				}
 				trace.newLineFlush()
