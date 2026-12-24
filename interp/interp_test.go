@@ -4068,6 +4068,19 @@ done <<< 2`,
 			"..c .b a\n",
 		},
 		{
+			"touch a .a .b; echo ? ?? [.]a [!x]b *.a *?b; echo .? .[a] \\.a '.'?",
+			"a .a .b .a .b .a .b\n.a .b .a .a .a .b\n #IGNORE Bash only matches a leading dot with a literal one",
+		},
+		{
+			"touch a .a .b; shopt -s dotglob; echo ?? [.]a [!x]b *.a",
+			".a .b .a .b .a\n",
+		},
+		{
+			"shopt -s extglob\ntouch xa .a; echo @(?)a @(*)a ?(x)*a; echo @(.|x)a ?(.)a *(z).a @(z).a",
+			".a xa .a xa .a xa\n.a xa .a .a @(z).a\n #IGNORE Bash only matches a leading dot with a literal one",
+		},
+		{"shopt -s extglob\ntouch .c; echo @(@(a|b)|.c) ?(@(a|b)).c @(x|@(y|.c))", ".c .c .c\n"},
+		{
 			"mkdir sub .sub2; touch {sub,.sub2}/{a,.b}; shopt -s globstar; shopt -u dotglob; echo **/* | sed 's@\\\\@/@g'",
 			"sub sub/a\n",
 		},
@@ -6365,6 +6378,12 @@ echo ${a[@]+set} ${a[*]:+set}; [[ ${a[@]:+y} == y ]] && echo y; x=${a[@]:0:1}; e
 }}
 
 var runTestsUnix = []runTest{
+	// Windows uses backslashes as path separators.
+	{
+		"mkdir d; touch d/a d/.a; echo d/?a d/[.]a */.a",
+		"d/.a d/.a d/.a\n #IGNORE Bash only matches a leading dot with a literal one",
+	},
+	{"shopt -s extglob\ntouch .a; echo @(\\.)a", ".a\n"},
 	// Windows does not allow "|" in file names.
 	{
 		"shopt -s extglob\ntouch a b 'a|b'; x=a; echo @($x|\"b\") @(\"a|b\"|c) x@(\"$x\")",
