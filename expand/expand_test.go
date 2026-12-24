@@ -12,16 +12,17 @@ import (
 	"testing/fstest"
 
 	"github.com/go-quicktest/qt"
-	"mvdan.cc/sh/v3/internal"
 	"mvdan.cc/sh/v3/syntax"
 )
 
 func parseWord(t *testing.T, src string, opts ...syntax.ParserOption) *syntax.Word {
 	t.Helper()
-	p := syntax.NewParser(opts...)
-	word, err := p.Document(strings.NewReader(src))
-	qt.Assert(t, qt.IsNil(err))
-	return word
+	for word, err := range syntax.NewParser(opts...).WordsSeq(strings.NewReader(src)) {
+		qt.Assert(t, qt.IsNil(err))
+		return word
+	}
+	t.Fatalf("no word in %q", src)
+	return nil
 }
 
 func TestConfigNils(t *testing.T) {
@@ -104,139 +105,65 @@ func TestFieldsIdempotency(t *testing.T) {
 	}
 }
 
-func TestFieldsEscapedGlob(t *testing.T) {
+func TestFieldsGlob(t *testing.T) {
 	t.Parallel()
-	cfg := &Config{
-		Env: ListEnviron("PWD=/"),
-		ReadDir2: func(string) ([]fs.DirEntry, error) {
-			return []fs.DirEntry{
-				&mockFileInfo{name: "a.go"},
-				&mockFileInfo{name: "b.go"},
-			}, nil
-		},
+	// Unix paths must not be resolved as OS paths on Windows: "/etc/*" is
+	// absolute, and the directories read and the matches use slashes.
+	fsys := fstest.MapFS{
+		"cases/A":   {},
+		"cases/AB":  {},
+		"cases/a":   {},
+		"cases/ab":  {},
+		"etc/hosts": {},
+		"go/a.go":   {},
+		"go/b.go":   {},
+		"tmp/file":  {},
 	}
-	tests := []struct {
-		src  string
-		want []string
-	}{
-		{`*.go`, []string{"a.go", "b.go"}},
-		{`"*".go`, []string{"*.go"}},
-		{`'*'.go`, []string{"*.go"}},
-		{`\*.go`, []string{"*.go"}},
-		{`\[a].go`, []string{"[a].go"}},
-		{`a\*`, []string{"a*"}},
-	}
-	for _, tc := range tests {
-		t.Run("", func(t *testing.T) {
-			p := syntax.NewParser()
-			var words []*syntax.Word
-			for w, err := range p.WordsSeq(strings.NewReader(tc.src)) {
-				qt.Assert(t, qt.IsNil(err))
-				words = append(words, w)
-			}
-			got, err := Fields(cfg, words...)
-			qt.Assert(t, qt.IsNil(err))
-			qt.Assert(t, qt.DeepEquals(got, tc.want), qt.Commentf("input: %q", tc.src))
-		})
-	}
-}
-
-// globPattern globs an unquoted pattern like [expander.fieldsSeq] does.
-func globPattern(e *expander, base, pat string) ([]string, error) {
-	ps := internal.PathsFor(base)
-	root, elems, _ := e.escapedGlobField(ps, []fieldPart{{val: pat}})
-	return e.glob(ps, base, root, elems)
-}
-
-func Test_glob(t *testing.T) {
-	t.Parallel()
-	baseCfg := Config{
-		ReadDir2: func(string) ([]fs.DirEntry, error) {
-			return []fs.DirEntry{
-				// The filenames here are sorted, just like [io/fs.ReadDirFS].
-				&mockFileInfo{name: "A"},
-				&mockFileInfo{name: "AB"},
-				&mockFileInfo{name: "a"},
-				&mockFileInfo{name: "ab"},
-			}, nil
-		},
+	readDir := func(path string) ([]fs.DirEntry, error) {
+		if path == "/" {
+			return fs.ReadDir(fsys, ".")
+		}
+		if !strings.HasPrefix(path, "/") {
+			return nil, &fs.PathError{Op: "readdir", Path: path, Err: fs.ErrNotExist}
+		}
+		return fs.ReadDir(fsys, path[1:])
 	}
 
 	tests := []struct {
+		dir, src   string
 		noCaseGlob bool
-		pat        string
 		want       []string
 	}{
-		{false, "a*", []string{"a", "ab"}},
-		{false, "A*", []string{"A", "AB"}},
-		{false, "*b", []string{"ab"}},
-		{false, "b*", nil},
-		{true, "a*", []string{"A", "AB", "a", "ab"}},
-		{true, "A*", []string{"A", "AB", "a", "ab"}},
-		{true, "*b", []string{"AB", "ab"}},
-		{true, "b*", nil},
+		{"/go", `*.go`, false, []string{"a.go", "b.go"}},
+		{"/go", `"*".go`, false, []string{"*.go"}},
+		{"/go", `'*'.go`, false, []string{"*.go"}},
+		{"/go", `\*.go`, false, []string{"*.go"}},
+		{"/go", `\[a].go`, false, []string{"[a].go"}},
+		{"/go", `a\*`, false, []string{"a*"}},
+
+		{"/cases", "a*", false, []string{"a", "ab"}},
+		{"/cases", "A*", false, []string{"A", "AB"}},
+		{"/cases", "*b", false, []string{"ab"}},
+		{"/cases", "b*", false, []string{"b*"}},
+		{"/cases", "a*", true, []string{"A", "AB", "a", "ab"}},
+		{"/cases", "A*", true, []string{"A", "AB", "a", "ab"}},
+		{"/cases", "*b", true, []string{"AB", "ab"}},
+		{"/cases", "b*", true, []string{"b*"}},
+
+		{"/", "/etc/*", false, []string{"/etc/hosts"}},
+		{"/", "etc/*", false, []string{"etc/hosts"}},
+		{"/", "*/hosts", false, []string{"etc/hosts"}},
+		{"/", "/*/", false, []string{"/cases/", "/etc/", "/go/", "/tmp/"}},
+		{"/tmp", "*", false, []string{"file"}},
+		{"/tmp", "../etc/*", false, []string{"../etc/hosts"}},
 	}
 	for _, tc := range tests {
-		t.Run(tc.pat, func(t *testing.T) {
+		t.Run(tc.dir+" "+tc.src, func(t *testing.T) {
 			t.Parallel()
-			cfg := baseCfg
-			cfg.NoCaseGlob = tc.noCaseGlob
-			got, err := globPattern(newExpander(&cfg), "/", tc.pat)
+			cfg := &Config{Env: ListEnviron("PWD=" + tc.dir), ReadDir2: readDir, NoCaseGlob: tc.noCaseGlob}
+			got, err := Fields(cfg, parseWord(t, tc.src))
 			qt.Assert(t, qt.IsNil(err))
 			qt.Assert(t, qt.DeepEquals(got, tc.want))
 		})
 	}
 }
-
-// Test_globUnixPaths globs a virtual filesystem with Unix paths, which must
-// not be resolved as OS paths on Windows: "/etc/*" is absolute, and the
-// directories read and the matches use slashes.
-func Test_globUnixPaths(t *testing.T) {
-	t.Parallel()
-	fsys := fstest.MapFS{
-		"tmp/file":  {},
-		"etc/hosts": {},
-	}
-	cfg := &Config{
-		ReadDir2: func(path string) ([]fs.DirEntry, error) {
-			if path == "/" {
-				return fs.ReadDir(fsys, ".")
-			}
-			if !strings.HasPrefix(path, "/") {
-				return nil, &fs.PathError{Op: "readdir", Path: path, Err: fs.ErrNotExist}
-			}
-			return fs.ReadDir(fsys, path[1:])
-		},
-	}
-
-	tests := []struct {
-		base, pat string
-		want      []string
-	}{
-		{"/", "/etc/*", []string{"/etc/hosts"}},
-		{"/", "etc/*", []string{"etc/hosts"}},
-		{"/", "*/hosts", []string{"etc/hosts"}},
-		{"/", "/*/", []string{"/etc/", "/tmp/"}},
-		{"/tmp", "*", []string{"file"}},
-		{"/tmp", "../etc/*", []string{"../etc/hosts"}},
-	}
-	for _, tc := range tests {
-		t.Run(tc.base+" "+tc.pat, func(t *testing.T) {
-			t.Parallel()
-			got, err := globPattern(newExpander(cfg), tc.base, tc.pat)
-			qt.Assert(t, qt.IsNil(err))
-			qt.Assert(t, qt.DeepEquals(got, tc.want))
-		})
-	}
-}
-
-type mockFileInfo struct {
-	name        string
-	typ         fs.FileMode
-	fs.DirEntry // Stub out everything but Name() & Type()
-}
-
-var _ fs.DirEntry = (*mockFileInfo)(nil)
-
-func (fi *mockFileInfo) Name() string      { return fi.name }
-func (fi *mockFileInfo) Type() fs.FileMode { return fi.typ }
