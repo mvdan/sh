@@ -439,6 +439,14 @@ var printTables = []printTable{
 		samePrint("<<EOF\nEOF"),
 		samePrint("foo <<EOF\nEOF\n\nbar"),
 		samePrint("foo <<'EOF'\nEOF\n\nbar"),
+		{
+			"foo <<EOF && [[ a ]]\nl1\nEOF",
+			"foo <<EOF && [[ a ]]\nEOF\nl1",
+		},
+		{
+			"foo <<EOF && let a\nl1\nEOF",
+			"foo <<EOF && let a\nEOF\nl1",
+		},
 		// Escaped newlines before a heredoc body are not part of it.
 		{
 			"foo <<EOF \\\n| bar \\\n| baz\nl1\nEOF",
@@ -2289,7 +2297,9 @@ func TestPrintRoundTrip(t *testing.T) {
 // is known not to parse back, along with the reason.
 // Inputs are looked up without surrounding newlines.
 var printDivergences = map[langInput]string{
-	{LangMirBSDKorn, "while\ndo exit\ndone"}: "the printer ends empty lists with `;`, which mksh rejects",
+	{LangMirBSDKorn, "while\ndo exit\ndone"}:    "the printer ends empty lists with `;`, which mksh rejects",
+	{LangBash, "foo <<EOF && [[ a ]]\nl1\nEOF"}: "the heredoc body is parsed one line too late",
+	{LangBash, "foo <<EOF && let a\nl1\nEOF"}:   "the heredoc body is parsed one line too late",
 }
 
 type langInput struct {
