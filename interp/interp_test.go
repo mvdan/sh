@@ -6933,6 +6933,10 @@ hello otter
 		"+ a=foo\n+ a=foobar\n #IGNORE bash traces a+=bar as written",
 	},
 	{
+		`set -x; a=; b=""`,
+		"\n+ b=''\n #IGNORE bash traces a= and b=",
+	},
+	{
 		`set -x; a=(x); a+=(y)`,
 		"+ a=(x)\n+ a+=(y)\n",
 	},
