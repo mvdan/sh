@@ -30,50 +30,32 @@ func Split(s string) ([]string, error) {
 		return nil, err
 	}
 	var fields []string
-	var sb strings.Builder
 	for _, w := range words {
-		sb.Reset()
-		unquoteParts(&sb, s, w.Parts, false)
-		fields = append(fields, sb.String())
+		// Escape a leading tilde, the only one which would be expanded.
+		if lit, ok := w.Parts[0].(*syntax.Lit); ok && strings.HasPrefix(lit.Value, "~") {
+			lit.Value = `\` + lit.Value
+		}
+		quoteExpansions(s, w.Parts)
+		field, err := expand.Literal(nil, w)
+		if err != nil {
+			return nil, err
+		}
+		fields = append(fields, field)
 	}
 	return fields, nil
 }
 
-// unquoteParts writes the word parts to sb with quotes removed.
-// Expansions are written verbatim from src, using their positions.
-func unquoteParts(sb *strings.Builder, src string, parts []syntax.WordPart, dblQuoted bool) {
-	for _, part := range parts {
+// quoteExpansions replaces each expansion in parts with its source text,
+// single-quoted, so that [expand.Literal] only performs quote removal.
+func quoteExpansions(src string, parts []syntax.WordPart) {
+	for i, part := range parts {
 		switch part := part.(type) {
-		case *syntax.Lit:
-			unescape(sb, part.Value, dblQuoted)
-		case *syntax.SglQuoted:
-			val := part.Value
-			if part.Dollar {
-				// Literal decodes ANSI-C escapes, unlike printf's Format.
-				val, _ = expand.Literal(nil, &syntax.Word{Parts: []syntax.WordPart{part}})
-			}
-			sb.WriteString(val)
+		case *syntax.Lit, *syntax.SglQuoted:
 		case *syntax.DblQuoted:
-			unquoteParts(sb, src, part.Parts, true)
+			quoteExpansions(src, part.Parts)
 		default:
-			sb.WriteString(src[part.Pos().Offset():part.End().Offset()])
+			parts[i] = &syntax.SglQuoted{Value: src[part.Pos().Offset():part.End().Offset()]}
 		}
-	}
-}
-
-// unescape writes s to sb, removing backslashes which quote the following
-// character. Within double quotes, only a few characters can be quoted.
-func unescape(sb *strings.Builder, s string, dblQuoted bool) {
-	for i := 0; i < len(s); i++ {
-		b := s[i]
-		if b == '\\' && i+1 < len(s) {
-			next := s[i+1]
-			if !dblQuoted || strings.IndexByte("\"\\$`", next) >= 0 {
-				i++
-				b = next
-			}
-		}
-		sb.WriteByte(b)
 	}
 }
 
