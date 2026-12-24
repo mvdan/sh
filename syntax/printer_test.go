@@ -268,6 +268,16 @@ var printTables = []printTable{
 		},
 		{"`\nfoo $bar#baz\n`", "$(\n\tfoo $bar#baz\n)"},
 		samePrint(`$("foo"#bar)#bar`),
+		// A literal dollar followed by backquotes.
+		{"echo $``", "echo $$()"},                         // wrong
+		{"echo a$`b`c", "echo a$$(b)c"},                   // wrong
+		{"echo \"$`b`\"", "echo \"$$(b)\""},               // wrong
+		{"cat <<EOF\n$`b`\nEOF", "cat <<EOF\n$$(b)\nEOF"}, // wrong
+		{"echo @(a\\\\$`b`)", "echo @(a\\\\$$(b))"},       // wrong
+		{"echo \\$`b`", "echo \\$$(b)"},
+		{"echo $$`b`", "echo $$$(b)"},
+		{"echo $\\\n$`b`", "echo $$$(b)"},
+		samePrint("echo $`# inline`"),
 		samePrint("${ } ${| }"),
 	}},
 	{name: "Quotes", cases: []printCase{
@@ -2226,6 +2236,12 @@ func TestPrintRoundTrip(t *testing.T) {
 // Inputs are looked up without surrounding newlines.
 var printDivergences = map[langInput]string{
 	{LangMirBSDKorn, "while\ndo exit\ndone"}: "the printer ends empty lists with `;`, which mksh rejects",
+
+	{LangBash, "echo $``"}:             "prints as `$$(`, starting with a parameter",
+	{LangBash, "echo a$`b`c"}:          "prints as `$$(`, starting with a parameter",
+	{LangBash, "echo \"$`b`\""}:        "prints as `$$(`, starting with a parameter",
+	{LangBash, "cat <<EOF\n$`b`\nEOF"}: "prints as `$$(`, starting with a parameter",
+	{LangBash, "echo @(a\\\\$`b`)"}:    "prints as `$$(`, starting with a parameter",
 }
 
 type langInput struct {
