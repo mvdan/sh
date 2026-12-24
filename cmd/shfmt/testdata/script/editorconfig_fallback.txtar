@@ -21,6 +21,15 @@ exec shfmt -l project
 ! stdout .
 ! stderr .
 
+# The older spellings of properties should take precedence in the same way.
+! exec shfmt -l spellings
+stderr 'arrays are a .* feature; tried parsing as posix'
+
+# Within the fallback file itself, the newer spellings take precedence.
+exec shfmt -l bothspellings
+! stdout .
+! stderr .
+
 # The fallback file has no directory of its own, so sections cannot contain slashes.
 env XDG_CONFIG_HOME=$WORK/slashconfig
 env AppData=$WORK/slashconfig
@@ -36,6 +45,14 @@ indent_size = 2
 
 [*.sh]
 switch_case_indent = true
+
+[spellings.sh]
+language_dialect = posix
+case_indent = true
+
+[bothspellings.sh]
+switch_case_indent = false
+case_indent = true
 
 [ignored_*.sh]
 ignore = true
@@ -61,6 +78,24 @@ bad (syntax
 
 {
     indented
+}
+-- bothspellings/bothspellings.sh --
+{
+  case "$1" in
+    A) echo foo ;;
+  esac
+}
+-- spellings/.editorconfig --
+root = true
+
+[spellings.sh]
+shell_variant = bash
+switch_case_indent = false
+-- spellings/spellings.sh --
+{
+  case "$1" in
+  A) foo=(bar) ;;
+  esac
 }
 -- slashconfig/shfmt/editorconfig --
 [noproject/*.sh]
