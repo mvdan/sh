@@ -42,7 +42,7 @@ The codebase follows a pipeline: **parse → expand → interpret/format**.
 - **`pattern/`** — Shell pattern matching, including extended globs.
 - **`shell/`** — High-level helpers with Bash semantics: `Fields`, `Expand`, `Split`, `Join`, `Match`, `Glob`.
 - **`internal/`** — Shared helpers: the extended pattern matcher, sparse arrays, and `TestMainSetup`.
-- **`cmd/shfmt/`** — The formatter. Each printer option is exposed three ways: a `syntax` printer option, a shfmt flag, and an EditorConfig property.
+- **`cmd/shfmt/`** — The formatter. Each printer option except `SingleLine` is exposed three ways: a `syntax` printer option, a shfmt flag, and an EditorConfig property.
 - **`cmd/gosh/`** — Proof-of-concept interactive shell.
 - **`fileutil/`** — File utilities used by shfmt.
 

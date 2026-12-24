@@ -126,10 +126,10 @@ How it behaves:
   nothing from `echo a; fi; echo b`.
 - **`Seq` replaces `InteractiveSeq`**, and carries on after a syntax
   error as well.
-- **Scripts keep [`StmtsSeq`](packages.md#syntax)**, so that callers can
-  run commands as they are read, as Bash does. That is what lets a caller
-  run self-extracting scripts with data after `exit`, which `gosh` does
-  not do in v3.
+- **Scripts keep an iterator, [`Parser.List`](packages.md#syntax)**, so that
+  callers can run commands as they are read, as Bash does. That is what
+  lets a caller run self-extracting scripts with data after `exit`, which
+  `gosh` does not do in v3.
 - **Not supported:** the recovery of errors, which would complete
   `if true; then` on its own, and `StopAt`. `Feed` reports either as an
   invalid option.
