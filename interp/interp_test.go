@@ -753,6 +753,7 @@ var runTests = []runTestGroup{
 		{`a=xyz; echo "${a/y/a  b}"`, "xa  bz\n"},
 		{"a='foo/bar'; echo ${a//o*a/}", "fr\n"},
 		{"a=foobar; echo ${a//a/} ${a///b} ${a///}", "foobr foobar foobar\n"},
+		{"a=x/y//z; echo ${a/} ${a//} ${a///} ${a////} ${a///z} ${a////-}", "x/y//z x/y//z x/y//z x/y//z x/y//z x/y//z\n #IGNORE we do not take the third slash as part of the pattern"},
 		{
 			`a="hello world"; echo "${a/#h/H}" "${a/%d/D}" "${a/#*o/X}" "${a/%o*/X}" "${a/#o/X}" "${a/%o/X}"`,
 			"Hello world hello worlD Xrld hellX hello world hello world\n",
