@@ -641,7 +641,7 @@ dispatch:
 		if p.err != nil {
 			return failf(2, "%v: %v\n", pos, p.err)
 		}
-		exit.oneIf(r.bashTest(ctx, expr, true) == "")
+		exit.oneIf(!r.bashTest(ctx, expr, true))
 	case "exec":
 		// We don't replace the process via unix.Exec, as a shell would,
 		// since that would kill the entire Go process and Windows lacks it.

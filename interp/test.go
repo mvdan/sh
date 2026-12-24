@@ -18,72 +18,59 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-// non-empty string is true, empty string is false
-func (r *Runner) bashTest(ctx context.Context, expr syntax.TestExpr, classic bool) string {
+// bashTest evaluates a test expression; classic is set for test and [,
+// whose words were already expanded and are kept as-is; see [expandedWord].
+func (r *Runner) bashTest(ctx context.Context, expr syntax.TestExpr, classic bool) bool {
 	// Nested test expressions are on the Go stack like nested statements.
 	r.stmtDepth++
 	defer func() { r.stmtDepth-- }()
 	switch x := expr.(type) {
 	case *syntax.Word:
-		// In the classic "test" mode, the words were already expanded,
-		// and are kept as-is; see [expandedWord].
-		return r.literal(x)
+		return r.literal(x) != ""
 	case *syntax.ParenTest:
 		return r.bashTest(ctx, x.X, classic)
+	case *syntax.UnaryTest:
+		if x.Op == syntax.TsNot {
+			return !r.bashTest(ctx, x.X, classic)
+		}
+		return r.unTest(ctx, x.Op, r.literal(x.X.(*syntax.Word)))
 	case *syntax.BinaryTest:
 		switch x.Op {
+		case syntax.AndTest:
+			return r.bashTest(ctx, x.X, classic) && r.bashTest(ctx, x.Y, classic)
+		case syntax.OrTest:
+			return r.bashTest(ctx, x.X, classic) || r.bashTest(ctx, x.Y, classic)
+		}
+		str := r.literal(x.X.(*syntax.Word))
+		yw := x.Y.(*syntax.Word)
+		switch x.Op {
 		case syntax.TsMatchShort, syntax.TsMatch, syntax.TsNoMatch:
-			str := r.literal(x.X.(*syntax.Word))
-			yw := x.Y.(*syntax.Word)
-			if classic { // test, [
-				lit := r.literal(yw)
-				if (str == lit) == (x.Op != syntax.TsNoMatch) {
-					return "1"
-				}
-			} else { // [[
-				pattern := r.pattern(yw)
-				if r.match(pattern, str) == (x.Op != syntax.TsNoMatch) {
-					return "1"
-				}
-			}
-			return ""
-		case syntax.TsReMatch:
-			str := r.literal(x.X.(*syntax.Word))
-			if r.binTest(ctx, x.Op, str, r.regexpWord(x.Y.(*syntax.Word))) {
-				return "1"
-			}
-			return ""
-		case syntax.TsEql, syntax.TsNeq, syntax.TsLeq, syntax.TsGeq, syntax.TsLss, syntax.TsGtr:
+			var match bool
 			if classic {
-				break
+				match = str == r.literal(yw)
+			} else {
+				match = r.match(r.pattern(yw), str)
+			}
+			return match == (x.Op != syntax.TsNoMatch)
+		case syntax.TsReMatch:
+			return r.binTest(ctx, x.Op, str, r.regexpWord(yw))
+		case syntax.TsEql, syntax.TsNeq, syntax.TsLeq, syntax.TsGeq, syntax.TsLss, syntax.TsGtr:
+			ystr := r.literal(yw)
+			if classic {
+				return arithmTest(x.Op, atoi(str), atoi(ystr))
 			}
 			// Unlike test and [, the operands of [[ are arithmetic expressions,
 			// evaluated once both are expanded, like in Bash.
-			xs, ys := r.bashTest(ctx, x.X, classic), r.bashTest(ctx, x.Y, classic)
-			left, ok := r.testArithm(xs)
+			left, ok := r.testArithm(str)
 			if !ok {
-				return ""
+				return false
 			}
-			right, ok := r.testArithm(ys)
-			if !ok {
-				return ""
-			}
-			if arithmTest(x.Op, left, right) {
-				return "1"
-			}
-			return ""
+			right, ok := r.testArithm(ystr)
+			return ok && arithmTest(x.Op, left, right)
 		}
-		if r.binTest(ctx, x.Op, r.bashTest(ctx, x.X, classic), r.bashTest(ctx, x.Y, classic)) {
-			return "1"
-		}
-		return ""
-	case *syntax.UnaryTest:
-		if r.unTest(ctx, x.Op, r.bashTest(ctx, x.X, classic)) {
-			return "1"
-		}
-		return ""
+		return r.binTest(ctx, x.Op, str, r.literal(yw))
 	}
-	return ""
+	return false
 }
 
 // testArithm evaluates an expanded operand of [[ -eq and the like.
@@ -196,12 +183,6 @@ func (r *Runner) binTest(ctx context.Context, op syntax.BinTestOperator, x, y st
 			return false
 		}
 		return os.SameFile(info1, info2)
-	case syntax.TsEql, syntax.TsNeq, syntax.TsLeq, syntax.TsGeq, syntax.TsLss, syntax.TsGtr:
-		return arithmTest(op, atoi(x), atoi(y))
-	case syntax.AndTest:
-		return x != "" && y != ""
-	case syntax.OrTest:
-		return x != "" || y != ""
 	case syntax.TsBefore:
 		return x < y
 	case syntax.TsAfter:
@@ -290,8 +271,6 @@ func (r *Runner) unTest(ctx context.Context, op syntax.UnTestOperator, x string)
 		return r.lookupVar(x).IsSet()
 	case syntax.TsRefVar:
 		return r.lookupVar(x).Kind == expand.NameRef
-	case syntax.TsNot:
-		return x == ""
 	case syntax.TsUsrOwn, syntax.TsGrpOwn:
 		return r.unTestOwnOrGrp(ctx, op, x)
 	default:
