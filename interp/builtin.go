@@ -614,7 +614,6 @@ dispatch:
 		// Keep the current versions of some fields we might modify.
 		oldParams := r.Params
 		oldSourceSetParams := r.sourceSetParams
-		oldInSource := r.inSource
 
 		// If we run "source file args...", set said args as parameters.
 		// Otherwise, keep the current parameters.
@@ -625,7 +624,6 @@ dispatch:
 		// We want to track if the sourced file explicitly sets the
 		// parameters.
 		r.sourceSetParams = false
-		r.inSource = true // know that we're inside a sourced script.
 		r.scriptStmts(ctx, file.Stmts)
 
 		// If we modified the parameters and the sourced file didn't
@@ -634,7 +632,6 @@ dispatch:
 			r.Params = oldParams
 		}
 		r.sourceSetParams = oldSourceSetParams
-		r.inSource = oldInSource
 		r.callDepth--
 
 		exit = r.exit
@@ -778,7 +775,7 @@ dispatch:
 			return failf(2, "popd: invalid argument\n")
 		}
 	case "return":
-		if !r.inFunc && !r.inSource {
+		if r.callDepth == 0 {
 			return failf(2, "return: can only `return' from a function or sourced script\n")
 		}
 		switch len(args) {

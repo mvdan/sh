@@ -1398,6 +1398,7 @@ func (r *Runner) letClause(exprs []syntax.ArithmExpr) {
 // declClause runs a declaration clause like `declare -x name=value`,
 // where temp holds the variables of its prefix assignments, if any.
 func (r *Runner) declClause(ctx context.Context, variant string, args []*syntax.Assign, temp *overlayEnviron) {
+	inFunc := r.writeEnv.funcScope() != nil
 	scope := declPlain
 	named := false
 	var modes []string
@@ -1407,11 +1408,11 @@ func (r *Runner) declClause(ctx context.Context, variant string, args []*syntax.
 	case "declare", "typeset":
 		// When used in a function, "declare" acts as "local"
 		// unless the "-g" option is used.
-		if r.inFunc {
+		if inFunc {
 			scope = declLocal
 		}
 	case "local":
-		if !r.inFunc {
+		if !inFunc {
 			r.errf("local: can only be used in a function\n")
 			r.exit.code = 1
 			return
@@ -1890,8 +1891,6 @@ func (r *Runner) call(ctx context.Context, pos syntax.Pos, args []string, temp *
 		// stack them to support nested func calls
 		oldParams := r.Params
 		r.Params = args[1:]
-		oldInFunc := r.inFunc
-		r.inFunc = true
 		oldLoopDepth := r.loopDepth
 		r.loopDepth = 0
 
@@ -1915,7 +1914,6 @@ func (r *Runner) call(ctx context.Context, pos syntax.Pos, args []string, temp *
 		r.writeEnv = origEnv
 
 		r.Params = oldParams
-		r.inFunc = oldInFunc
 		r.loopDepth = oldLoopDepth
 		r.callDepth--
 		r.exit.returning = false

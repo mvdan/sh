@@ -130,9 +130,6 @@ type Runner struct {
 	// as function calls start from zero like in Bash.
 	loopDepth int
 
-	inFunc   bool
-	inSource bool
-
 	// trapExit and trapErr are the commands set via the trap builtin
 	// for EXIT and ERR, if any.
 	trapExit, trapErr string
@@ -150,7 +147,8 @@ type Runner struct {
 	// to stop deep nesting or recursion before it overflows the Go stack.
 	stmtDepth int
 
-	// track if a sourced script set positional parameters
+	// sourceSetParams tracks whether the innermost sourced script, if any,
+	// set the positional parameters.
 	sourceSetParams bool
 
 	// noErrExit prevents failing commands from triggering [optErrExit],
@@ -689,11 +687,7 @@ func Params(args ...string) RunnerOption {
 			// If "--" wasn't given and there were zero arguments,
 			// we don't want to override the current parameters.
 			r.Params = args
-
-			// Record whether a sourced script sets the parameters.
-			if r.inSource {
-				r.sourceSetParams = true
-			}
+			r.sourceSetParams = true
 		}
 		return nil
 	}
@@ -1382,8 +1376,6 @@ func (r *Runner) subshell(background bool) *Runner {
 		Params:     r.Params,
 		stdio:      r.stdio,
 		filename:   r.filename,
-		inFunc:     r.inFunc,
-		inSource:   r.inSource,
 		opts:       r.opts,
 		exit:       r.exit,
 		lastExit:   r.lastExit,
