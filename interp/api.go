@@ -994,41 +994,13 @@ var posixOptsTable = [...]posixOpt{
 
 var bashOptsTable = [...]bashOpt{
 	// supported options, sorted alphabetically by name
-	{
-		name:         "dotglob",
-		defaultState: false,
-		supported:    true,
-	},
-	{
-		name:         "expand_aliases",
-		defaultState: false,
-		supported:    true,
-	},
-	{
-		name:         "extglob",
-		defaultState: false,
-		supported:    true,
-	},
-	{
-		name:         "globstar",
-		defaultState: false,
-		supported:    true,
-	},
-	{
-		name:         "lastpipe",
-		defaultState: false,
-		supported:    true,
-	},
-	{
-		name:         "nocaseglob",
-		defaultState: false,
-		supported:    true,
-	},
-	{
-		name:         "nullglob",
-		defaultState: false,
-		supported:    true,
-	},
+	{name: "dotglob", supported: true},
+	{name: "expand_aliases", supported: true},
+	{name: "extglob", supported: true},
+	{name: "globstar", supported: true},
+	{name: "lastpipe", supported: true},
+	{name: "nocaseglob", supported: true},
+	{name: "nullglob", supported: true},
 	// unsupported options, sorted alphabetically by name
 	{name: "assoc_expand_once"},
 	{name: "autocd"},
@@ -1036,14 +1008,8 @@ var bashOptsTable = [...]bashOpt{
 	{name: "cdspell"},
 	{name: "checkhash"},
 	{name: "checkjobs"},
-	{
-		name:         "checkwinsize",
-		defaultState: true,
-	},
-	{
-		name:         "cmdhist",
-		defaultState: true,
-	},
+	{name: "checkwinsize", defaultState: true},
+	{name: "cmdhist", defaultState: true},
 	{name: "compat31"},
 	{name: "compat32"},
 	{name: "compat40"},
@@ -1051,45 +1017,24 @@ var bashOptsTable = [...]bashOpt{
 	{name: "compat42"},
 	{name: "compat43"},
 	{name: "compat44"},
-	{
-		name:         "complete_fullquote",
-		defaultState: true,
-	},
+	{name: "complete_fullquote", defaultState: true},
 	{name: "direxpand"},
 	{name: "dirspell"},
 	{name: "execfail"},
 	{name: "extdebug"},
-	{
-		name:         "extquote",
-		defaultState: true,
-	},
+	{name: "extquote", defaultState: true},
 	{name: "failglob"},
-	{
-		name:         "force_fignore",
-		defaultState: true,
-	},
-	{
-		name:         "globasciiranges",
-		defaultState: true,
-	},
+	{name: "force_fignore", defaultState: true},
+	{name: "globasciiranges", defaultState: true},
 	{name: "gnu_errfmt"},
 	{name: "histappend"},
 	{name: "histreedit"},
 	{name: "histverify"},
-	{
-		name:         "hostcomplete",
-		defaultState: true,
-	},
+	{name: "hostcomplete", defaultState: true},
 	{name: "huponexit"},
-	{
-		// Unlike in Bash, command substitutions always inherit errexit.
-		name:         "inherit_errexit",
-		defaultState: true,
-	},
-	{
-		name:         "interactive_comments",
-		defaultState: true,
-	},
+	// Unlike in Bash, command substitutions always inherit errexit.
+	{name: "inherit_errexit", defaultState: true},
+	{name: "interactive_comments", defaultState: true},
 	{name: "lithist"},
 	{name: "localvar_inherit"},
 	{name: "localvar_unset"},
@@ -1097,21 +1042,12 @@ var bashOptsTable = [...]bashOpt{
 	{name: "mailwarn"},
 	{name: "no_empty_cmd_completion"},
 	{name: "nocasematch"},
-	{
-		name:         "progcomp",
-		defaultState: true,
-	},
+	{name: "progcomp", defaultState: true},
 	{name: "progcomp_alias"},
-	{
-		name:         "promptvars",
-		defaultState: true,
-	},
+	{name: "promptvars", defaultState: true},
 	{name: "restricted_shell"},
 	{name: "shift_verbose"},
-	{
-		name:         "sourcepath",
-		defaultState: true,
-	},
+	{name: "sourcepath", defaultState: true},
 	{name: "xpg_echo"},
 }
 
