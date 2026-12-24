@@ -1291,6 +1291,26 @@ func TestNodeEndPos(t *testing.T) {
 	}
 }
 
+func TestNodePos(t *testing.T) {
+	t.Parallel()
+
+	// The statement in a coproc clause includes the first word of a call,
+	// which could have been a name.
+	p := NewParser()
+	f, err := p.Parse(strings.NewReader("coproc foo bar"), "")
+	qt.Assert(t, qt.IsNil(err))
+	coproc := f.Stmts[0].Cmd.(*CoprocClause)
+	qt.Check(t, qt.Equals(coproc.Stmt.Pos().String(), "1:12")) // TODO: should be 1:8
+	qt.Check(t, qt.Equals(coproc.Stmt.Cmd.Pos().String(), "1:8"))
+
+	// An array element with an index starts with its "[".
+	f, err = p.Parse(strings.NewReader("a=([k]=v w)"), "")
+	qt.Assert(t, qt.IsNil(err))
+	elems := f.Stmts[0].Cmd.(*CallExpr).Assigns[0].Array.Elems
+	qt.Check(t, qt.Equals(elems[0].Pos().String(), "1:5")) // TODO: should be 1:4
+	qt.Check(t, qt.Equals(elems[1].Pos().String(), "1:10"))
+}
+
 func TestNodeEnd(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
