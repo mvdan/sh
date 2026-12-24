@@ -209,10 +209,10 @@ var printTables = []printTable{
 		samePrint("f() case x in *) ;; esac"),
 		samePrint("f() select i; do :; done"),
 		// Without parentheses, these bodies cannot follow the name on the same line.
-		{"function f\n(foo)", "function f (foo)"},
-		{"function f\n((x))", "function f ((x))"},
-		{"function f\nif a; then b; fi", "function f if a; then b; fi"},
-		{"function f\n[[ body ]]", "function f [[ body ]]"},
+		{"function f\n(foo)", "function f() (foo)"},
+		{"function f\n((x))", "function f() ((x))"},
+		{"function f\nif a; then b; fi", "function f() if a; then b; fi"},
+		{"function f\n[[ body ]]", "function f() [[ body ]]"},
 		samePrint("function f { foo; } && bar"),
 		samePrint("function f { foo; } | bar"),
 	}},
@@ -1400,10 +1400,10 @@ var printTables = []printTable{
 		samePrint("echo ${a:s/x\ty/z/} ${a:s/x\fy/z/}"),
 		samePrint("echo ${a[(ws:\t:)1]} ${a[(ws:\v:)1]}"),
 		samePrint("function a\vb { :; }"),
-		{"function f\n(foo)", "function f (foo)"},
-		{"function f\n! (foo)", "function f ! (foo)"},
-		{"function f\necho foo", "function f echo foo"},
-		{"function\n(foo)", "function (foo)"},
+		{"function f\n(foo)", "function f() (foo)"},
+		{"function f\n! (foo)", "function f() ! (foo)"},
+		{"function f\necho foo", "function f() echo foo"},
+		{"function\n(foo)", "function() (foo)"},
 		// Only zsh allows comments around these operators.
 		samePrint("[[ a # c\n\t== b ]]"),
 		samePrint("[[ a == # c\n\tb ]]"),
@@ -2281,14 +2281,7 @@ func TestPrintRoundTrip(t *testing.T) {
 // is known not to parse back, along with the reason.
 // Inputs are looked up without surrounding newlines.
 var printDivergences = map[langInput]string{
-	{LangMirBSDKorn, "while\ndo exit\ndone"}:   "the printer ends empty lists with `;`, which mksh rejects",
-	{LangBash, "function f\n(foo)"}:            "the printer joins the body to the name, which reads as something else",
-	{LangBash, "function f\nif a; then b; fi"}: "the printer joins the body to the name, which reads as something else",
-	{LangBash, "function f\n[[ body ]]"}:       "the printer joins the body to the name, which reads as something else",
-	{LangZsh, "function f\n(foo)"}:             "the printer joins the body to the name, which reads as something else",
-	{LangZsh, "function f\n! (foo)"}:           "the printer joins the body to the name, which reads as something else",
-	{LangZsh, "function f\necho foo"}:          "the printer joins the body to the name, which reads as something else",
-	{LangZsh, "function\n(foo)"}:               "the printer joins the body to the name, which reads as something else",
+	{LangMirBSDKorn, "while\ndo exit\ndone"}: "the printer ends empty lists with `;`, which mksh rejects",
 }
 
 type langInput struct {
@@ -2378,6 +2371,7 @@ var commentsType = reflect.TypeFor[[]Comment]()
 // without changing the program:
 //   - positions and comments
 //   - style-only fields, such as [CmdSubst.Backquotes] or [ParamExp.Short]
+//   - parentheses in a function whose body is not a block, which the printer may add
 //   - a lone trailing backslash, which the printer escapes
 //   - a literal dollar before backquotes, which the printer escapes
 //   - the missing newline in a heredoc body ended by EOF or a backquote
@@ -2439,6 +2433,10 @@ func normalizePrinted(f *File) {
 			if fn, ok := node.Cmd.(*FuncDecl); ok && len(node.Redirs) > 0 {
 				fn.Body.Redirs = append(fn.Body.Redirs, node.Redirs...)
 				node.Redirs = nil
+			}
+		case *FuncDecl:
+			if _, ok := node.Body.Cmd.(*Block); !ok || node.Body.Negated {
+				node.Parens = true
 			}
 		case *CmdSubst:
 			node.Backquotes = false

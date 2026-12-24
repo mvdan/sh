@@ -1990,12 +1990,15 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 				p.spacedString(name.Value, Pos{})
 			}
 		}
-		if !cmd.RsrvWord || cmd.Parens {
+		block, _ := cmd.Body.Cmd.(*Block)
+		// Without parentheses, only a block can follow the name on the same line,
+		// as any other body would be read as more names or as the parentheses.
+		needParens := (block == nil || cmd.Body.Negated) && !p.funcNextLine
+		if !cmd.RsrvWord || cmd.Parens || needParens {
 			p.w.WriteString("()")
 			p.wantSpace = spaceNotRequired
 		}
 		// BlockNextLine only affects braces, not other bodies like subshells.
-		block, _ := cmd.Body.Cmd.(*Block)
 		braceNextLine := block != nil && p.blockNewline(block.Stmts, block.Last, block.Rbrace)
 		if p.funcNextLine || braceNextLine {
 			p.dedentUnused()
