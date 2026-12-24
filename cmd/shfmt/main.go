@@ -229,12 +229,8 @@ For more information and to report bugs, see https://github.com/mvdan/sh.
 
 	// Decide whether or not to use color for the diff output,
 	// as described in shfmt.1.scd.
-	if os.Getenv("FORCE_COLOR") != "" {
-		color = true
-	} else if os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" {
-	} else if term.IsTerminal(int(os.Stdout.Fd())) {
-		color = true
-	}
+	color = os.Getenv("FORCE_COLOR") != "" || (os.Getenv("NO_COLOR") == "" &&
+		os.Getenv("TERM") != "dumb" && term.IsTerminal(int(os.Stdout.Fd())))
 	// Like jq, show the usage text rather than reading standard input
 	// when no arguments are given and stdin is a terminal,
 	// as otherwise new users are confused by shfmt seemingly hanging forever.
@@ -572,13 +568,8 @@ func formatPath(path string, checkShebang, obeyIgnore bool) error {
 			return nil
 		}
 	}
-	switch find.val {
-	case "true":
-		fmt.Println(path)
-		return nil
-	case "0":
-		fmt.Print(path)
-		fmt.Print("\000")
+	if find.val != "false" {
+		printPath(path, find.val)
 		return nil
 	}
 	if _, err := readBuf.ReadFrom(f); err != nil {
@@ -586,6 +577,16 @@ func formatPath(path string, checkShebang, obeyIgnore bool) error {
 	}
 	f.Close()
 	return formatBytes(readBuf.Bytes(), path, l)
+}
+
+// printPath prints a path according to the value of --list or --find.
+func printPath(path, mode string) {
+	switch mode {
+	case "true":
+		fmt.Println(path)
+	case "0":
+		fmt.Print(path + "\x00")
+	}
 }
 
 func editorConfigLangs(l syntax.LangVariant) []string {
@@ -672,13 +673,7 @@ func formatBytes(src []byte, path string, l syntax.LangVariant) error {
 	}
 	res := writeBuf.Bytes()
 	if !bytes.Equal(src, res) {
-		switch list.val {
-		case "true":
-			fmt.Println(path)
-		case "0":
-			fmt.Print(path)
-			fmt.Print("\000")
-		}
+		printPath(path, list.val)
 		if write.val {
 			info, err := os.Lstat(path)
 			if err != nil {
