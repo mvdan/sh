@@ -1169,6 +1169,20 @@ var printTables = []printTable{
 			"for i #a\n\tin 1; do #b\nx\ndone",
 			"for i in \\\n\t1; do #a\n\t#b\n\tx\ndone",
 		},
+		// Any shell allows a comment before "in".
+		{
+			"select i # c\nin a b; do foo; done",
+			"select i in \\\n\ta b; do # c\n\tfoo\ndone",
+		},
+		// The newline before "in" moves after it.
+		{
+			"for i\nin a b\ndo foo; done",
+			"for i in \\\n\ta b\ndo foo; done",
+		},
+		{
+			"for i \\\nin a \\\nb\ndo foo; done",
+			"for i in \\\n\ta \\\n\tb\ndo foo; done",
+		},
 		// A comment after the words stays out of a command substitution.
 		samePrint("for i in $(\n\tfoo\n) # c\ndo bar; done"),
 		{
@@ -1370,6 +1384,11 @@ var printTables = []printTable{
 		{"foreach i (a b) # c\nfoo # d\n# e\nend # f", "for i (a b); do # c\n\tfoo # d\n\t# e\ndone # f"},
 		{"foreach i (a b)\n# c\nfoo\nend", "for i (a b); do\n\t# c\n\tfoo\ndone"},
 		{"foreach i (a\nb)\nfoo\nend", "for i (a\n\tb); do\n\tfoo\ndone"},
+		{
+			"foreach i (\na\n# c\nb # d\n) # e\nfoo\nend",
+			"for i (\n\ta\n\t# c\n\tb # d\n); do # e\n\tfoo\ndone",
+		},
+		{"for i (a # c\nb)", "for i (a # c\n\tb); do; done"},
 		{"while ((x)) foo # c", "while ((x)); do foo; done # c"},
 		{"while ((x)) { # c\nfoo\n}", "while ((x)); do # c\n\tfoo\ndone"},
 		samePrint("echo ${a:s/x\ty/z/} ${a:s/x\fy/z/}"),
