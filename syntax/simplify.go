@@ -36,6 +36,10 @@ type simplifier struct {
 	// inIndex holds arithmetic nodes within an array index
 	// or a math function call; see [simplifier.markIndex].
 	inIndex map[ArithmExpr]bool
+
+	// comments holds those in the statements visited so far;
+	// see [simplifier.removeParensTest].
+	comments []Comment
 }
 
 // markIndex records an array index so that its parentheses are not removed
@@ -116,10 +120,10 @@ func (s *simplifier) visit(node Node) {
 	case *Word:
 		node.Parts = s.simplifyWord(node.Parts)
 	case *TestClause:
-		node.X = s.removeParensTest(node.X)
+		node.X = s.removeParensTest(node.X, node.Right)
 		node.X = s.removeNegateTest(node.X)
 	case *ParenTest:
-		node.X = s.removeParensTest(node.X)
+		node.X = s.removeParensTest(node.X, node.Rparen)
 		node.X = s.removeNegateTest(node.X)
 	case *BinaryTest:
 		node.X = s.unquoteParams(node.X)
@@ -242,6 +246,7 @@ func (s *simplifier) inlineSubshell(stmts []*Stmt) []*Stmt {
 // so "&&" is only joined if errexitIgnored says that they ignore the failure of st too.
 // An "||" list fails only when its last command does, so it can always be joined.
 func (s *simplifier) joinTestClauses(st *Stmt, errexitIgnored bool) {
+	s.comments = append(s.comments, st.Comments...)
 	bc, _ := st.Cmd.(*BinaryCmd)
 	if bc == nil || (bc.Op != AndStmt && bc.Op != OrStmt) {
 		return
@@ -255,6 +260,7 @@ func (s *simplifier) joinTestClauses(st *Stmt, errexitIgnored bool) {
 	if x == nil || y == nil || readsStatus(y) {
 		return
 	}
+	s.comments = append(s.comments, bc.Y.Comments...)
 	// Remove any outer parentheses, as the walk has yet to reach these.
 	s.visit(x)
 	s.visit(y)
@@ -347,10 +353,18 @@ func (s *simplifier) unquoteParams(x TestExpr) TestExpr {
 	return w
 }
 
-func (s *simplifier) removeParensTest(x TestExpr) TestExpr {
+// removeParensTest removes the parentheses around x, which is followed by a token at next.
+// If there is a comment in between, a lone word keeps its parentheses,
+// as Bash and mksh reject the newline ending the comment otherwise.
+func (s *simplifier) removeParensTest(x TestExpr, next Pos) TestExpr {
 	for {
 		par, _ := x.(*ParenTest)
 		if par == nil {
+			return x
+		}
+		if endsWithLoneWord(par.X) && slices.ContainsFunc(s.comments, func(c Comment) bool {
+			return c.Pos().After(par.Rparen) && next.After(c.Pos())
+		}) {
 			return x
 		}
 		s.modified = true
