@@ -790,58 +790,35 @@ var arithmeticTests = []struct {
 	},
 	{
 		"3 + 4",
-		&BinaryArithm{
-			Op: Add,
-			X:  litWord("3"),
-			Y:  litWord("4"),
-		},
+		binArithm(Add, litWord("3"), litWord("4")),
 	},
 	{
 		"3 + 4 + 5",
-		&BinaryArithm{
-			Op: Add,
-			X: &BinaryArithm{
-				Op: Add,
-				X:  litWord("3"),
-				Y:  litWord("4"),
-			},
-			Y: litWord("5"),
-		},
+		binArithm(Add, binArithm(Add, litWord("3"), litWord("4")), litWord("5")),
 	},
 	{
 		"1 ? 0 : 2",
-		&BinaryArithm{
-			Op: TernQuest,
-			X:  litWord("1"),
-			Y: &BinaryArithm{
-				Op: TernColon,
-				X:  litWord("0"),
-				Y:  litWord("2"),
-			},
-		},
+		binArithm(TernQuest,
+			litWord("1"),
+			binArithm(TernColon, litWord("0"), litWord("2")),
+		),
 	},
 	{
 		"a = 3, ++a, a--",
-		&BinaryArithm{
-			Op: Comma,
-			X: &BinaryArithm{
-				Op: Comma,
-				X: &BinaryArithm{
-					Op: Assgn,
-					X:  litWord("a"),
-					Y:  litWord("3"),
-				},
-				Y: &UnaryArithm{
+		binArithm(Comma,
+			binArithm(Comma,
+				binArithm(Assgn, litWord("a"), litWord("3")),
+				&UnaryArithm{
 					Op: Inc,
 					X:  litWord("a"),
 				},
-			},
-			Y: &UnaryArithm{
+			),
+			&UnaryArithm{
 				Op:   Dec,
 				Post: true,
 				X:    litWord("a"),
 			},
-		},
+		),
 	},
 }
 
