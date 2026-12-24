@@ -612,6 +612,12 @@ func (p *Printer) newline(pos Pos) {
 // breakLine prints one newline, or two to preserve an empty line if keepEmpty,
 // and advances p.line to pos.Line(), then indents the new line.
 func (p *Printer) breakLine(pos Pos, keepEmpty bool) {
+	if len(p.pendingHdocs) > 0 && pos.Line() > p.line {
+		// Any escaped newlines before pos are not part of the heredoc body.
+		if body := p.pendingHdocs[0].Hdoc; body != nil && body.Pos().After(pos) {
+			p.advanceLine(body.Pos().Line() - 1)
+		}
+	}
 	p.flushHeredocs()
 	p.flushComments()
 	p.lineBreak()
@@ -1977,9 +1983,11 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 				}
 			} else {
 				p.spacedToken(cmd.Op.String(), cmd.OpPos)
-				p.advanceLine(cmd.OpPos.Line())
-				p.comments(lead...)
-				p.newline(Pos{})
+				if len(lead) > 0 {
+					p.advanceLine(cmd.OpPos.Line())
+					p.comments(lead...)
+				}
+				p.newline(cmd.Y.Pos())
 			}
 		}
 		p.advanceLine(cmd.Y.Pos().Line())
