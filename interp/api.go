@@ -172,7 +172,7 @@ type Runner struct {
 	//
 	// Note that each shell only tracks its direct children;
 	// subshells do not share nor inherit the background PIDs they can wait for.
-	bgProcs []bgProc
+	bgProcs []*bgProc
 
 	// pipeProcSubsts holds the done channels of the process substitutions
 	// started by the last command of a pipeline, which runs in a subshell.
@@ -399,12 +399,12 @@ type bgProc struct {
 	// after which point the result fields below are set.
 	done chan struct{}
 
-	exit *exitStatus
+	exit exitStatus
 
 	// id is what $! expands to: a goroutine PID such as "g1", 1-indexed and
 	// prefixed to distinguish it from real PIDs on the host operating
 	// system, or the real process ID once started delivers a non-zero one.
-	// Read it via [Runner.bgProcID].
+	// Read it via [bgProc.expandID].
 	id string
 
 	// procSubst is set for a process substitution rather than a job.
@@ -425,18 +425,17 @@ type bgProc struct {
 }
 
 // newBgProc returns a background job with the next goroutine PID.
-func (r *Runner) newBgProc() bgProc {
-	return bgProc{
+func (r *Runner) newBgProc() *bgProc {
+	return &bgProc{
 		done: make(chan struct{}),
-		exit: new(exitStatus),
 		id:   "g" + strconv.Itoa(len(r.bgProcs)+1),
 	}
 }
 
-// bgProcID returns what $! expands to for a background job,
+// expandID returns what $! expands to for a background job,
 // waiting for the job's report first when one is pending;
 // see [Runner.reportBgStart].
-func (r *Runner) bgProcID(bg *bgProc) string {
+func (bg *bgProc) expandID() string {
 	if bg.started != nil {
 		if pid := <-bg.started; pid != 0 {
 			bg.id = strconv.Itoa(pid)
@@ -450,8 +449,8 @@ func (r *Runner) bgProcID(bg *bgProc) string {
 func (r *Runner) lookupBgProc(arg string) *bgProc {
 	// Iterate backwards so that, if the OS reused a PID,
 	// we find the most recent background job.
-	for i := range slices.Backward(r.bgProcs) {
-		if bg := &r.bgProcs[i]; r.bgProcID(bg) == arg {
+	for _, bg := range slices.Backward(r.bgProcs) {
+		if bg.expandID() == arg {
 			return bg
 		}
 	}
@@ -1189,10 +1188,6 @@ func (r *Runner) Reset() {
 
 		dirStack: r.dirStack[:0],
 	}
-	// Ensure we stop referencing any pointers before we reuse bgProcs.
-	clear(r.bgProcs)
-	r.bgProcs = r.bgProcs[:0]
-
 	if r.Vars == nil {
 		r.Vars = make(map[string]expand.Variable)
 	} else {

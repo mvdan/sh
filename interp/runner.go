@@ -154,7 +154,7 @@ func (r *Runner) fillExpandConfig(ctx context.Context) {
 			r.bgProcs = append(r.bgProcs, bg)
 			r.bgJobs.Go(func() {
 				defer func() {
-					*bg.exit = r2.exit
+					bg.exit = r2.exit
 					close(bg.done)
 				}()
 				defer r2.releaseHolds(0)
@@ -488,7 +488,7 @@ func (r *Runner) stmt(ctx context.Context, st *syntax.Stmt) {
 			if sig, ok := context.Cause(bgCtx).(killSignal); ok {
 				r2.exit = exitStatus{code: 128 + uint8(sig)} // like Bash
 			}
-			*bg.exit = r2.exit
+			bg.exit = r2.exit
 			close(bg.done)
 			// The jobs started within this one, including those of its
 			// subshells, follow its context; release it once they are done.

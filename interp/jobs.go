@@ -73,8 +73,8 @@ func jobText(bg *bgProc) string {
 // jobList returns the jobs not yet disowned nor reported as finished.
 func (r *Runner) jobList() []*bgProc {
 	var jobs []*bgProc
-	for i := range r.bgProcs {
-		if bg := &r.bgProcs[i]; !bg.procSubst && !bg.hidden {
+	for _, bg := range r.bgProcs {
+		if !bg.procSubst && !bg.hidden {
 			jobs = append(jobs, bg)
 		}
 	}
@@ -156,13 +156,13 @@ func (r *Runner) jobsBuiltin(args []string) exitStatus {
 	}
 	for _, bg := range jobs {
 		if bg.hidden { // found by its process ID, or listed twice
-			r.errf("jobs: %s: no such job\n", r.bgProcID(bg))
+			r.errf("jobs: %s: no such job\n", bg.expandID())
 			exit.code = 1
 			continue
 		}
 		done := isDone(bg.done)
 		if form == "-p" {
-			r.outf("%s\n", r.bgProcID(bg))
+			r.outf("%s\n", bg.expandID())
 			continue // like Bash, this does not count as reporting the job
 		}
 		if form == "-n" && !done && bg.notified {
@@ -274,7 +274,7 @@ func (r *Runner) killBuiltin(args []string) exitStatus {
 				bg.cancel(killSignal(sig))
 			}
 		case sig == 0:
-			r.errf("kill: (%s) - No such process\n", r.bgProcID(bg))
+			r.errf("kill: (%s) - No such process\n", bg.expandID())
 			exit.code = 1
 		}
 	}
