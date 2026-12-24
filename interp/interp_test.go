@@ -3548,19 +3548,19 @@ var runTests = []runTestGroup{
 		},
 		{
 			"set -e; f() { false; echo in; }; ! f; echo $?",
-			"exit status 1 #IGNORE errexit should be ignored within a negated command",
+			"in\n1\n",
 		},
 		{
 			"set -e; ! (false; echo in); if (false; echo in); then echo foo; fi",
-			" #IGNORE errexit should be ignored in subshells too",
+			"in\nin\nfoo\n",
 		},
 		{
 			"set -e; f() { false; echo in; }; ! f & wait $!; echo $?",
-			"exit status 1 #IGNORE errexit should be ignored within a negated background job",
+			"in\n0\n",
 		},
 		{
 			"trap 'echo err' ERR; ! { false; true; }; echo foo",
-			"err\nfoo\n #IGNORE the ERR trap should be ignored within a negated command",
+			"foo\n",
 		},
 		{
 			"set -e; if false; then echo never; fi; echo foo",

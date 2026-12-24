@@ -1456,6 +1456,7 @@ func (r *Runner) subshell(background bool) *Runner {
 		opts:       r.opts,
 		exit:       r.exit,
 		lastExit:   r.lastExit,
+		noErrExit:  r.noErrExit,
 		callDepth:  r.callDepth,
 		evalDepth:  r.evalDepth,
 		stmtDepth:  r.stmtDepth,

@@ -444,8 +444,10 @@ func (r *Runner) stmt(ctx context.Context, st *syntax.Stmt) {
 		r2.bgJobs = new(sync.WaitGroup)
 		st2 := *st
 		st2.Background = false
-		// Bash only negates the status of a pipeline it waits for.
+		// Bash only negates the status of a pipeline it waits for,
+		// but it ignores errexit within any negated one.
 		st2.Negated = false
+		r2.noErrExit = r2.noErrExit || st.Negated
 		r2.jobStmt = bgJobStmt
 		bg := r.newBgProc()
 		parent, stopAfter := ctx, func() bool { return false }
@@ -673,7 +675,10 @@ func (r *Runner) stmtSync(ctx context.Context, st *syntax.Stmt) {
 				}
 			}
 		}
+		oldNoErrExit := r.noErrExit
+		r.noErrExit = oldNoErrExit || st.Negated
 		r.cmd(ctx, st.Cmd)
+		r.noErrExit = oldNoErrExit
 		r.execHolds = nil
 	}
 	if r.exit.exiting || r.exit.returning {
