@@ -3,8 +3,12 @@
 
 package syntax
 
+import (
+	"fmt"
+	"reflect"
+)
+
 //go:generate go tool stringer -type token -linecomment -trimprefix _
-//go:generate go run gen_token_parse.go
 
 type token uint32
 
@@ -388,3 +392,95 @@ func (o UnAritOperator) String() string   { return token(o).String() }
 func (o BinAritOperator) String() string  { return token(o).String() }
 func (o UnTestOperator) String() string   { return token(o).String() }
 func (o BinTestOperator) String() string  { return token(o).String() }
+
+// The valid methods list the values of each operator type,
+// as tokens like [star] are shared by several of them.
+
+func (o RedirOperator) valid() bool    { return RdrOut <= o && o <= AppAllClob }
+func (o ProcOperator) valid() bool     { return CmdIn <= o && o <= CmdOut }
+func (o GlobOperator) valid() bool     { return GlobZeroOrOne <= o && o <= GlobExcept }
+func (o BinCmdOperator) valid() bool   { return AndStmt <= o && o <= PipeAll }
+func (o CaseOperator) valid() bool     { return Break <= o && o <= ResumeKorn }
+func (o ParNamesOperator) valid() bool { return o == NamesPrefix || o == NamesPrefixWords }
+func (o ParExpOperator) valid() bool   { return AlternateUnset <= o && o <= OtherParamOps }
+
+func (o UnAritOperator) valid() bool {
+	return (Not <= o && o <= Dec) || o == Plus || o == Minus
+}
+
+func (o BinAritOperator) valid() bool {
+	switch o {
+	case Add, Sub, Mul, Quo, Rem, Pow, Eql, Gtr, Lss, Neq, Leq, Geq, And, Or, Xor, Shr, Shl,
+		AndArit, OrArit, XorBool, Comma, TernQuest, TernColon,
+		Assgn, AddAssgn, SubAssgn, MulAssgn, QuoAssgn, RemAssgn, AndAssgn, OrAssgn, XorAssgn,
+		ShlAssgn, ShrAssgn, AndBoolAssgn, OrBoolAssgn, XorBoolAssgn, PowAssgn:
+		return true
+	}
+	return false
+}
+
+func (o UnTestOperator) valid() bool {
+	return (TsExists <= o && o <= TsRefVar) || o == TsNot || o == TsParen
+}
+
+func (o BinTestOperator) valid() bool {
+	switch o {
+	case AndTest, OrTest, TsMatchShort, TsMatch, TsNoMatch, TsBefore, TsAfter:
+		return true
+	}
+	return TsReMatch <= o && o <= TsGtr
+}
+
+type operator interface {
+	~uint32
+	String() string
+	valid() bool
+}
+
+func marshalOperator[T operator](o T) ([]byte, error) {
+	if o == 0 {
+		return nil, nil
+	}
+	if !o.valid() {
+		return nil, fmt.Errorf("invalid %s: %d", reflect.TypeFor[T]().Name(), o)
+	}
+	return []byte(o.String()), nil
+}
+
+func unmarshalOperator[T operator](o *T, text []byte) error {
+	if len(text) == 0 {
+		*o = 0
+		return nil
+	}
+	for i := range T(len(_token_index) - 1) {
+		if i.String() == string(text) && i.valid() {
+			*o = i
+			return nil
+		}
+	}
+	return fmt.Errorf("invalid %s: %q", reflect.TypeFor[T]().Name(), text)
+}
+
+func (o RedirOperator) MarshalText() ([]byte, error)    { return marshalOperator(o) }
+func (o ProcOperator) MarshalText() ([]byte, error)     { return marshalOperator(o) }
+func (o GlobOperator) MarshalText() ([]byte, error)     { return marshalOperator(o) }
+func (o BinCmdOperator) MarshalText() ([]byte, error)   { return marshalOperator(o) }
+func (o CaseOperator) MarshalText() ([]byte, error)     { return marshalOperator(o) }
+func (o ParNamesOperator) MarshalText() ([]byte, error) { return marshalOperator(o) }
+func (o ParExpOperator) MarshalText() ([]byte, error)   { return marshalOperator(o) }
+func (o UnAritOperator) MarshalText() ([]byte, error)   { return marshalOperator(o) }
+func (o BinAritOperator) MarshalText() ([]byte, error)  { return marshalOperator(o) }
+func (o UnTestOperator) MarshalText() ([]byte, error)   { return marshalOperator(o) }
+func (o BinTestOperator) MarshalText() ([]byte, error)  { return marshalOperator(o) }
+
+func (o *RedirOperator) UnmarshalText(text []byte) error    { return unmarshalOperator(o, text) }
+func (o *ProcOperator) UnmarshalText(text []byte) error     { return unmarshalOperator(o, text) }
+func (o *GlobOperator) UnmarshalText(text []byte) error     { return unmarshalOperator(o, text) }
+func (o *BinCmdOperator) UnmarshalText(text []byte) error   { return unmarshalOperator(o, text) }
+func (o *CaseOperator) UnmarshalText(text []byte) error     { return unmarshalOperator(o, text) }
+func (o *ParNamesOperator) UnmarshalText(text []byte) error { return unmarshalOperator(o, text) }
+func (o *ParExpOperator) UnmarshalText(text []byte) error   { return unmarshalOperator(o, text) }
+func (o *UnAritOperator) UnmarshalText(text []byte) error   { return unmarshalOperator(o, text) }
+func (o *BinAritOperator) UnmarshalText(text []byte) error  { return unmarshalOperator(o, text) }
+func (o *UnTestOperator) UnmarshalText(text []byte) error   { return unmarshalOperator(o, text) }
+func (o *BinTestOperator) UnmarshalText(text []byte) error  { return unmarshalOperator(o, text) }
