@@ -982,16 +982,16 @@ func TestIsIncomplete(t *testing.T) {
 		{in: "foo ${incomp", want: true},
 		{in: "foo @(incomp", want: true},
 		{in: "foo @($x|incomp", want: true},
-		{in: "foo ${", want: false}, // TODO: should be true
-		{in: "foo ${#", want: false}, // TODO: should be true
-		{in: "foo ${!", want: false}, // TODO: should be true
+		{in: "foo ${", want: true},
+		{in: "foo ${#", want: true},
+		{in: "foo ${!", want: true},
 		{in: "foo ${1a", want: false},
-		{in: `foo ${"`, lang: LangZsh, want: false}, // TODO: should be true
+		{in: `foo ${"`, lang: LangZsh, want: true},
 
 		{in: "foo; 'incomp", notWords: true, want: true},
 		{in: `foo; "incomp`, notWords: true, want: true},
 		{in: " (incomp", notWords: true, want: true},
-		{in: "foo <<EOF", lang: LangMirBSDKorn, notWords: true, want: false}, // TODO: should be true
+		{in: "foo <<EOF", lang: LangMirBSDKorn, notWords: true, want: true},
 		{in: "foo <<EOF\nincomp\n", lang: LangMirBSDKorn, notWords: true, want: true},
 		{in: "`foo <<EOF\nbadsyntax\n`", lang: LangMirBSDKorn, notWords: true, want: false},
 	}

@@ -930,6 +930,9 @@ func (p *Parser) unclosedHdoc(r *Redirect) {
 	// other shells end it at EOF or a closing backquote.
 	if p.lang.in(LangMirBSDKorn) {
 		stop, _ := unquotedWordBytes(r.Word)
+		if p.r == runeEOF {
+			p.tok = _EOF // rather than at a closing backquote
+		}
 		p.posErr(r.Pos(), "unclosed here-document %#q", stop)
 	}
 }
@@ -1242,7 +1245,7 @@ func (p *Parser) posErr(pos Pos, format string, args ...any) {
 		Filename:   p.name,
 		Pos:        pos,
 		Text:       fmt.Sprintf(format, args...),
-		Incomplete: p.tok == _EOF && p.Incomplete(),
+		Incomplete: p.tok == _EOF,
 	})
 }
 
@@ -1989,6 +1992,9 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
 		case dollParen: // ${#$(nested command)}
 			wp = p.cmdSubst()
 		default: // dollar
+			if p.r == runeEOF {
+				p.tok = _EOF // more input could complete the expansion
+			}
 			p.posErr(pe.Pos(), "invalid nested parameter expansion")
 		}
 		if quotePos.IsValid() {
@@ -2046,6 +2052,9 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
 				if p.lang.in(LangZsh) && p.val == "" {
 					// Zsh allows omitting the parameter name, e.g. ${:-word}.
 					return pe
+				}
+				if p.val == "" && p.r == runeEOF {
+					p.tok = _EOF // more input could complete the name
 				}
 				p.posErr(pos, "invalid parameter name")
 			}
