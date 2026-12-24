@@ -526,7 +526,7 @@ const (
 
 // AccessHandlerFunc is a handler which checks whether the current user can
 // access a file. It is called by the unary test operators -r, -w, and -x,
-// and by builtins such as cd. The path is absolute, or empty as in `test -r ''`.
+// and by builtins such as cd. The path is absolute, or empty as in `test -r ""`.
 // A nil error means access is allowed.
 // The context includes a [HandlerContext] value.
 type AccessHandlerFunc func(ctx context.Context, path string, mode AccessMode) error
