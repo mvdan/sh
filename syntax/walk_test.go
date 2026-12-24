@@ -228,6 +228,41 @@ func TestWalkComments(t *testing.T) {
 	}
 }
 
+func TestWalkCommentParent(t *testing.T) {
+	t.Parallel()
+	// TODO: comments after a node should be visited under it, not its parent.
+	tests := []struct {
+		in   string
+		want string // type of the node which the comment is visited under
+	}{
+		{"# c\nfoo", "*syntax.Stmt"},
+		{"foo # c", "*syntax.File"},
+		{"foo\n# c", "*syntax.File"},
+		{"{ foo; } # c", "*syntax.File"},
+		{"a=(b # c\n)", "*syntax.ArrayExpr"},
+		{"case x in\na) foo ;; # c\nesac", "*syntax.CaseClause"},
+	}
+	for _, test := range tests {
+		prog, err := NewParser(KeepComments(true)).Parse(strings.NewReader(test.in), "")
+		qt.Assert(t, qt.IsNil(err))
+		var parents []Node
+		got := ""
+		Walk(prog, func(node Node) bool {
+			if node == nil {
+				parents = parents[:len(parents)-1]
+				return false
+			}
+			if _, ok := node.(*Comment); ok {
+				got = fmt.Sprintf("%T", parents[len(parents)-1])
+			}
+			parents = append(parents, node)
+			return true
+		})
+		qt.Check(t, qt.Equals(got, test.want), qt.Commentf("input: %q", test.in))
+		qt.Check(t, qt.HasLen(parents, 0))
+	}
+}
+
 func TestPreorder(t *testing.T) {
 	t.Parallel()
 	in := "echo ${foo:-bar}; { baz >f; } # comment"
