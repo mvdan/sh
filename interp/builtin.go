@@ -1132,10 +1132,10 @@ dispatch:
 			callback = ""
 		}
 		for _, arg := range args {
-			switch arg {
+			switch strings.ToUpper(arg) {
 			case "ERR":
 				r.trapErr = callback
-			case "EXIT":
+			case "EXIT", "0":
 				r.trapExit = callback
 			default:
 				return failf(1, "trap: %s: invalid signal specification\n", arg)
