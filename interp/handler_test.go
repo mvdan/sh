@@ -270,567 +270,304 @@ func execPrintWouldExec(r *interp.Runner) error {
 	})(r)
 }
 
+func execHandlers(list ...func(interp.ExecHandlerFunc) interp.ExecHandlerFunc) []interp.RunnerOption {
+	return opts(interp.ExecHandlers(list...))
+}
+
 // modCases stays separate from TestRunnerOpts as it exercises the handlers,
 // which requires the default handlers as a base rather than testExecHandler.
 var modCases = []struct {
-	name string
-	opts []interp.RunnerOption
-	src  string
-	want string
+	name      string
+	opts      []interp.RunnerOption
+	src, want string
 }{
 	{
-		name: "ExecBlocklistOne",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(blocklistOneExec("sleep")),
-		},
-		src:  "echo foo; sleep 1",
-		want: "foo\nsleep: blocklisted program",
+		"ExecBlocklistOne", execHandlers(blocklistOneExec("sleep")),
+		"echo foo; sleep 1", "foo\nsleep: blocklisted program",
 	},
 	{
-		name: "ExecBlocklistOneSubshell",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(
-				blocklistOneExec("faa"),
-				testExecHandler, // sed is used below
-			),
-		},
-		src:  "a=$(echo foo | sed 's/o/a/g'); echo $a; $a args",
-		want: "faa\nfaa: blocklisted program",
+		// testExecHandler provides sed.
+		"ExecBlocklistOneSubshell", execHandlers(blocklistOneExec("faa"), testExecHandler),
+		"a=$(echo foo | sed 's/o/a/g'); echo $a; $a args", "faa\nfaa: blocklisted program",
 	},
 	{
-		name: "ExecBlocklistAllSubshell",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(blocklistAllExec),
-		},
-		src:  "(malicious)",
-		want: "blocklisted: malicious",
+		"ExecBlocklistAllSubshell", execHandlers(blocklistAllExec),
+		"(malicious)", "blocklisted: malicious",
 	},
 	{
-		name: "ExecPipe",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(blocklistAllExec),
-		},
-		src:  "malicious | echo foo",
-		want: "foo\nblocklisted: malicious",
+		"ExecPipe", execHandlers(blocklistAllExec),
+		"malicious | echo foo", "foo\nblocklisted: malicious",
 	},
 	{
-		name: "ExecPipeFail",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(blocklistAllExec),
-		},
-		src:  "set -o pipefail; malicious | echo foo",
-		want: "foo\nblocklisted: malicious",
+		"ExecPipeFail", execHandlers(blocklistAllExec),
+		"set -o pipefail; malicious | echo foo", "foo\nblocklisted: malicious",
 	},
+	{"ExecCmdSubst", execHandlers(blocklistAllExec), "a=$(malicious)", "blocklisted: malicious"},
 	{
-		name: "ExecCmdSubst",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(blocklistAllExec),
-		},
-		src:  "a=$(malicious)",
-		want: "blocklisted: malicious",
-	},
-	{
-		name: "ExecBackground",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(blocklistAllExec),
-		},
-		src: "{ malicious; true; } & { malicious; true; } & wait",
 		// Note that "wait" with no arguments always succeeds.
-		want: "",
+		"ExecBackground", execHandlers(blocklistAllExec),
+		"{ malicious; true; } & { malicious; true; } & wait", "",
 	},
 	{
-		name: "ExecCaptureStdout",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execCaptureStdout),
-		},
-		src:  "GOSH_CMD=print_ok $GOSH_PROG; echo builtin",
-		want: "captured: \"exec ok\\n\"\nbuiltin\n",
+		"ExecCaptureStdout", execHandlers(execCaptureStdout),
+		"GOSH_CMD=print_ok $GOSH_PROG; echo builtin", "captured: \"exec ok\\n\"\nbuiltin\n",
 	},
 	{
-		name: "ExecFreshContext",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execFreshContext),
-		},
-		src:  "GOSH_CMD=print_ok $GOSH_PROG",
-		want: "exec ok\n",
+		"ExecFreshContext", execHandlers(execFreshContext),
+		"GOSH_CMD=print_ok $GOSH_PROG", "exec ok\n",
 	},
 	{
-		name: "ExecStatusPos",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execPrintStatusPos),
-		},
-		src:  "false\n  foo; (exit 3); foo",
-		want: "1 2:3\n3 2:18\n",
+		"ExecStatusPos", execHandlers(execPrintStatusPos),
+		"false\n  foo; (exit 3); foo", "1 2:3\n3 2:18\n",
 	},
 	{
-		name: "ExecPrintWouldExec",
-		opts: []interp.RunnerOption{execPrintWouldExec},
-		src:  "exec /bin/sh",
-		want: "would exec via builtin: [/bin/sh]",
+		"ExecPrintWouldExec", opts(execPrintWouldExec),
+		"exec /bin/sh", "would exec via builtin: [/bin/sh]",
 	},
 	{
-		name: "ExecPrintAndBlocklist",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(
-				execPrint,
-				blocklistOneExec("foo"),
-			),
-		},
-		src:  "foo",
-		want: "would run: [foo]\n",
+		"ExecPrintAndBlocklist", execHandlers(execPrint, blocklistOneExec("foo")),
+		"foo", "would run: [foo]\n",
 	},
 	{
-		name: "ExecPrintAndBlocklistSeparate",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execPrint),
-			interp.ExecHandlers(blocklistOneExec("foo")),
-		},
-		src:  "foo",
-		want: "would run: [foo]\n",
+		"ExecPrintAndBlocklistSeparate", opts(interp.ExecHandlers(execPrint), interp.ExecHandlers(blocklistOneExec("foo"))),
+		"foo", "would run: [foo]\n",
 	},
 	{
-		name: "ExecBlocklistAndPrint",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(
-				blocklistOneExec("foo"),
-				execPrint,
-			),
-		},
-		src:  "foo",
-		want: "foo: blocklisted program",
+		"ExecBlocklistAndPrint", execHandlers(blocklistOneExec("foo"), execPrint),
+		"foo", "foo: blocklisted program",
+	},
+	{"ExecExitStatus5", execHandlers(execReturn(interp.ExitStatus(5))), "foo", "exit status 5"},
+	{
+		"ExecCustomError", execHandlers(execReturn(errors.New("custom error"))),
+		"foo", "custom error",
 	},
 	{
-		name: "ExecExitStatus5",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(interp.ExitStatus(5))),
-		},
-		src:  "foo",
-		want: "exit status 5",
+		"ExecCustomErrorContinuation", execHandlers(execReturn(errors.New("custom error"))),
+		"foo; echo next", "custom error",
 	},
 	{
-		name: "ExecCustomError",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(errors.New("custom error"))),
-		},
-		src:  "foo",
-		want: "custom error",
+		"ExecCustomExitStatus5", execHandlers(execReturn(errCustomExitStatus5)),
+		"foo", "custom error: exit status 5",
 	},
 	{
-		name: "ExecCustomErrorContinuation",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(errors.New("custom error"))),
-		},
-		src:  "foo; echo next",
-		want: "custom error",
+		"ExecCustomExitStatus5Continuation", execHandlers(execReturn(errCustomExitStatus5)),
+		"foo; echo next", "next\n",
 	},
 	{
-		name: "ExecCustomExitStatus5",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(errCustomExitStatus5)),
-		},
-		src:  "foo",
-		want: "custom error: exit status 5",
+		"ExecCustomExitStatus5Pipefail", execHandlers(execReturn(errCustomExitStatus5)),
+		"set -o pipefail; foo | true", "custom error: exit status 5",
 	},
 	{
-		name: "ExecCustomExitStatus5Continuation",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(errCustomExitStatus5)),
-		},
-		src:  "foo; echo next",
-		want: "next\n",
+		"ExecCustomExitStatus5ErrExit", execHandlers(execReturn(errCustomExitStatus5)),
+		"set -o errexit; foo", "custom error: exit status 5",
 	},
 	{
-		name: "ExecCustomExitStatus5Pipefail",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(errCustomExitStatus5)),
-		},
-		src:  "set -o pipefail; foo | true",
-		want: "custom error: exit status 5",
+		"ExecCustomExitStatus5Exec", execHandlers(execReturn(errCustomExitStatus5)),
+		"exec foo; echo never-run", "custom error: exit status 5",
 	},
 	{
-		name: "ExecCustomExitStatus5ErrExit",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(errCustomExitStatus5)),
-		},
-		src:  "set -o errexit; foo",
-		want: "custom error: exit status 5",
+		"ExecCustomExitStatus5Negated", execHandlers(execReturn(errCustomExitStatus5)),
+		"! foo; echo custom-error-wiped; exit 1", "custom-error-wiped\nexit status 1",
 	},
 	{
-		name: "ExecCustomExitStatus5Exec",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(errCustomExitStatus5)),
-		},
-		src:  "exec foo; echo never-run",
-		want: "custom error: exit status 5",
+		"ExecCustomExitStatus5CmdSubst", execHandlers(execReturn(errCustomExitStatus5)),
+		"x=$(foo)", "custom error: exit status 5",
 	},
 	{
-		name: "ExecCustomExitStatus5Negated",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(errCustomExitStatus5)),
-		},
-		src:  "! foo; echo custom-error-wiped; exit 1",
-		want: "custom-error-wiped\nexit status 1",
+		"ExecCustomExitStatus5Subshell", execHandlers(execReturn(errCustomExitStatus5)),
+		"(foo)", "custom error: exit status 5",
 	},
 	{
-		name: "ExecCustomExitStatus5CmdSubst",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(errCustomExitStatus5)),
-		},
-		src:  "x=$(foo)",
-		want: "custom error: exit status 5",
+		"ExecCustomExitStatus5Wait", execHandlers(execReturn(errCustomExitStatus5)),
+		"foo & bg=$!; wait $bg", "custom error: exit status 5",
 	},
 	{
-		name: "ExecCustomExitStatus5Subshell",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(errCustomExitStatus5)),
-		},
-		src:  "(foo)",
-		want: "custom error: exit status 5",
+		"ExecCustomExitStatus5Exit", execHandlers(execReturn(errCustomExitStatus5)),
+		"foo; exit", "custom error: exit status 5",
 	},
 	{
-		name: "ExecCustomExitStatus5Wait",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(errCustomExitStatus5)),
-		},
-		src:  "foo & bg=$!; wait $bg",
-		want: "custom error: exit status 5",
+		"ExecCustomExitStatus5Source", execHandlers(execReturn(errCustomExitStatus5)),
+		"echo 'foo' >a; source ./a", "custom error: exit status 5",
 	},
 	{
-		name: "ExecCustomExitStatus5Exit",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(errCustomExitStatus5)),
-		},
-		src:  "foo; exit",
-		want: "custom error: exit status 5",
+		"ExecExit3Trap", execHandlers(execReturn(interp.Exit(3))),
+		"trap 'echo bye' EXIT; foo; echo next", "bye\nexit status 3",
 	},
 	{
-		name: "ExecCustomExitStatus5Source",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(errCustomExitStatus5)),
-		},
-		src:  "echo 'foo' >a; source ./a",
-		want: "custom error: exit status 5",
+		"ExecExit3Function", execHandlers(execReturn(interp.Exit(3))),
+		"f() { foo; echo in-f; }; f; echo next", "exit status 3",
 	},
 	{
-		name: "ExecExit3Trap",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(interp.Exit(3))),
-		},
-		src:  "trap 'echo bye' EXIT; foo; echo next",
-		want: "bye\nexit status 3",
+		"ExecExit3CmdSubst", execHandlers(execReturn(interp.Exit(3))),
+		"echo $(foo)x; echo next", "x\nnext\n",
+	},
+	{"ExecExit3Subshell", execHandlers(execReturn(interp.Exit(3))), "(foo); echo $?", "3\n"},
+	{
+		"ExecFatal3Trap", execHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
+		"trap 'echo bye' EXIT; foo; echo next", "bye\ncustom fatal",
 	},
 	{
-		name: "ExecExit3Function",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(interp.Exit(3))),
-		},
-		src:  "f() { foo; echo in-f; }; f; echo next",
-		want: "exit status 3",
+		"ExecFatal3Wrapped", execHandlers(execReturn(fmt.Errorf("wrapped: %w", interp.Fatal(3, errCustomFatal)))),
+		"foo; echo next", "wrapped: custom fatal",
 	},
 	{
-		name: "ExecExit3CmdSubst",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(interp.Exit(3))),
-		},
-		src:  "echo $(foo)x; echo next",
-		want: "x\nnext\n",
+		"ExecFatal3Subshell", execHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
+		"(foo); echo next", "custom fatal",
 	},
 	{
-		name: "ExecExit3Subshell",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(interp.Exit(3))),
-		},
-		src:  "(foo); echo $?",
-		want: "3\n",
+		"ExecFatal3SubshellOr", execHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
+		"(foo) || echo next", "custom fatal",
 	},
 	{
-		name: "ExecFatal3Trap",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
-		},
-		src:  "trap 'echo bye' EXIT; foo; echo next",
-		want: "bye\ncustom fatal",
+		"ExecFatal3PipeLast", execHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
+		"true | foo; echo next", "custom fatal",
 	},
 	{
-		name: "ExecFatal3Wrapped",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(fmt.Errorf("wrapped: %w", interp.Fatal(3, errCustomFatal)))),
-		},
-		src:  "foo; echo next",
-		want: "wrapped: custom fatal",
+		"ExecFatal3CmdSubst", execHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
+		"echo $(foo)x; echo next", "custom fatal",
 	},
 	{
-		name: "ExecFatal3Subshell",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
-		},
-		src:  "(foo); echo next",
-		want: "custom fatal",
+		"ExecFatal3CmdSubstAssign", execHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
+		"x=$(foo); echo next", "custom fatal",
 	},
 	{
-		name: "ExecFatal3SubshellOr",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
-		},
-		src:  "(foo) || echo next",
-		want: "custom fatal",
+		"ExecFatal3CmdSubstArithm", execHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
+		"((x = $(foo))); echo next", "custom fatal",
 	},
 	{
-		name: "ExecFatal3PipeLast",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
-		},
-		src:  "true | foo; echo next",
-		want: "custom fatal",
+		"ExecFatal3CmdSubstTrap", execHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
+		"trap 'echo bye $?' EXIT; echo $(foo); echo next", "bye 3\ncustom fatal",
 	},
 	{
-		name: "ExecFatal3CmdSubst",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
-		},
-		src:  "echo $(foo)x; echo next",
-		want: "custom fatal",
+		"ExecFatal3Background", execHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
+		"foo & wait; echo next", "next\n",
 	},
 	{
-		name: "ExecFatal3CmdSubstAssign",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
-		},
-		src:  "x=$(foo); echo next",
-		want: "custom fatal",
+		"ExecFatal3BackgroundWait", execHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
+		"foo & wait $!; echo next", "custom fatal",
 	},
 	{
-		name: "ExecFatal3CmdSubstArithm",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
-		},
-		src:  "((x = $(foo))); echo next",
-		want: "custom fatal",
+		"ExecCustomErrorSubshell", execHandlers(execReturn(errors.New("custom error"))),
+		"(foo); echo next", "custom error",
 	},
 	{
-		name: "ExecFatal3CmdSubstTrap",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
-		},
-		src:  "trap 'echo bye $?' EXIT; echo $(foo); echo next",
-		want: "bye 3\ncustom fatal",
+		"ExecDotRunnerBuiltin", execHandlers(execDotRunnerBuiltin, execReturn(interp.ExitStatus(5))),
+		".true; foo; echo $?; .false",
+		"ran builtin: [true]\n5\nran builtin: [false]\nexit status 1",
 	},
 	{
-		name: "ExecFatal3Background",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
-		},
-		src:  "foo & wait; echo next",
-		want: "next\n",
+		"ExecDotRunnerBuiltinExiting", execHandlers(execDotRunnerBuiltin, execReturn(interp.ExitStatus(5))),
+		"echo before; .exit 0; echo after", "before\nran builtin: [exit 0]\n",
 	},
 	{
-		name: "ExecFatal3BackgroundWait",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
-		},
-		src:  "foo & wait $!; echo next",
-		want: "custom fatal",
+		"NonExecBuiltin", opts(interp.CallHandler(func(ctx context.Context, args []string) ([]string, error) {
+			hc := interp.HandlerCtx(ctx)
+			err := hc.Builtin(ctx, append([]string{"echo"}, args...))
+			return nil, err
+		})),
+		"foo; bar", "HandlerContext.Builtin can only be called via an ExecHandlerFunc",
 	},
 	{
-		name: "ExecCustomErrorSubshell",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execReturn(errors.New("custom error"))),
-		},
-		src:  "(foo); echo next",
-		want: "custom error",
+		"OpenForbidNonDev", opts(interp.OpenHandler(blocklistNondevOpen)),
+		"echo foo >/dev/null; echo bar >/tmp/x", "non-dev: /tmp/x",
 	},
 	{
-		name: "ExecDotRunnerBuiltin",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execDotRunnerBuiltin, execReturn(interp.ExitStatus(5))),
-		},
-		src:  ".true; foo; echo $?; .false",
-		want: "ran builtin: [true]\n5\nran builtin: [false]\nexit status 1",
+		"OpenForbidNonDevSubshell", opts(interp.OpenHandler(blocklistNondevOpen)),
+		"(echo bar >/tmp/x); echo next", "non-dev: /tmp/x",
 	},
 	{
-		name: "ExecDotRunnerBuiltinExiting",
-		opts: []interp.RunnerOption{
-			interp.ExecHandlers(execDotRunnerBuiltin, execReturn(interp.ExitStatus(5))),
-		},
-		src:  "echo before; .exit 0; echo after",
-		want: "before\nran builtin: [exit 0]\n",
+		"OpenForbidNonDevCmdSubst", opts(interp.OpenHandler(blocklistNondevOpen)),
+		"echo $(</tmp/x); echo next", "non-dev: /tmp/x",
 	},
 	{
-		name: "NonExecBuiltin",
-		opts: []interp.RunnerOption{
-			interp.CallHandler(func(ctx context.Context, args []string) ([]string, error) {
-				hc := interp.HandlerCtx(ctx)
-				err := hc.Builtin(ctx, append([]string{"echo"}, args...))
-				return nil, err
-			}),
-		},
-		src:  "foo; bar",
-		want: "HandlerContext.Builtin can only be called via an ExecHandlerFunc",
+		"OpenMockFile", opts(interp.OpenHandler(mockFileOpen)),
+		"echo $(<foo); echo $(< <(echo bar))", "body of foo\nbar\n",
 	},
 	{
-		name: "OpenForbidNonDev",
-		opts: []interp.RunnerOption{
-			interp.OpenHandler(blocklistNondevOpen),
-		},
-		src:  "echo foo >/dev/null; echo bar >/tmp/x",
-		want: "non-dev: /tmp/x",
-	},
-	{
-		name: "OpenForbidNonDevSubshell",
-		opts: []interp.RunnerOption{
-			interp.OpenHandler(blocklistNondevOpen),
-		},
-		src:  "(echo bar >/tmp/x); echo next",
-		want: "non-dev: /tmp/x",
-	},
-	{
-		name: "OpenForbidNonDevCmdSubst",
-		opts: []interp.RunnerOption{
-			interp.OpenHandler(blocklistNondevOpen),
-		},
-		src:  "echo $(</tmp/x); echo next",
-		want: "non-dev: /tmp/x",
-	},
-	{
-		name: "OpenMockFile",
-		opts: []interp.RunnerOption{
-			interp.OpenHandler(mockFileOpen),
-		},
-		src:  "echo $(<foo); echo $(< <(echo bar))",
-		want: "body of foo\nbar\n",
-	},
-	{
-		name: "CallReplaceWithBlank",
-		opts: []interp.RunnerOption{
+		"CallReplaceWithBlank", opts(
 			interp.OpenHandler(blocklistNondevOpen),
 			interp.CallHandler(func(ctx context.Context, args []string) ([]string, error) {
 				return []string{"echo", "blank"}, nil
 			}),
-		},
-		src:  "echo foo >/dev/null; { bar; } && baz",
-		want: "blank\nblank\n",
+		),
+		"echo foo >/dev/null; { bar; } && baz", "blank\nblank\n",
 	},
 	{
-		name: "CallDryRun",
-		opts: []interp.RunnerOption{
-			interp.CallHandler(func(ctx context.Context, args []string) ([]string, error) {
-				return append([]string{"echo", "run:"}, args...), nil
-			}),
-		},
-		src:  "cd some-dir; cat foo; exit 1",
-		want: "run: cd some-dir\nrun: cat foo\nrun: exit 1\n",
+		"CallDryRun", opts(interp.CallHandler(func(ctx context.Context, args []string) ([]string, error) {
+			return append([]string{"echo", "run:"}, args...), nil
+		})),
+		"cd some-dir; cat foo; exit 1", "run: cd some-dir\nrun: cat foo\nrun: exit 1\n",
 	},
 	{
-		name: "CallError",
-		opts: []interp.RunnerOption{
-			interp.CallHandler(func(ctx context.Context, args []string) ([]string, error) {
-				if args[0] == "echo" && len(args) > 2 {
-					return nil, fmt.Errorf("refusing to run echo builtin with multiple args")
-				}
-				return args, nil
-			}),
-		},
-		src:  "echo foo; echo foo bar",
-		want: "foo\nrefusing to run echo builtin with multiple args",
+		"CallError", opts(interp.CallHandler(func(ctx context.Context, args []string) ([]string, error) {
+			if args[0] == "echo" && len(args) > 2 {
+				return nil, fmt.Errorf("refusing to run echo builtin with multiple args")
+			}
+			return args, nil
+		})),
+		"echo foo; echo foo bar", "foo\nrefusing to run echo builtin with multiple args",
 	},
 	{
-		name: "CallErrorSubshell",
-		opts: []interp.RunnerOption{
-			interp.CallHandler(func(ctx context.Context, args []string) ([]string, error) {
-				if args[0] == "true" {
-					return nil, fmt.Errorf("refusing to run true builtin")
-				}
-				return args, nil
-			}),
-		},
-		src:  "(true); echo next",
-		want: "refusing to run true builtin",
+		"CallErrorSubshell", opts(interp.CallHandler(func(ctx context.Context, args []string) ([]string, error) {
+			if args[0] == "true" {
+				return nil, fmt.Errorf("refusing to run true builtin")
+			}
+			return args, nil
+		})),
+		"(true); echo next", "refusing to run true builtin",
+	},
+	{"GlobForbid", opts(interp.ReadDirHandler(blocklistGlob)), "echo *", "blocklisted: glob\n"},
+	{
+		"GlobDeprecated", opts(interp.ReadDirHandler(interp.DefaultReadDirHandler())),
+		">b; >a; echo *", "a b\n",
 	},
 	{
-		name: "GlobForbid",
-		opts: []interp.RunnerOption{
-			interp.ReadDirHandler(blocklistGlob),
-		},
-		src:  "echo *",
-		want: "blocklisted: glob\n",
+		"AccessForbidWrite", opts(interp.AccessHandler(blocklistWriteAccess)),
+		">file; [ -w file ] && echo writable; [ -r file ] && echo readable", "readable\n",
 	},
 	{
-		name: "GlobDeprecated",
-		opts: []interp.RunnerOption{
-			interp.ReadDirHandler(interp.DefaultReadDirHandler()),
-		},
-		src:  ">b; >a; echo *",
-		want: "a b\n",
-	},
-	{
-		name: "AccessForbidWrite",
-		opts: []interp.RunnerOption{
-			interp.AccessHandler(blocklistWriteAccess),
-		},
-		src:  ">file; [ -w file ] && echo writable; [ -r file ] && echo readable",
-		want: "readable\n",
-	},
-	{
-		name: "AccessVirtualCd",
-		opts: []interp.RunnerOption{
-			interp.StatHandler(virtualDirStat),
-			interp.AccessHandler(virtualDirAccess),
-		},
-		src:  "cd vdir && echo ok",
-		want: "ok\n",
+		"AccessVirtualCd", opts(interp.StatHandler(virtualDirStat), interp.AccessHandler(virtualDirAccess)),
+		"cd vdir && echo ok", "ok\n",
 	},
 	{
 		// vdir has no owner. Stderr is discarded as -O and -G
 		// are unsupported on some platforms.
-		name: "StatVirtualOwner",
-		opts: []interp.RunnerOption{
-			interp.StatHandler(virtualDirStat),
-		},
-		src:  "{ [[ -O vdir ]] || echo notown; [[ -G vdir ]] || echo notgrp; } 2>/dev/null",
-		want: "notown\nnotgrp\n",
+		"StatVirtualOwner", opts(interp.StatHandler(virtualDirStat)),
+		"{ [[ -O vdir ]] || echo notown; [[ -G vdir ]] || echo notgrp; } 2>/dev/null",
+		"notown\nnotgrp\n",
 	},
 	{
-		name: "VirtualUnixPaths",
-		opts: []interp.RunnerOption{
+		"VirtualUnixPaths", opts(
 			interp.StatHandler(virtualUnixStat),
 			interp.AccessHandler(virtualUnixAccess),
 			interp.ReadDirHandler2(virtualUnixReadDir),
 			virtualUnixDir,
-		},
-		src: `cd /tmp && echo "$PWD"; cd .. && echo "$PWD"; cd etc && echo "$PWD"
+		),
+		`cd /tmp && echo "$PWD"; cd .. && echo "$PWD"; cd etc && echo "$PWD"
 [ -f /etc/hosts ] && echo found; echo /etc/* *`,
-		want: "/tmp\n/\n/etc\nfound\n/etc/hosts hosts\n",
+		"/tmp\n/\n/etc\nfound\n/etc/hosts hosts\n",
 	},
 	{
 		// $GOSH_PROG only exists in the OS filesystem.
-		name: "VirtualUnixLookPath",
-		opts: []interp.RunnerOption{
+		"VirtualUnixLookPath", opts(
 			interp.StatHandler(virtualUnixStat),
 			interp.OpenHandler(virtualUnixOpen),
 			virtualUnixDir,
-		},
-		src: `PATH=/nonexistent:/usr/bin
+		),
+		`PATH=/nonexistent:/usr/bin
 command -v prog; type prog; type -P prog
 command -v noexec || echo "noexec not found"
 command -v "$GOSH_PROG" >/dev/null || echo "GOSH_PROG not found"
 source script`,
-		want: "/usr/bin/prog\nprog is /usr/bin/prog\n/usr/bin/prog\nnoexec not found\nGOSH_PROG not found\nsourced\n",
+		"/usr/bin/prog\nprog is /usr/bin/prog\n/usr/bin/prog\nnoexec not found\nGOSH_PROG not found\nsourced\n",
 	},
 	{
-		name: "ProcSubstVirtualIn",
-		opts: []interp.RunnerOption{
-			interp.ProcSubstHandler(virtualProcSubst),
-		},
-		src:  `read -r line < <(echo bar); echo "$line"`,
-		want: "bar\n",
+		"ProcSubstVirtualIn", opts(interp.ProcSubstHandler(virtualProcSubst)),
+		`read -r line < <(echo bar); echo "$line"`, "bar\n",
 	},
 	{
-		name: "ProcSubstVirtualOut",
-		opts: []interp.RunnerOption{
-			interp.ProcSubstHandler(virtualProcSubst),
-		},
-		src:  `echo hi > >(read -r line; echo "got $line"); wait`,
-		want: "got hi\n",
+		"ProcSubstVirtualOut", opts(interp.ProcSubstHandler(virtualProcSubst)),
+		`echo hi > >(read -r line; echo "got $line"); wait`, "got hi\n",
 	},
 }
 

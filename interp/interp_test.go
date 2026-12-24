@@ -7781,6 +7781,8 @@ var (
 	bashErrPrefix = regexp.MustCompile(`(?m)^bash: (line \d+: )?`)
 )
 
+func opts(list ...interp.RunnerOption) []interp.RunnerOption { return list }
+
 func TestRunnerOpts(t *testing.T) {
 	t.Parallel()
 
@@ -7791,168 +7793,64 @@ func TestRunnerOpts(t *testing.T) {
 		}
 		return interp.Env(expand.ListEnviron(append(prefix, strs...)...))
 	}
-	opts := func(list ...interp.RunnerOption) []interp.RunnerOption {
-		return list
-	}
 	cases := []struct {
 		name     string
 		opts     []interp.RunnerOption
 		in, want string
 	}{
+		{"EnvDefault", nil, "$ENV_PROG | grep -i '^interp_global='", "INTERP_GLOBAL=value\n"},
+		{"EnvEmpty", opts(withPath()), "$ENV_PROG | grep -i '^interp_global='", "exit status 1"},
 		{
-			"EnvDefault",
-			nil,
-			"$ENV_PROG | grep -i '^interp_global='",
-			"INTERP_GLOBAL=value\n",
+			"EnvOverride", opts(withPath("INTERP_GLOBAL=bar")),
+			"$ENV_PROG | grep -i '^interp_global='", "INTERP_GLOBAL=bar\n",
+		},
+		{"EnvLowercase", opts(withPath("a=b")), "echo $a", "b\n"},
+		{"EnvPositional", opts(withPath("1=foo")), `echo "[$1]"; set -- bar; echo "[$1]"`, "[]\n[bar]\n"},
+		{"EnvUppercase", opts(withPath("A=b")), "$ENV_PROG | grep '^A='; echo $A", "A=b\nb\n"},
+		{"EnvDuplicate", opts(withPath("A=b", "A=c")), "$ENV_PROG | grep '^A='; echo $A", "A=c\nc\n"},
+		{"EnvEmptyHome", opts(withPath("HOME=")), "echo $HOME", "\n"},
+		{"EnvPWD", opts(withPath("PWD=foo")), "[[ $PWD == foo ]]", "exit status 1"},
+		{"Params", opts(interp.Params("foo")), "echo $@", "foo\n"},
+		{
+			"ParamsNounset", opts(interp.Params("-u", "--", "foo")),
+			"echo $@; echo $unset", "foo\nunset: unbound variable\nexit status 1",
 		},
 		{
-			"EnvEmpty",
-			opts(withPath()),
-			"$ENV_PROG | grep -i '^interp_global='",
-			"exit status 1",
+			"ParamsNounsetDefault", opts(interp.Params("-u", "--", "foo")),
+			"echo $@; echo ${unset:-default}", "foo\ndefault\n",
+		},
+		{"ParamsSetPrint", opts(interp.Params("foo")), "set >/dev/null; echo $@", "foo\n"},
+		{"ParamsSetOpt", opts(interp.Params("foo")), "set -e; echo $@", "foo\n"},
+		{"ParamsSetEmpty", opts(interp.Params("foo")), "set --; echo $@", "\n"},
+		{"ParamsSetArgs", opts(interp.Params("foo")), "set bar; echo $@", "bar\n"},
+		{"ParamsPrintOpts", opts(interp.Params("-o"), interp.Params("+o")), "echo foo", "foo\n"},
+		{"BashOptsNone", opts(interp.BashOpts()), "echo foo", "foo\n"},
+		{"Interactive", opts(interp.Interactive(true)), "alias f='echo x'\nf", "x\n"},
+		{
+			"BashOptsExpandAliases", opts(interp.BashOpts("-s", "expand_aliases")),
+			"alias f='echo x'\nf", "x\n",
 		},
 		{
-			"EnvOverride",
-			opts(withPath("INTERP_GLOBAL=bar")),
-			"$ENV_PROG | grep -i '^interp_global='",
-			"INTERP_GLOBAL=bar\n",
+			"BashOptsMultiple", opts(interp.BashOpts("-s", "extglob", "nullglob")),
+			"[[ abc == @(abc|def) ]] && echo yes\necho no-match-*", "yes\n\n",
 		},
 		{
-			"EnvLowercase",
-			opts(withPath("a=b")),
-			"echo $a",
-			"b\n",
+			"BashOptsUnset", opts(interp.BashOpts("-s", "globstar"), interp.BashOpts("-u", "globstar")),
+			"shopt globstar | grep -q 'off$'", "",
 		},
 		{
-			"EnvPositional",
-			opts(withPath("1=foo")),
-			`echo "[$1]"; set -- bar; echo "[$1]"`,
-			"[]\n[bar]\n",
+			"BashOptsPipefail", opts(interp.BashOpts("-o", "-s", "pipefail")),
+			"false | true; echo $?", "1\n",
 		},
+		{"BashOptsNoglob", opts(interp.BashOpts("-o", "-s", "noglob")), "echo *", "*\n"},
 		{
-			"EnvUppercase",
-			opts(withPath("A=b")),
-			"$ENV_PROG | grep '^A='; echo $A",
-			"A=b\nb\n",
-		},
-		{
-			"EnvDuplicate",
-			opts(withPath("A=b", "A=c")),
-			"$ENV_PROG | grep '^A='; echo $A",
-			"A=c\nc\n",
-		},
-		{
-			"EnvEmptyHome",
-			opts(withPath("HOME=")),
-			"echo $HOME",
-			"\n",
-		},
-		{
-			"EnvPWD",
-			opts(withPath("PWD=foo")),
-			"[[ $PWD == foo ]]",
-			"exit status 1",
-		},
-		{
-			"Params",
-			opts(interp.Params("foo")),
-			"echo $@",
-			"foo\n",
-		},
-		{
-			"ParamsNounset",
-			opts(interp.Params("-u", "--", "foo")),
-			"echo $@; echo $unset",
-			"foo\nunset: unbound variable\nexit status 1",
-		},
-		{
-			"ParamsNounsetDefault",
-			opts(interp.Params("-u", "--", "foo")),
-			"echo $@; echo ${unset:-default}",
-			"foo\ndefault\n",
-		},
-		{
-			"ParamsSetPrint",
-			opts(interp.Params("foo")),
-			"set >/dev/null; echo $@",
-			"foo\n",
-		},
-		{
-			"ParamsSetOpt",
-			opts(interp.Params("foo")),
-			"set -e; echo $@",
-			"foo\n",
-		},
-		{
-			"ParamsSetEmpty",
-			opts(interp.Params("foo")),
-			"set --; echo $@",
-			"\n",
-		},
-		{
-			"ParamsSetArgs",
-			opts(interp.Params("foo")),
-			"set bar; echo $@",
-			"bar\n",
-		},
-		{
-			"ParamsPrintOpts",
-			opts(interp.Params("-o"), interp.Params("+o")),
-			"echo foo",
-			"foo\n",
-		},
-		{
-			"BashOptsNone",
-			opts(interp.BashOpts()),
-			"echo foo",
-			"foo\n",
-		},
-		{
-			"Interactive",
-			opts(interp.Interactive(true)),
-			"alias f='echo x'\nf",
-			"x\n",
-		},
-		{
-			"BashOptsExpandAliases",
-			opts(interp.BashOpts("-s", "expand_aliases")),
-			"alias f='echo x'\nf",
-			"x\n",
-		},
-		{
-			"BashOptsMultiple",
-			opts(interp.BashOpts("-s", "extglob", "nullglob")),
-			"[[ abc == @(abc|def) ]] && echo yes\necho no-match-*",
-			"yes\n\n",
-		},
-		{
-			"BashOptsUnset",
-			opts(interp.BashOpts("-s", "globstar"), interp.BashOpts("-u", "globstar")),
-			"shopt globstar | grep -q 'off$'",
-			"",
-		},
-		{
-			"BashOptsPipefail",
-			opts(interp.BashOpts("-o", "-s", "pipefail")),
-			"false | true; echo $?",
-			"1\n",
-		},
-		{
-			"BashOptsNoglob",
-			opts(interp.BashOpts("-o", "-s", "noglob")),
-			"echo *",
-			"*\n",
-		},
-		{
-			"FuncEnviron",
-			opts(interp.Env(expand.FuncEnviron(func(name string) string {
+			"FuncEnviron", opts(interp.Env(expand.FuncEnviron(func(name string) string {
 				if name == "foo" {
 					return "bar"
 				}
 				return ""
 			}))),
-			"(echo $foo); echo x | echo $foo",
-			"bar\nbar\n",
+			"(echo $foo); echo x | echo $foo", "bar\nbar\n",
 		},
 	}
 	p := syntax.NewParser()
