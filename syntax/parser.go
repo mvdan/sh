@@ -528,19 +528,14 @@ type Parser struct {
 
 	pos Pos // position of tok
 
-	quote   quoteState // current lexer state
-	eqlOffs int        // position of '=' in [Parser.val] when [Parser.tok].isLit is true, or -1
+	nestedState
 
-	// nakedIndex makes the lexer split words like `a[i]` even without
-	// a following '=', as in `declare a[i]`.
-	nakedIndex bool
+	eqlOffs int // position of '=' in [Parser.val] when [Parser.tok].isLit is true, or -1
 
 	// nestDepth counts the unclosed brackets within the current zsh subscript
 	// or extended glob, as they nest and only a matching one ends it.
 	nestDepth int
 
-	// zshBraceDepth counts the unmatched '{' within the current unquoted zsh word.
-	zshBraceDepth int
 	// zshRbrace is the position of a '}' split off the end of a zsh word
 	// after lexing it, to be returned as the next token.
 	zshRbrace Pos
@@ -560,17 +555,11 @@ type Parser struct {
 
 	forbidNested bool
 
-	// list of pending heredoc bodies
-	buriedHdocs int
-	heredocs    []*Redirect
+	heredocs []*Redirect // list of pending heredoc bodies
 
 	hdocStops [][]byte // stack of end words for open heredocs
 
 	hdocClosePos Pos // position of the last closing heredoc word
-
-	// hdocParenEnd is whether a heredoc's closing word can be followed by `)`,
-	// as Bash and mksh allow inside `$(` and `<(`.
-	hdocParenEnd bool
 
 	// openNodes tracks how many entire statements, words, or expressions
 	// we're currently parsing.
@@ -586,14 +575,6 @@ type Parser struct {
 
 	// lastBquoteEsc is how many times the last backquote token was escaped
 	lastBquoteEsc int
-
-	rxOpenParens int
-
-	// wordCont is set while parsing the parts of a word, when the next token
-	// may continue the word, like the '#' in $foo#bar.
-	wordCont bool
-
-	accComs []Comment
 
 	// stops holds the reserved words which end the statement list
 	// being parsed, such as "fi", "elif", and "else" in an if body.
@@ -665,15 +646,14 @@ func (p *Parser) reset(r io.Reader, name string) {
 	p.escNewlPos, p.escNewlEnd = Pos{}, -1
 	p.r, p.w = 0, 0
 	p.err, p.readErr = nil, nil
-	p.quote, p.forbidNested, p.wordCont = noState, false, false
-	p.zshBraceDepth, p.zshRbrace, p.zshSplit, p.zshKeptRbrace = 0, Pos{}, false, Pos{}
+	p.nestedState = nestedState{quote: noState}
+	p.forbidNested = false
+	p.zshRbrace, p.zshSplit, p.zshKeptRbrace = Pos{}, false, Pos{}
 	p.openNodes = 0
 	p.recoveredErrors = 0
-	p.heredocs, p.buriedHdocs = p.heredocs[:0], 0
-	p.hdocStops, p.hdocParenEnd = nil, false
+	p.heredocs, p.hdocStops = p.heredocs[:0], nil
 	p.openBquotes = 0
 	p.openBquoteDbls = 0
-	p.accComs = nil
 	p.litBatch = nil
 	p.wordBatch = nil
 	p.stmtBatch = nil
@@ -819,33 +799,43 @@ const (
 	allParamExpExp = paramExpExp | paramExpExpDbl
 )
 
-type saveState struct {
-	quote         quoteState
-	buriedHdocs   int
+// nestedState is the state of [Parser] which starts over in nested code,
+// such as a command substitution within a word.
+type nestedState struct {
+	quote quoteState // current lexer state
+
+	// buriedHdocs is how many of [Parser.heredocs] belong to outer code.
+	buriedHdocs int
+
+	// zshBraceDepth counts the unmatched '{' within the current unquoted zsh word.
 	zshBraceDepth int
-	rxOpenParens  int
-	wordCont      bool
-	nakedIndex    bool
-	hdocParenEnd  bool
-	accComs       []Comment
+
+	rxOpenParens int
+
+	// wordCont is set while parsing the parts of a word, when the next token
+	// may continue the word, like the '#' in $foo#bar.
+	wordCont bool
+
+	// nakedIndex makes the lexer split words like `a[i]` even without
+	// a following '=', as in `declare a[i]`.
+	nakedIndex bool
+
+	// hdocParenEnd is whether a heredoc's closing word can be followed by `)`,
+	// as Bash and mksh allow inside `$(` and `<(`.
+	hdocParenEnd bool
+
+	accComs []Comment
 }
 
-func (p *Parser) preNested(quote quoteState) (s saveState) {
-	s.quote, s.buriedHdocs, s.zshBraceDepth = p.quote, p.buriedHdocs, p.zshBraceDepth
-	s.rxOpenParens, s.wordCont, s.nakedIndex = p.rxOpenParens, p.wordCont, p.nakedIndex
-	p.quote, p.zshBraceDepth = quote, 0
-	p.rxOpenParens = 0
-	s.hdocParenEnd, p.hdocParenEnd = p.hdocParenEnd, false
-	p.wordCont, p.nakedIndex = false, false
-	s.accComs, p.accComs = p.accComs, nil
-	return s
+func (p *Parser) preNested(quote quoteState) nestedState {
+	old := p.nestedState
+	p.nestedState = nestedState{quote: quote, buriedHdocs: old.buriedHdocs}
+	return old
 }
 
-func (p *Parser) postNested(s saveState) {
-	p.quote, p.buriedHdocs, p.zshBraceDepth = s.quote, s.buriedHdocs, s.zshBraceDepth
-	p.rxOpenParens, p.wordCont, p.nakedIndex = s.rxOpenParens, s.wordCont, s.nakedIndex
-	p.hdocParenEnd = s.hdocParenEnd
-	p.accComs = append(s.accComs, p.accComs...)
+func (p *Parser) postNested(old nestedState) {
+	old.accComs = append(old.accComs, p.accComs...)
+	p.nestedState = old
 }
 
 func unquotedWordBytes(w *Word) (buf []byte, quoted bool) {
