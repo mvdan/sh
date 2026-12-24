@@ -4,6 +4,7 @@
 package interp
 
 import (
+	"cmp"
 	cryptorand "crypto/rand"
 	"encoding/binary"
 	"errors"
@@ -317,71 +318,58 @@ func execEnv(env expand.Environ) []string {
 }
 
 func (r *Runner) lookupVar(name string) expand.Variable {
-	if name == "" {
-		return expand.Variable{}
-	}
-	var vr expand.Variable
+	var str string
 	switch name {
+	case "":
+		return expand.Variable{}
 	case "#":
-		vr.Kind, vr.Str = expand.String, strconv.Itoa(len(r.Params))
+		str = strconv.Itoa(len(r.Params))
 	case "@", "*":
-		vr.Kind = expand.Indexed
-		vr.List = r.Params
+		return expand.Variable{Set: true, Kind: expand.Indexed, List: r.Params}
 	case "!":
-		if n := len(r.bgProcs); n > 0 {
-			vr.Kind, vr.Str = expand.String, r.bgProcs[n-1].expandID()
+		n := len(r.bgProcs)
+		if n == 0 {
+			return expand.Variable{}
 		}
+		str = r.bgProcs[n-1].expandID()
 	case "?":
-		vr.Kind, vr.Str = expand.String, strconv.Itoa(int(r.lastExit.code))
+		str = strconv.Itoa(int(r.lastExit.code))
 	case "-":
 		// Note that we don't support some of Bash's flags, such as h or B.
-		vr.Kind, vr.Str = expand.String, r.posixOptFlags()
+		str = r.posixOptFlags()
 	case "$":
-		vr.Kind, vr.Str = expand.String, strconv.Itoa(os.Getpid())
+		str = strconv.Itoa(os.Getpid())
 	case "PPID":
-		vr.Kind, vr.Str = expand.String, strconv.Itoa(os.Getppid())
+		str = strconv.Itoa(os.Getppid())
 	case "RANDOM": // not for cryptographic use
 		// Without a seed we use the global generator, which is seeded randomly
 		// and also uses ChaCha8. Note that [Runner.subshell] does not copy the
 		// seeded generator, so subshells start afresh like in bash.
-		var n int
+		intN := mathrand.IntN
 		if r.rand != nil {
-			n = r.rand.IntN(randomMax)
-		} else {
-			n = mathrand.IntN(randomMax)
+			intN = r.rand.IntN
 		}
-		vr.Kind, vr.Str = expand.String, strconv.Itoa(n)
+		str = strconv.Itoa(intN(randomMax))
 	case "SRANDOM": // pseudo-random generator from the system
 		var p [4]byte
 		cryptorand.Read(p[:])
-		n := binary.NativeEndian.Uint32(p[:])
-		vr.Kind, vr.Str = expand.String, strconv.FormatUint(uint64(n), 10)
+		str = strconv.FormatUint(uint64(binary.NativeEndian.Uint32(p[:])), 10)
 	case "DIRSTACK":
-		vr.Kind, vr.List = expand.Indexed, r.dirs()
+		return expand.Variable{Set: true, Kind: expand.Indexed, List: r.dirs()}
 	case "0":
-		vr.Kind = expand.String
-		if r.filename != "" {
-			vr.Str = r.filename
-		} else {
-			vr.Str = "gosh"
-		}
+		str = cmp.Or(r.filename, "gosh")
 	default:
-		// Positional parameters like $1 or ${10}.
-		if name[0] >= '1' && name[0] <= '9' && strings.Trim(name, "0123456789") == "" {
-			if n, err := strconv.Atoi(name); err == nil && n <= len(r.Params) {
-				vr.Kind = expand.String
-				vr.Str = r.Params[n-1]
-			}
+		if name[0] < '1' || name[0] > '9' {
+			return r.writeEnv.Get(name)
 		}
+		// Positional parameters like $1 or ${10}.
+		n, err := strconv.Atoi(name)
+		if err != nil || n > len(r.Params) {
+			return expand.Variable{}
+		}
+		str = r.Params[n-1]
 	}
-	if vr.Kind != expand.Unknown {
-		vr.Set = true
-		return vr
-	}
-	if vr := r.writeEnv.Get(name); vr.Declared() {
-		return vr
-	}
-	return expand.Variable{}
+	return expand.Variable{Set: true, Kind: expand.String, Str: str}
 }
 
 func (r *Runner) envGet(name string) string {

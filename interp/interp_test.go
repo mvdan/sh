@@ -7784,7 +7784,7 @@ func TestRunnerOpts(t *testing.T) {
 			"EnvPositional",
 			opts(withPath("1=foo")),
 			`echo "[$1]"; set -- bar; echo "[$1]"`,
-			"[foo]\n[bar]\n",
+			"[]\n[bar]\n",
 		},
 		{
 			"EnvUppercase",
