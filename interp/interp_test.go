@@ -319,6 +319,10 @@ var runTests = []runTestGroup{
 		{"!; echo $?", "1\n"},
 		{"false; !\necho $?", "1\n"},
 		{"if !; then echo y; else echo n; fi", "n\n"},
+		{"! exit 0; echo foo", "exit status 1 #IGNORE exit should not be negated"},
+		{"! exit 3; echo foo", "exit status 3"},
+		{"f() { ! return 0; }; f; echo $?", "1\n #IGNORE return should not be negated"},
+		{"! (exit 0); echo $?", "1\n"},
 		{"! true || !; echo $?", "1\n"},
 		{"false; true", ""},
 		{"false; exit", "exit status 1"},
@@ -3988,6 +3992,18 @@ done <<< 2`,
 			"1) a\n2) b\n#? got b\n#? \nexit status 1",
 		},
 		{
+			"select opt in ${unset?msg}; do echo foo; done <<< 1; echo bar",
+			"unset: msg\n#? #? \nexit status 1 #IGNORE should not prompt",
+		},
+		{
+			"false; select opt in $unset; do echo foo; done <<< 1; echo $?",
+			"#? foo\n#? \n1\n #IGNORE should not prompt",
+		},
+		{
+			"set --; select opt; do echo foo; done <<< 1; echo $?",
+			"#? foo\n#? \n1\n #IGNORE should not prompt",
+		},
+		{
 			"select opt in a b; do break; done <<< $'\n1'",
 			"1) a\n2) b\n#? 1) a\n2) b\n#? ",
 		},
@@ -4002,6 +4018,11 @@ done <<< 2`,
 		{"shopt -u globstar; shopt globstar | grep 'off$' | wc -l | tr -d ' '", "1\n"},
 		{"shopt -s globstar; shopt globstar | grep 'off$' | wc -l | tr -d ' '", "0\n"},
 		{"shopt extglob | grep 'off' | wc -l | tr -d ' '", "1\n"},
+		{
+			"shopt -s globasciiranges inherit_errexit; shopt -u failglob; echo $?",
+			"shopt: unsupported option \"globasciiranges\"\nshopt: unsupported option \"failglob\"\n1\n #IGNORE options which already have the given state should not fail",
+		},
+		{"shopt -q globasciiranges; echo $?", "1\n #IGNORE should be on by default"},
 		{
 			"shopt inherit_errexit",
 			"inherit_errexit\ton\t(\"off\" not supported)\n #IGNORE disabling inherit_errexit is not supported",
@@ -7888,6 +7909,15 @@ func TestRunnerBashOptsErr(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRunnerBashOptsUnchanged(t *testing.T) {
+	t.Parallel()
+
+	// Unsupported options can be given the state they already have.
+	// TODO: this should not fail.
+	_, err := interp.New(interp.BashOpts("-s", "inherit_errexit"), interp.BashOpts("-u", "failglob"))
+	qt.Assert(t, qt.ErrorMatches(err, `unsupported option: "inherit_errexit"`))
 }
 
 func TestRunnerContext(t *testing.T) {
