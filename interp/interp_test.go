@@ -2365,6 +2365,10 @@ var runTests = []runTestGroup{
 			"f: maximum nesting level exceeded (1000) #SKIP bash has no limit by default, so it may crash or hang",
 		},
 		{
+			"f() { f; }; (f); echo unreachable", // TODO: should halt with the error
+			"unreachable\n #SKIP bash has no limit by default, so it may crash or hang",
+		},
+		{
 			"echo 'source ./a' >a; source ./a; echo unreachable",
 			"source: maximum nesting level exceeded (1000) #SKIP bash has no limit by default, so it may crash or hang",
 		},

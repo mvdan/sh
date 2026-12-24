@@ -327,7 +327,7 @@ var modCases = []struct {
 			interp.ExecHandlers(blocklistAllExec),
 		},
 		src:  "a=$(malicious)",
-		want: "blocklisted: malicious\nblocklisted: malicious",
+		want: "blocklisted: malicious\nblocklisted: malicious", // TODO: should halt with the error once
 	},
 	{
 		name: "ExecBackground",
@@ -560,6 +560,86 @@ var modCases = []struct {
 		want: "wrapped: custom fatal",
 	},
 	{
+		name: "ExecFatal3Subshell",
+		opts: []interp.RunnerOption{
+			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
+		},
+		src:  "(foo); echo next",
+		want: "next\n", // TODO: should halt with the error once
+	},
+	{
+		name: "ExecFatal3SubshellOr",
+		opts: []interp.RunnerOption{
+			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
+		},
+		src:  "(foo) || echo next",
+		want: "next\n", // TODO: should halt with the error once
+	},
+	{
+		name: "ExecFatal3PipeLast",
+		opts: []interp.RunnerOption{
+			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
+		},
+		src:  "true | foo; echo next",
+		want: "next\n", // TODO: should halt with the error once
+	},
+	{
+		name: "ExecFatal3CmdSubst",
+		opts: []interp.RunnerOption{
+			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
+		},
+		src:  "echo $(foo)x; echo next",
+		want: "custom fatal\nnext\n", // TODO: should halt with the error once
+	},
+	{
+		name: "ExecFatal3CmdSubstAssign",
+		opts: []interp.RunnerOption{
+			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
+		},
+		src:  "x=$(foo); echo next",
+		want: "custom fatal\nnext\n", // TODO: should halt with the error once
+	},
+	{
+		name: "ExecFatal3CmdSubstArithm",
+		opts: []interp.RunnerOption{
+			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
+		},
+		src:  "((x = $(foo))); echo next",
+		want: "custom fatal\nnext\n", // TODO: should halt with the error once
+	},
+	{
+		name: "ExecFatal3CmdSubstTrap",
+		opts: []interp.RunnerOption{
+			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
+		},
+		src:  "trap 'echo bye $?' EXIT; echo $(foo); echo next",
+		want: "custom fatal\nnext\nbye 0\n", // TODO: should halt with the error once
+	},
+	{
+		name: "ExecFatal3Background",
+		opts: []interp.RunnerOption{
+			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
+		},
+		src:  "foo & wait; echo next",
+		want: "next\n",
+	},
+	{
+		name: "ExecFatal3BackgroundWait",
+		opts: []interp.RunnerOption{
+			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
+		},
+		src:  "foo & wait $!; echo next",
+		want: "next\n", // TODO: should halt with the error once
+	},
+	{
+		name: "ExecCustomErrorSubshell",
+		opts: []interp.RunnerOption{
+			interp.ExecHandlers(execReturn(errors.New("custom error"))),
+		},
+		src:  "(foo); echo next",
+		want: "next\n", // TODO: should halt with the error once
+	},
+	{
 		name: "ExecDotRunnerBuiltin",
 		opts: []interp.RunnerOption{
 			interp.ExecHandlers(execDotRunnerBuiltin, execReturn(interp.ExitStatus(5))),
@@ -594,6 +674,22 @@ var modCases = []struct {
 		},
 		src:  "echo foo >/dev/null; echo bar >/tmp/x",
 		want: "non-dev: /tmp/x",
+	},
+	{
+		name: "OpenForbidNonDevSubshell",
+		opts: []interp.RunnerOption{
+			interp.OpenHandler(blocklistNondevOpen),
+		},
+		src:  "(echo bar >/tmp/x); echo next",
+		want: "next\n", // TODO: should halt with the error once
+	},
+	{
+		name: "OpenForbidNonDevCmdSubst",
+		opts: []interp.RunnerOption{
+			interp.OpenHandler(blocklistNondevOpen),
+		},
+		src:  "echo $(</tmp/x); echo next",
+		want: "non-dev: /tmp/x\nnon-dev: /tmp/x", // TODO: should halt with the error once
 	},
 	{
 		name: "OpenMockFile",
@@ -636,6 +732,19 @@ var modCases = []struct {
 		},
 		src:  "echo foo; echo foo bar",
 		want: "foo\nrefusing to run echo builtin with multiple args",
+	},
+	{
+		name: "CallErrorSubshell",
+		opts: []interp.RunnerOption{
+			interp.CallHandler(func(ctx context.Context, args []string) ([]string, error) {
+				if args[0] == "true" {
+					return nil, fmt.Errorf("refusing to run true builtin")
+				}
+				return args, nil
+			}),
+		},
+		src:  "(true); echo next",
+		want: "next\n", // TODO: should halt with the error once
 	},
 	{
 		name: "GlobForbid",
