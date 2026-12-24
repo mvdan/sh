@@ -122,7 +122,8 @@ func (r *Runner) fillExpandConfig(ctx context.Context) {
 			cw.mu.Unlock()
 			r.lastExpandExit = r2.exit
 			if r2.exit.fatalExit {
-				return r2.exit.err // surface fatal errors immediately
+				r.exit = r2.exit // surface fatal errors immediately
+				return r2.exit.err
 			}
 			return nil
 		},
@@ -234,7 +235,8 @@ func (r *Runner) updateExpandOpts() {
 }
 
 func (r *Runner) expandErr(err error) {
-	if err == nil {
+	if err == nil || r.exit.fatalExit {
+		// A fatal error, such as from a handler, is reported by [Runner.Run].
 		return
 	}
 	fmt.Fprintln(r.stderr, err)
@@ -713,9 +715,10 @@ func (r *Runner) stmtSync(ctx context.Context, st *syntax.Stmt) {
 	}
 }
 
-// exitSubshell cleans up once a subshell is done, without exiting its parent.
+// exitSubshell cleans up once a subshell is done, without exiting its parent
+// unless there was a fatal error.
 func (r *Runner) exitSubshell() {
-	r.exit.exiting = false
+	r.exit.exiting = r.exit.fatalExit
 	r.exit.aborting = false
 	r.exit.discarding = false
 	r.exit.returning = false // a return only exits the subshell

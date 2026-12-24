@@ -327,7 +327,7 @@ var modCases = []struct {
 			interp.ExecHandlers(blocklistAllExec),
 		},
 		src:  "a=$(malicious)",
-		want: "blocklisted: malicious\nblocklisted: malicious", // TODO: should halt with the error once
+		want: "blocklisted: malicious",
 	},
 	{
 		name: "ExecBackground",
@@ -565,7 +565,7 @@ var modCases = []struct {
 			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
 		},
 		src:  "(foo); echo next",
-		want: "next\n", // TODO: should halt with the error once
+		want: "custom fatal",
 	},
 	{
 		name: "ExecFatal3SubshellOr",
@@ -573,7 +573,7 @@ var modCases = []struct {
 			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
 		},
 		src:  "(foo) || echo next",
-		want: "next\n", // TODO: should halt with the error once
+		want: "custom fatal",
 	},
 	{
 		name: "ExecFatal3PipeLast",
@@ -581,7 +581,7 @@ var modCases = []struct {
 			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
 		},
 		src:  "true | foo; echo next",
-		want: "next\n", // TODO: should halt with the error once
+		want: "custom fatal",
 	},
 	{
 		name: "ExecFatal3CmdSubst",
@@ -589,7 +589,7 @@ var modCases = []struct {
 			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
 		},
 		src:  "echo $(foo)x; echo next",
-		want: "custom fatal\nnext\n", // TODO: should halt with the error once
+		want: "custom fatal",
 	},
 	{
 		name: "ExecFatal3CmdSubstAssign",
@@ -597,7 +597,7 @@ var modCases = []struct {
 			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
 		},
 		src:  "x=$(foo); echo next",
-		want: "custom fatal\nnext\n", // TODO: should halt with the error once
+		want: "custom fatal",
 	},
 	{
 		name: "ExecFatal3CmdSubstArithm",
@@ -605,7 +605,7 @@ var modCases = []struct {
 			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
 		},
 		src:  "((x = $(foo))); echo next",
-		want: "custom fatal\nnext\n", // TODO: should halt with the error once
+		want: "custom fatal",
 	},
 	{
 		name: "ExecFatal3CmdSubstTrap",
@@ -613,7 +613,7 @@ var modCases = []struct {
 			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
 		},
 		src:  "trap 'echo bye $?' EXIT; echo $(foo); echo next",
-		want: "custom fatal\nnext\nbye 0\n", // TODO: should halt with the error once
+		want: "bye 3\ncustom fatal",
 	},
 	{
 		name: "ExecFatal3Background",
@@ -629,7 +629,7 @@ var modCases = []struct {
 			interp.ExecHandlers(execReturn(interp.Fatal(3, errCustomFatal))),
 		},
 		src:  "foo & wait $!; echo next",
-		want: "next\n", // TODO: should halt with the error once
+		want: "custom fatal",
 	},
 	{
 		name: "ExecCustomErrorSubshell",
@@ -637,7 +637,7 @@ var modCases = []struct {
 			interp.ExecHandlers(execReturn(errors.New("custom error"))),
 		},
 		src:  "(foo); echo next",
-		want: "next\n", // TODO: should halt with the error once
+		want: "custom error",
 	},
 	{
 		name: "ExecDotRunnerBuiltin",
@@ -681,7 +681,7 @@ var modCases = []struct {
 			interp.OpenHandler(blocklistNondevOpen),
 		},
 		src:  "(echo bar >/tmp/x); echo next",
-		want: "next\n", // TODO: should halt with the error once
+		want: "non-dev: /tmp/x",
 	},
 	{
 		name: "OpenForbidNonDevCmdSubst",
@@ -689,7 +689,7 @@ var modCases = []struct {
 			interp.OpenHandler(blocklistNondevOpen),
 		},
 		src:  "echo $(</tmp/x); echo next",
-		want: "non-dev: /tmp/x\nnon-dev: /tmp/x", // TODO: should halt with the error once
+		want: "non-dev: /tmp/x",
 	},
 	{
 		name: "OpenMockFile",
@@ -744,7 +744,7 @@ var modCases = []struct {
 			}),
 		},
 		src:  "(true); echo next",
-		want: "next\n", // TODO: should halt with the error once
+		want: "refusing to run true builtin",
 	},
 	{
 		name: "GlobForbid",

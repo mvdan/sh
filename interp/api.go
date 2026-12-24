@@ -1258,6 +1258,8 @@ func Exit(status int) error {
 // which wraps err and an [ExitStatus]. The status is taken modulo 256
 // like the exit builtin, and a resulting zero is treated as 1,
 // as a fatal exit cannot succeed. err may be nil.
+// Unlike with [Exit], a subshell or command substitution halts its parent too.
+// A background job only does so if the wait builtin is given its ID.
 func Fatal(status int, err error) error {
 	code := uint8(status)
 	if code == 0 {

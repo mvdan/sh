@@ -2365,8 +2365,8 @@ var runTests = []runTestGroup{
 			"f: maximum nesting level exceeded (1000) #SKIP bash has no limit by default, so it may crash or hang",
 		},
 		{
-			"f() { f; }; (f); echo unreachable", // TODO: should halt with the error
-			"unreachable\n #SKIP bash has no limit by default, so it may crash or hang",
+			"f() { f; }; (f); echo unreachable",
+			"f: maximum nesting level exceeded (1000) #SKIP bash has no limit by default, so it may crash or hang",
 		},
 		{
 			"echo 'source ./a' >a; source ./a; echo unreachable",
@@ -2409,25 +2409,24 @@ var runTests = []runTestGroup{
 			"statement nesting is deeper than 10000 levels #SKIP bash has no limit by default, so it may crash or hang",
 		},
 		{
-			`o='(' c=')'; for i in {1..12}; do o=$o$o c=$c$c; done; eval "f() { echo \$(( $o\$(f)$c )); }"; f 2>err
-read -r l <err; echo "$l"`,
-			"0\nstatement nesting is deeper than 10000 levels\n #SKIP bash has no limit by default, so it may crash or hang",
+			`o='(' c=')'; for i in {1..12}; do o=$o$o c=$c$c; done; eval "f() { echo \$(( $o\$(f)$c )); }"; f; echo unreachable`,
+			"statement nesting is deeper than 10000 levels #SKIP bash has no limit by default, so it may crash or hang",
 		},
 		{
-			`o='${x:-' c='}'; for i in {1..13}; do o=$o$o c=$c$c; done; eval "f() { echo \"$o\$(f)$c\"; }"; f 2>err; read -r l <err; echo "$l"`,
-			"statement nesting is deeper than 10000 levels\n #SKIP bash has no limit by default, so it may crash or hang",
+			`o='${x:-' c='}'; for i in {1..13}; do o=$o$o c=$c$c; done; eval "f() { echo \"$o\$(f)$c\"; }"; f; echo unreachable`,
+			"statement nesting is deeper than 10000 levels #SKIP bash has no limit by default, so it may crash or hang",
 		},
 		{
-			`o='! '; for i in {1..13}; do o=$o$o; done; eval "f() { [[ $o\$(f) ]]; }"; f 2>err; read -r l <err; echo "$l"`,
-			"statement nesting is deeper than 10000 levels\n #SKIP bash has no limit by default, so it may crash or hang",
+			`o='! '; for i in {1..13}; do o=$o$o; done; eval "f() { [[ $o\$(f) ]]; }"; f; echo unreachable`,
+			"statement nesting is deeper than 10000 levels #SKIP bash has no limit by default, so it may crash or hang",
 		},
 		{
-			`o='${x:-' c='}'; for i in {1..13}; do o=$o$o c=$c$c; done; eval "f() { echo \"$o\$(<\"\$(f)\")$c\"; }"; f 2>err; read -r l <err; echo "$l"`,
-			"statement nesting is deeper than 10000 levels\n #SKIP bash has no limit by default, so it may crash or hang",
+			`o='${x:-' c='}'; for i in {1..13}; do o=$o$o c=$c$c; done; eval "f() { echo \"$o\$(<\"\$(f)\")$c\"; }"; f; echo unreachable`,
+			"statement nesting is deeper than 10000 levels #SKIP bash has no limit by default, so it may crash or hang",
 		},
 		{
-			`o={ c=,c}; for i in {1..13}; do o=$o$o c=$c$c; done; eval "f() { echo $o{a,b\$(f)}$c; }"; f 2>err; read -r l <err; echo "$l"`,
-			"statement nesting is deeper than 10000 levels\n #SKIP bash has no limit by default, so it may crash or hang",
+			`o={ c=,c}; for i in {1..13}; do o=$o$o c=$c$c; done; eval "f() { echo $o{a,b\$(f)}$c; }"; f; echo unreachable`,
+			"statement nesting is deeper than 10000 levels #SKIP bash has no limit by default, so it may crash or hang",
 		},
 		{
 			`f() { if (($1 > 0)); then echo $(( $(f $(($1 - 1))) + 1 )); else echo 0; fi; }; f 200`,
