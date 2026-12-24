@@ -6349,7 +6349,7 @@ echo "${m[k]}"; declare -p a || echo unset`,
 		},
 		{
 			`s=x; for i in {1..17}; do s=$s$s; done; mapfile -t a <<<$s; echo ${#a[0]}`,
-			"mapfile: unable to read, bufio.Scanner: token too long\n0\n #IGNORE bash has no such limit",
+			"131072\n",
 		},
 		{
 			"mapfile -t butter <<EOF\na\nb\nc\nEOF\n" + `for x in "${butter[@]}"; do echo "$x"; done`,

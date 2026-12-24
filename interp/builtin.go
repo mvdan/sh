@@ -4,8 +4,6 @@
 package interp
 
 import (
-	"bufio"
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -1124,11 +1122,11 @@ dispatch:
 				if !ok {
 					return failf(2, "%s: -d: option requires an argument\n", name)
 				}
-				delim = value
-				if delim == "" {
-					// Bash sets the delim to an ASCII NUL if provided with an empty
-					// string.
-					delim = "\x00"
+				// Like Bash, only the first byte is used,
+				// and an empty delimiter means NUL.
+				delim = "\x00"
+				if value != "" {
+					delim = value[:1]
 				}
 			default:
 				return failf(2, "%s: invalid option %q\n", name, flag)
@@ -1155,19 +1153,23 @@ dispatch:
 		if r.stdin == nil {
 			stdin = strings.NewReader("") // like Bash, a closed stdin has no lines
 		}
-		scanner := bufio.NewScanner(stdin)
-		scanner.Split(mapfileSplit(delim[0], dropDelim))
-		size := 0
-		for scanner.Scan() {
-			if size += len(scanner.Bytes()); size > internal.MaxExpandSize {
-				return fatal(errReadTooLarge)
+		data, err := io.ReadAll(io.LimitReader(stdin, internal.MaxExpandSize+1))
+		if err != nil {
+			return failf(2, "%s: unable to read, %v\n", name, err)
+		} else if len(data) > internal.MaxExpandSize {
+			return fatal(errReadTooLarge)
+		}
+		for line := range strings.SplitAfterSeq(string(data), delim) {
+			if line == "" {
+				break // the input is empty or ends with a delimiter
 			} else if len(vr.List) > internal.MaxExpandFields {
 				break // [Runner.setVarIn] fails
 			}
-			vr.List = append(vr.List, scanner.Text())
-		}
-		if err := scanner.Err(); err != nil {
-			return failf(2, "%s: unable to read, %v\n", name, err)
+			if dropDelim {
+				line = strings.TrimSuffix(line, delim)
+			}
+			// Cloned so that keeping one line does not keep the entire input.
+			vr.List = append(vr.List, strings.Clone(line))
 		}
 		arrayName, _ = r.resolveName(arrayName)
 		checkVar(r.setVar(arrayName, vr))
@@ -1205,30 +1207,6 @@ func (r *Runner) declBuiltin(ctx context.Context, name string, args []string, te
 	r.exit = exitStatus{}
 	r.declClause(ctx, name, assigns, temp)
 	return r.exit
-}
-
-// mapfileSplit returns a suitable Split function for a [bufio.Scanner];
-// the code is mostly stolen from [bufio.ScanLines].
-func mapfileSplit(delim byte, dropDelim bool) bufio.SplitFunc {
-	return func(data []byte, atEOF bool) (advance int, token []byte, err error) {
-		if atEOF && len(data) == 0 {
-			return 0, nil, nil
-		}
-		if i := bytes.IndexByte(data, delim); i >= 0 {
-			// We have a full newline-terminated line.
-			if dropDelim {
-				return i + 1, data[0:i], nil
-			} else {
-				return i + 1, data[0 : i+1], nil
-			}
-		}
-		// If we're at EOF, we have a final, non-terminated line. Return it.
-		if atEOF {
-			return len(data), data, nil
-		}
-		// Request more data.
-		return 0, nil, nil
-	}
 }
 
 // printDirs prints the directory stack like `dirs`, top first.
