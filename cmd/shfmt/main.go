@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 
@@ -508,11 +509,11 @@ func propsOptions(lang syntax.LangVariant, props editorconfig.Section) (_ syntax
 	syntax.FunctionNextLine(props.Get("function_next_line") == "true")(printer)
 	syntax.BlockNextLine(props.Get("block_next_line") == "true")(printer)
 
-	minify := props.Get("minify") == "true"
-	syntax.Minify(minify)(printer)
+	minify.val = props.Get("minify") == "true"
+	syntax.Minify(minify.val)(printer)
 	// Note that --simplify is not actually a parser option, so we use a global var.
 	// Just like the CLI flags, minify=true implies simplify=true.
-	simplify.val = minify || props.Get("simplify") == "true"
+	simplify.val = minify.val || props.Get("simplify") == "true"
 
 	return lang, validLang
 }
@@ -600,6 +601,22 @@ func editorConfigLangs(l syntax.LangVariant) []string {
 	return nil
 }
 
+// dropComments removes the comments which could keep [syntax.Simplify] from
+// removing subshells and parentheses, as minifying does not print them.
+// A comment at the very start is kept, as it may be a shebang.
+func dropComments(node syntax.Node) {
+	for node := range syntax.Preorder(node) {
+		switch node := node.(type) {
+		case *syntax.Stmt:
+			node.Comments = slices.DeleteFunc(node.Comments, func(c syntax.Comment) bool {
+				return c.Pos().Offset() > 0
+			})
+		case *syntax.Subshell:
+			node.Last = nil
+		}
+	}
+}
+
 func formatBytes(src []byte, path string, l syntax.LangVariant) error {
 	fileLangFromEditorConfig := false
 	if useEditorConfig {
@@ -636,6 +653,9 @@ func formatBytes(src []byte, path string, l syntax.LangVariant) error {
 	// Note that --simplify is treated as a parser option as it happens
 	// immediately after parsing, even if it's not a [syntax.ParserOption] today.
 	if simplify.val {
+		if minify.val && !toJSON.val {
+			dropComments(node)
+		}
 		syntax.Simplify(node)
 	}
 	if toJSON.val {

@@ -15,6 +15,11 @@ exec shfmt -mn tests.sh
 cmp stdout tests.sh.minify-golden
 exec shfmt -mn -d tests.sh.minify-golden
 
+# Comments which are not printed do not get in the way of simplifying.
+exec shfmt -mn comments.sh
+cmp stdout comments.sh.minify-golden
+exec shfmt -mn -d comments.sh.minify-golden
+
 -- input.sh --
 foo() {
 	(( $bar ))
@@ -46,3 +51,13 @@ $b ]];then
 foo
 fi
 [[ $a ]]||[[ $? -eq 1 ]]
+-- comments.sh --
+#!/bin/bash
+x=$( (a) # comment
+)
+[[ (a) # comment
+]]
+-- comments.sh.minify-golden --
+#!/bin/bash
+x=$(a)
+[[ a ]]
