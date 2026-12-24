@@ -4042,6 +4042,14 @@ done <<< 2`,
 			"shopt -o -s nosuchname",
 			"shopt: invalid option name \"nosuchname\"\nexit status 1 #IGNORE bash prints the error but exits with status 0",
 		},
+		{
+			"touch a; shopt -s nullglob; echo x [[:foo:]] [z-a]* zz/[z-a] x; shopt -u nullglob; echo [[:foo:]] [z-a]*",
+			"x [[:foo:]] [z-a]* zz/[z-a] x\n[[:foo:]] [z-a]*\n #IGNORE malformed patterns should match nothing",
+		},
+		{
+			"touch a b; shopt -s nullglob; echo x [[=a=]] [[.a.]] [![:foo:]] [z-ab]",
+			"x [[=a=]] [[.a.]] [![:foo:]] [z-ab]\n #IGNORE bash supports collating symbols and only ignores the invalid items in a bracket",
+		},
 		// shopt -q queries option states without printing
 		{
 			"shopt -s nullglob; shopt -q nullglob; echo q=$?; shopt -u nullglob; shopt -q nullglob; echo q=$?",
