@@ -325,15 +325,9 @@ type exitStatus struct {
 	err error
 }
 
-// clear sets the exit status code and error to zero, as long as the exit status
-// was not set by `return`, `exit`, or a fatal error.
-func (e *exitStatus) clear() {
-	if e.returning || e.exiting || e.fatalExit {
-		return
-	}
-	e.code = 0
-	e.err = nil
-}
+// leaving reports whether the current function or shell is ending,
+// such as via `return`, `exit`, or a fatal error.
+func (e *exitStatus) leaving() bool { return e.returning || e.exiting }
 
 func (e *exitStatus) ok() bool { return e.code == 0 }
 

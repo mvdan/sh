@@ -403,7 +403,7 @@ func (r *Runner) loopVarErr(err error) {
 }
 
 func (r *Runner) stop(ctx context.Context) bool {
-	if r.exit.returning || r.exit.exiting {
+	if r.exit.leaving() {
 		return true
 	}
 	for cw := r.cmdSubst; cw != nil; cw = cw.parent {
@@ -677,14 +677,14 @@ func (r *Runner) stmtSync(ctx context.Context, st *syntax.Stmt) {
 		r.noErrExit = oldNoErrExit
 		r.execHolds = nil
 	}
-	if r.exit.exiting || r.exit.returning {
+	if r.exit.leaving() {
 		// Like in Bash, exit, return, and abandoning the current commands
 		// skip a negation, the ERR trap, and errexit.
 	} else if st.Negated {
 		if r.exit.ok() {
 			r.exit.code = 1
 		} else {
-			r.exit.clear()
+			r.exit = exitStatus{}
 		}
 	} else if ran && isCompound(st.Cmd) {
 		// Like in Bash, a failed command within already ran the ERR trap
@@ -899,7 +899,10 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 				r.stmts(ctx, cm.Then)
 				break
 			}
-			r.exit.clear()
+			if r.exit.leaving() {
+				break
+			}
+			r.exit = exitStatus{}
 			if cm = cm.Else; cm == nil || r.stop(ctx) {
 				break
 			}
@@ -921,7 +924,7 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 				break
 			}
 			if r.exit.ok() == cm.Until {
-				if !r.exit.returning && !r.exit.exiting {
+				if !r.exit.leaving() {
 					r.exit = body
 				}
 				break
@@ -1268,7 +1271,7 @@ func (r *Runner) trapCallback(ctx context.Context, callback, name string) {
 	if r.exit.aborting && !oldExit.fatalExit {
 		// Like Bash, an error exits with the status from before the trap.
 		oldExit.exiting = true
-	} else if (r.exit.exiting || r.exit.returning) && !oldExit.fatalExit {
+	} else if r.exit.leaving() && !oldExit.fatalExit {
 		return // keep the trap's own status, like Bash
 	}
 	r.exit, r.lastExit = oldExit, oldLastExit

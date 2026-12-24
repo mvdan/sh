@@ -3830,6 +3830,7 @@ var runTests = []runTestGroup{
 		{"set -n; echo foo", ""},
 		{"set -n; [ wrong", ""},
 		{"set -n; set +n; echo foo", ""},
+		{"if ! set -n; then echo foo; fi", " #SKIP the status depends on the patch release of bash 5.3"},
 		{
 			"set -o foobar",
 			"set: invalid option: \"foobar\"\nexit status 2 #JUSTERR",
