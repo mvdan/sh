@@ -230,17 +230,16 @@ func TestWalkComments(t *testing.T) {
 
 func TestWalkCommentParent(t *testing.T) {
 	t.Parallel()
-	// TODO: comments after a node should be visited under it, not its parent.
 	tests := []struct {
 		in   string
 		want string // type of the node which the comment is visited under
 	}{
 		{"# c\nfoo", "*syntax.Stmt"},
-		{"foo # c", "*syntax.File"},
+		{"foo # c", "*syntax.Stmt"},
 		{"foo\n# c", "*syntax.File"},
-		{"{ foo; } # c", "*syntax.File"},
-		{"a=(b # c\n)", "*syntax.ArrayExpr"},
-		{"case x in\na) foo ;; # c\nesac", "*syntax.CaseClause"},
+		{"{ foo; } # c", "*syntax.Stmt"},
+		{"a=(b # c\n)", "*syntax.ArrayElem"},
+		{"case x in\na) foo ;; # c\nesac", "*syntax.CaseItem"},
 	}
 	for _, test := range tests {
 		prog, err := NewParser(KeepComments(true)).Parse(strings.NewReader(test.in), "")

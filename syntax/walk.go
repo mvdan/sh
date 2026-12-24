@@ -19,6 +19,7 @@ func Walk(node Node, f func(Node) bool) {
 		return
 	}
 
+	var trailing []Comment // comments after a node's other children
 	switch node := node.(type) {
 	case *File:
 		walkList(node.Stmts, f)
@@ -27,7 +28,7 @@ func Walk(node Node, f func(Node) bool) {
 	case *Stmt:
 		for i, c := range node.Comments {
 			if !node.End().After(c.Pos()) {
-				defer walkComments(node.Comments[i:], f)
+				trailing = node.Comments[i:]
 				break
 			}
 			Walk(&node.Comments[i], f)
@@ -151,7 +152,7 @@ func Walk(node Node, f func(Node) bool) {
 	case *CaseItem:
 		for i, c := range node.Comments {
 			if c.Pos().After(node.Pos()) {
-				defer walkComments(node.Comments[i:], f)
+				trailing = node.Comments[i:]
 				break
 			}
 			Walk(&node.Comments[i], f)
@@ -171,7 +172,7 @@ func Walk(node Node, f func(Node) bool) {
 	case *ArrayElem:
 		for i, c := range node.Comments {
 			if c.Pos().After(node.Pos()) {
-				defer walkComments(node.Comments[i:], f)
+				trailing = node.Comments[i:]
 				break
 			}
 			Walk(&node.Comments[i], f)
@@ -197,6 +198,7 @@ func Walk(node Node, f func(Node) bool) {
 		panic(fmt.Sprintf("syntax.Walk: unexpected node type %T", node))
 	}
 
+	walkComments(trailing, f)
 	f(nil)
 }
 
