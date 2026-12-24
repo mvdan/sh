@@ -599,23 +599,15 @@ func (p *Parser) regToken(r rune) token {
 		case '&':
 			return p.advance(andAnd)
 		case '>':
-			switch p.rune() {
-			case '|':
-				return p.advance(rdrAllClob)
-			case '!':
-				if p.lang.in(LangZsh) {
-					return p.advance(rdrAllClob)
-				}
-			case '>':
-				switch p.rune() {
-				case '|':
-					return p.advance(appAllClob)
-				case '!':
-					if p.lang.in(LangZsh) {
-						return p.advance(appAllClob)
-					}
+			if p.rune() == '>' {
+				p.rune()
+				if p.gotClobber() {
+					return appAllClob
 				}
 				return appAll
+			}
+			if p.gotClobber() {
+				return rdrAllClob
 			}
 			return rdrAll
 		case '|':
@@ -704,52 +696,46 @@ func (p *Parser) regToken(r rune) token {
 	case '>':
 		switch p.rune() {
 		case '>':
-			switch p.rune() {
-			case '|':
-				return p.advance(appClob)
-			case '!':
-				if p.lang.in(LangZsh) {
-					return p.advance(appClob)
-				}
-			case '&':
-				if !p.lang.in(LangZsh) {
-					break
-				}
-				switch p.rune() {
-				case '|':
-					return p.advance(appAllClob) // >>&| is an alias for &>>|
-				case '!':
-					return p.advance(appAllClob) // >>&! is an alias for &>>|
+			p.rune()
+			if p.gotClobber() {
+				return appClob
+			}
+			if p.r == '&' && p.lang.in(LangZsh) {
+				p.rune()
+				if p.gotClobber() {
+					return appAllClob // >>&| is an alias for &>>|
 				}
 				return appAll // >>& is an alias for &>>
 			}
 			return appOut
 		case '&':
-			r = p.rune()
-			if p.lang.in(LangZsh) {
-				switch r {
-				case '|':
-					return p.advance(rdrAllClob) // >&| is an alias for &>|
-				case '!':
-					return p.advance(rdrAllClob) // >&! is an alias for &>|
-				}
+			p.rune()
+			if p.lang.in(LangZsh) && p.gotClobber() {
+				return rdrAllClob // >&| is an alias for &>|
 			}
 			return dplOut
-		case '|':
-			return p.advance(rdrClob)
-		case '!':
-			if p.lang.in(LangZsh) {
-				return p.advance(rdrClob)
-			}
 		case '(':
 			if !p.lang.in(langBashLike | LangZsh) {
 				break
 			}
 			return p.advance(cmdOut)
 		}
+		if p.gotClobber() {
+			return rdrClob
+		}
 		return rdrOut
 	}
 	panic("unreachable")
+}
+
+// gotClobber consumes the `|` which makes a redirect operator overwrite files,
+// for which zsh also allows `!`.
+func (p *Parser) gotClobber() bool {
+	if p.r == '|' || (p.r == '!' && p.lang.in(LangZsh)) {
+		p.rune()
+		return true
+	}
+	return false
 }
 
 func (p *Parser) dqToken(r rune) token {
