@@ -8,8 +8,7 @@ package interp
 import (
 	"context"
 	"errors"
-	"os/user"
-	"strconv"
+	"os"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -27,7 +26,7 @@ func defaultAccess(ctx context.Context, path string, mode AccessMode) error {
 }
 
 // unTestOwnOrGrp implements the -O and -G unary tests. It returns false if
-// the file's owner or the current user cannot be retrieved.
+// the file's owner cannot be retrieved.
 func (r *Runner) unTestOwnOrGrp(ctx context.Context, op syntax.UnTestOperator, x string) bool {
 	info, err := r.stat(ctx, x)
 	if err != nil {
@@ -38,16 +37,10 @@ func (r *Runner) unTestOwnOrGrp(ctx context.Context, op syntax.UnTestOperator, x
 	if !ok {
 		return false
 	}
-	u, err := user.Current()
-	if err != nil {
-		return false
-	}
 	if op == syntax.TsUsrOwn {
-		uid, _ := strconv.Atoi(u.Uid)
-		return uint32(uid) == stat.Uid
+		return stat.Uid == uint32(os.Geteuid())
 	}
-	gid, _ := strconv.Atoi(u.Gid)
-	return uint32(gid) == stat.Gid
+	return stat.Gid == uint32(os.Getegid())
 }
 
 type waitStatus = syscall.WaitStatus
