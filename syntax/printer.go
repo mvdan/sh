@@ -1893,7 +1893,8 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		p.spacedString("always", cmd.AlwaysPos)
 		p.command(cmd.Always, nil)
 	case *IfClause:
-		p.ifClause(cmd, false)
+		p.spacedString("if", cmd.Pos())
+		p.ifClause(cmd)
 	case *Subshell:
 		p.w.WriteByte('(')
 		stmts := cmd.Stmts
@@ -2185,10 +2186,8 @@ func (p *Printer) nestedStmt(s *Stmt) {
 	p.stmt(s)
 }
 
-func (p *Printer) ifClause(ic *IfClause, elif bool) {
-	if !elif {
-		p.spacedString("if", ic.Pos())
-	}
+// ifClause prints an if clause following its "if" or "elif" token.
+func (p *Printer) ifClause(ic *IfClause) {
 	start := p.w.lineBreaks()
 	p.nestedStmts(ic.Cond, ic.CondLast, Pos{})
 	thenEnd := ic.FiPos
@@ -2202,15 +2201,15 @@ func (p *Printer) ifClause(ic *IfClause, elif bool) {
 	p.semiOrNewl("then", ic.ThenPos)
 	p.nestedStmts(ic.Then, ic.ThenLast, thenEnd)
 
-	if el != nil && el.ThenPos.IsValid() {
+	switch {
+	case el == nil:
+		p.comments(ic.Last...)
+	case el.ThenPos.IsValid():
 		p.comments(ic.Last...)
 		p.semiRsrv("elif", el.Position)
-		p.ifClause(el, true)
+		p.ifClause(el)
 		return
-	}
-	if el == nil {
-		p.comments(ic.Last...)
-	} else {
+	default:
 		before, left := splitComments(ic.Last, el.Position)
 		p.comments(before...)
 		p.semiRsrv("else", el.Position)
