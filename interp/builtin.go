@@ -1138,7 +1138,8 @@ dispatch:
 			case "EXIT", "0":
 				r.trapExit = callback
 			default:
-				return failf(1, "trap: %s: invalid signal specification\n", arg)
+				// Like Bash, still set the remaining ones.
+				exit = failf(1, "trap: %s: invalid signal specification\n", arg)
 			}
 		}
 
