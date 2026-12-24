@@ -2592,10 +2592,10 @@ func TestPrintBraceExp(t *testing.T) {
 	}
 	got, err := strPrint(NewPrinter(), f)
 	qt.Assert(t, qt.IsNil(err))
-	qt.Assert(t, qt.Equals(got, "echo ad  'x' \n")) // TODO: should be the same as the input
+	qt.Assert(t, qt.Equals(got, in))
 	got, err = strPrint(NewPrinter(), args[1].Parts[1])
 	qt.Assert(t, qt.IsNil(err))
-	qt.Assert(t, qt.Equals(got, "")) // TODO: should be "{b,$c}"
+	qt.Assert(t, qt.Equals(got, "{b,$c}"))
 
 	// Escaped newlines are removed, as indenting the next line would split the word.
 	f, err = NewParser().Parse(strings.NewReader("{\n\techo {a,\\\n$b}\n}\n"), "")
@@ -2604,7 +2604,7 @@ func TestPrintBraceExp(t *testing.T) {
 	qt.Assert(t, qt.IsTrue(SplitBraces(args[1])))
 	got, err = strPrint(NewPrinter(), f)
 	qt.Assert(t, qt.IsNil(err))
-	qt.Assert(t, qt.Equals(got, "{\n\techo \n}\n")) // TODO: should be "{\n\techo {a,$b}\n}\n"
+	qt.Assert(t, qt.Equals(got, "{\n\techo {a,$b}\n}\n"))
 }
 
 func TestPrintManyStmts(t *testing.T) {

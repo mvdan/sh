@@ -963,14 +963,6 @@ func (p *Printer) comments(comments ...Comment) {
 }
 
 func (p *Printer) wordParts(wps []WordPart, quoted bool) {
-	// We disallow unquoted escaped newlines between word parts below.
-	// However, we want to allow a leading escaped newline for cases such as:
-	//
-	//   foo <<< \
-	//     "bar baz"
-	if !quoted && !p.singleLine && wps[0].Pos().Line() > p.line {
-		p.bslashNewl()
-	}
 	for i, wp := range wps {
 		var next WordPart
 		if i+1 < len(wps) {
@@ -1055,6 +1047,19 @@ func (p *Printer) wordPart(wp, next WordPart) {
 		p.w.WriteString(wp.Op.String())
 		p.writeLit(wp.Pattern.Value)
 		p.w.WriteByte(')')
+	case *BraceExp:
+		sep := ","
+		if wp.Sequence {
+			sep = ".."
+		}
+		p.w.WriteByte('{')
+		for i, elem := range wp.Elems {
+			if i > 0 {
+				p.w.WriteString(sep)
+			}
+			p.wordParts(elem.Parts, false)
+		}
+		p.w.WriteByte('}')
 	case *ProcSubst:
 		p.w.WriteString(wp.Op.String())
 		p.wantSpace = spaceNotRequired
@@ -1652,6 +1657,14 @@ func splitComments(coms []Comment, pos Pos) (before, after []Comment) {
 }
 
 func (p *Printer) word(w *Word) {
+	// We disallow unquoted escaped newlines between word parts below.
+	// However, we want to allow a leading escaped newline for cases such as:
+	//
+	//   foo <<< \
+	//     "bar baz"
+	if !p.singleLine && w.Parts[0].Pos().Line() > p.line {
+		p.bslashNewl()
+	}
 	p.wordParts(w.Parts, false)
 	p.wantSpace = spaceRequired
 }
