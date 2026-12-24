@@ -1261,13 +1261,18 @@ loop:
 			}
 		case '[', ']', '+', '-', ' ', '\t', ';', '&', '>', '<', '|', '(', ')', '\n', '\r':
 			if p.quote&allKeepSpaces == 0 {
+				// A redirect operand must be a whole word, unlike in `let a=2>f`.
+				if p.quote == arithmExprLet && p.spaced && (r == '>' || r == '<') &&
+					p.peek() != '(' && p.isLitRedir() {
+					tok = _LitRedir
+				}
 				break loop
 			}
 		}
 	}
 	val := p.endLit()
 	// let arguments are words too, as in `{ let x=1}`.
-	if rbraceEnd == len(val) && p.lang.in(LangZsh) && p.zshWordEnd(p.r) {
+	if tok == _LitWord && rbraceEnd == len(val) && p.lang.in(LangZsh) && p.zshWordEnd(p.r) {
 		val = p.zshSplitRbrace(val, rbrace, -1)
 	}
 	p.tok, p.val = tok, val

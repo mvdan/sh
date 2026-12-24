@@ -4293,10 +4293,9 @@ var fileTestsArithmetic = []fileTestCase{
 	// A word before a redirect operator can be its file descriptor.
 	fileTest(
 		[]string{"let a=1 2>f"},
-		printsAs("let a=1 2 >f"),
 		langFile(&Stmt{
-			Cmd:    letClause(&BinaryArithm{Op: Assgn, X: litWord("a"), Y: litWord("1")}, litWord("2")),
-			Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}},
+			Cmd:    letClause(&BinaryArithm{Op: Assgn, X: litWord("a"), Y: litWord("1")}),
+			Redirs: []*Redirect{{Op: RdrOut, N: lit("2"), Word: litWord("f")}},
 		}, LangBash|LangMirBSDKorn|LangZsh),
 		langFile(&Stmt{
 			Cmd:    litCall("let", "a=1"),
@@ -4305,14 +4304,11 @@ var fileTestsArithmetic = []fileTestCase{
 	),
 	fileTest(
 		[]string{"let a=1 {fd}>f"},
-		printsAs("let a=1 {fd} >f"),
 		langFile(&Stmt{
-			Cmd:    letClause(&BinaryArithm{Op: Assgn, X: litWord("a"), Y: litWord("1")}, litWord("{fd}")),
-			Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}},
-		}, LangBash|LangMirBSDKorn),
-		langErr("1:12: `}` can only be used to close a block", LangZsh),
-		langErr("1:9: `{varname}` redirects are a bash/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirm(LangZsh, "zsh accepts `{fd}` as a file descriptor"),
+			Cmd:    letClause(&BinaryArithm{Op: Assgn, X: litWord("a"), Y: litWord("1")}),
+			Redirs: []*Redirect{{Op: RdrOut, N: lit("{fd}"), Word: litWord("f")}},
+		}, LangBash|LangZsh),
+		langErr("1:9: `{varname}` redirects are a bash/zsh feature; tried parsing as LANG", LangMirBSDKorn|LangPOSIX),
 	),
 	// A '#' starting a let argument begins a comment.
 	fileTest(

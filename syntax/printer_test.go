@@ -982,7 +982,7 @@ var printTables = []printTable{
 			"f() {\n\tlet a+b x=$((c + d))\n}",
 		},
 		samePrint("let x=16#ff # one\n\nlet y=2 #two"),
-		{"let a=1/0 2>/dev/null", "let a=1/0 2 >/dev/null"},
+		samePrint("let a=1/0 2>/dev/null"),
 		{
 			"echo $((a +\n-b)) $((\n(a + b))) $((\n! a)) $((-\n-a))",
 			"echo $((a +\n-b)) $((\n(a + b))) $((\n! a)) $((-\n-a))",

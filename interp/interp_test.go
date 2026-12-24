@@ -1327,7 +1327,7 @@ var runTests = []runTestGroup{
 			"let 3==4",
 			"exit status 1",
 		},
-		{"let a=1/0 2>/dev/null; echo $?", "division by zero\n1\n #IGNORE the file descriptor is parsed as an expression"},
+		{"let a=1/0 2>/dev/null; echo $?", "1\n"},
 		{
 			"a=1; let a++; echo $a",
 			"2\n",
