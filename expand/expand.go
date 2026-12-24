@@ -418,21 +418,14 @@ func (e *expander) ansiCQuoted(s string) string {
 func formatInto(sb *strings.Builder, format string, args []string, ansiC bool) (consumed int, stop bool, _ error) {
 	var fmts []byte
 	initialArgs := len(args)
+	percentB := args == nil && !ansiC // a %b argument, or echo -e
 
 	for i := 0; i < len(format); i++ {
-		// readDigits reads from 0 to max digits, either octal or
-		// hexadecimal.
-		readDigits := func(max int, hex bool) string {
+		// readDigits reads from 0 to max digits, all of them in valid.
+		readDigits := func(max int, valid string) string {
 			j := 0
-			for ; j < max && i+j < len(format); j++ {
-				c := format[i+j]
-				if (c >= '0' && c <= '9') ||
-					(hex && c >= 'a' && c <= 'f') ||
-					(hex && c >= 'A' && c <= 'F') {
-					// valid octal or hex char
-				} else {
-					break
-				}
+			for j < max && i+j < len(format) && strings.IndexByte(valid, format[i+j]) >= 0 {
+				j++
 			}
 			digits := format[i : i+j]
 			i += j - 1 // -1 since the outer loop does i++
@@ -466,12 +459,14 @@ func formatInto(sb *strings.Builder, format string, args []string, ansiC bool) (
 			case '\\', '\'', '"', '?': // just the character
 				sb.WriteByte(c)
 			case '0', '1', '2', '3', '4', '5', '6', '7':
-				digits := readDigits(3, false)
-				// if digits don't fit in 8 bits, 0xff via strconv
-				n, _ := strconv.ParseUint(digits, 8, 8)
-				sb.WriteByte(byte(n))
+				if c == '0' && percentB {
+					i++ // %b takes three digits after the zero
+				}
+				digits := readDigits(3, "01234567")
+				n, _ := strconv.ParseUint(digits, 8, 16)
+				sb.WriteByte(byte(n)) // like Bash, only keep the low 8 bits
 			case 'c':
-				if !ansiC && args == nil {
+				if percentB {
 					return 0, true, nil // stop output, as in echo -e
 				}
 				if !ansiC || i+1 >= len(format) {
@@ -498,7 +493,7 @@ func formatInto(sb *strings.Builder, format string, args []string, ansiC bool) (
 				case 'U':
 					max = 8
 				}
-				digits := readDigits(max, true)
+				digits := readDigits(max, "0123456789abcdefABCDEF")
 				if len(digits) > 0 {
 					// can't error
 					n, _ := strconv.ParseUint(digits, 16, 32)
