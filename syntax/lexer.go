@@ -348,7 +348,9 @@ skipSpace:
 			}
 			p.spaced = true
 			p.tok = _Newl
-			if p.quote != hdocWord && len(p.heredocs) > p.buriedHdocs {
+			// A newline in arithmetic does not start a heredoc body,
+			// except in let, as its arguments are regular words.
+			if p.quote&(hdocWord|(allArithmExpr&^arithmExprLet)) == 0 && len(p.heredocs) > p.buriedHdocs {
 				p.doHeredocs()
 			}
 			return

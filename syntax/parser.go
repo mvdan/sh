@@ -834,7 +834,7 @@ type saveState struct {
 func (p *Parser) preNested(quote quoteState) (s saveState) {
 	s.quote, s.buriedHdocs, s.zshBraceDepth = p.quote, p.buriedHdocs, p.zshBraceDepth
 	s.rxOpenParens, s.wordCont, s.nakedIndex = p.rxOpenParens, p.wordCont, p.nakedIndex
-	p.buriedHdocs, p.quote, p.zshBraceDepth = len(p.heredocs), quote, 0
+	p.quote, p.zshBraceDepth = quote, 0
 	p.rxOpenParens = 0
 	s.hdocParenEnd, p.hdocParenEnd = p.hdocParenEnd, false
 	p.wordCont, p.nakedIndex = false, false
@@ -1448,6 +1448,7 @@ func (p *Parser) wordPart() WordPart {
 				ReplyVar: p.r == '|',
 			}
 			old := p.preNested(subCmdBraces)
+			p.buriedHdocs = len(p.heredocs)
 			p.rune() // don't tokenize '|'
 			p.next()
 			cs.Stmts, cs.Last = p.stmtList("}")
@@ -1547,6 +1548,7 @@ func (p *Parser) wordPart() WordPart {
 		p.ensureNoNested(p.pos)
 		cs := &CmdSubst{Left: p.pos, Backquotes: true}
 		old := p.preNested(noState)
+		p.buriedHdocs = len(p.heredocs)
 		p.openBquotes++
 		if old.quote == dblQuotes {
 			p.openBquoteDbls++
@@ -1677,6 +1679,7 @@ func (p *Parser) cmdSubst() *CmdSubst {
 // substStmts parses the statements in a substitution ended by `)`.
 func (p *Parser) substStmts() ([]*Stmt, []Comment) {
 	old := p.preNested(subCmd)
+	p.buriedHdocs = len(p.heredocs)
 	p.hdocParenEnd = p.lang.in(langBashLike | LangMirBSDKorn)
 	p.next()
 	stmts, last := p.stmtList()
@@ -2823,9 +2826,6 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 func (p *Parser) subshell(s *Stmt) {
 	sub := &Subshell{Lparen: p.pos}
 	old := p.preNested(subCmd)
-	// Unlike command substitutions, a subshell reads pending heredocs
-	// at its first newline.
-	p.buriedHdocs = old.buriedHdocs
 	p.hdocParenEnd = old.hdocParenEnd // only within a substitution
 	p.next()
 	sub.Stmts, sub.Last = p.followStmts("(", sub.Lparen)

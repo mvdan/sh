@@ -2587,8 +2587,8 @@ var runTests = []runTestGroup{
 		},
 	}},
 	{"redirects", []runTest{
-		{"cat <<EOF && [[ a ]] && let x=1\nl1\nEOF\necho $x", "\"l1\": executable file not found in $PATH\n1\n #IGNORE the heredoc body is parsed one line too late"},
-		{"case a in a) cat <<EOF;; b)\nl1\nEOF\nesac", " #IGNORE the heredoc body is parsed one line too late"},
+		{"cat <<EOF && [[ a ]] && let x=1\nl1\nEOF\necho $x", "l1\n1\n"},
+		{"case a in a) cat <<EOF;; b)\nl1\nEOF\nesac", "l1\n"},
 		{
 			"echo foo >&5",
 			"unhandled >& arg: \"5\"\nexit status 1 #JUSTERR",
