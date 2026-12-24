@@ -1344,6 +1344,7 @@ var runTests = []runTestGroup{
 		{"x=b; b=c; c=7; echo $((x))", "7\n"},
 		{"a=; echo $((a+1)); unset u; echo $((u+1))", "1\n1\n"},
 		{"x='2#101'; echo $((x)); x='0x1f'; echo $((x+1)); x=-3; echo $((x)) $((-x))", "5\n32\n-3 3\n"},
+		{"echo $((0x)) $((0X + 5)); x=0x; echo $((x + 1))", "0x: value too great for base\nexit status 1 #IGNORE we do not take a lone prefix as zero"},
 		{"i=7; s='i=8'; echo $((s += i)) $s $i", "16 16 8\n"},
 		{"s=y; y=3; echo $((s += (y = 10))) $y", "13 10\n"},
 		{"a=(i=8 2); i=7; echo $((a[0] *= i)) ${a[@]}", "64 64 2\n"},
