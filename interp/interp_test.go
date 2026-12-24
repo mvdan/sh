@@ -4321,6 +4321,7 @@ done <<< 2`,
 		{"trap 'echo a' exit Err; false", "a\na\nexit status 1"},
 		{"trap 'echo a' EXIT; trap 0; echo b", "b\n"},
 		{"trap 'echo a' SIGEXIT", "trap: SIGEXIT: invalid signal specification\nexit status 1"},
+		{"trap 'echo a' UNKNOWN EXIT; echo $?", "trap: UNKNOWN: invalid signal specification\n1\n #IGNORE the names after an invalid one are skipped"},
 		// TODO: like Bash, subshells should list the parent's traps until they set their own.
 		// {"trap 'echo on_err' ERR; trap | cat", "trap -- 'echo on_err' ERR\n"},
 		{"trap 'false' ERR EXIT; false", "exit status 1"},
