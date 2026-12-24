@@ -1593,12 +1593,10 @@ func (e *expander) glob(ps internal.Paths, base, root string, elems []string) ([
 			}
 			continue
 		}
-		mode := pattern.Filenames | pattern.EntireString | pattern.NoGlobStar
+		// Leading dots are handled below.
+		mode := pattern.Filenames | pattern.EntireString | pattern.NoGlobStar | pattern.GlobLeadingDot
 		if e.NoCaseGlob {
 			mode |= pattern.NoGlobCase
-		}
-		if e.DotGlob {
-			mode |= pattern.GlobLeadingDot
 		}
 		if e.ExtGlob {
 			mode |= pattern.ExtendedOperators
@@ -1610,6 +1608,11 @@ func (e *expander) glob(ps internal.Paths, base, root string, elems []string) ([
 			return nil, nil
 		} else if err != nil {
 			return nil, err
+		}
+		if !e.DotGlob && !hasLeadingDot(part, e.ExtGlob) {
+			// Like in Bash, only a literal dot matches a leading dot.
+			match := matcher
+			matcher = func(name string) bool { return !strings.HasPrefix(name, ".") && match(name) }
 		}
 		var newMatches []string
 		for _, dir := range matches {
@@ -1628,6 +1631,37 @@ func (e *expander) glob(ps internal.Paths, base, root string, elems []string) ([
 		matches = matches[1:]
 	}
 	return matches, nil
+}
+
+// hasLeadingDot reports whether pat may begin with a literal dot, including as
+// an alternative of an extended globbing operator or after an optional one.
+func hasLeadingDot(pat string, extGlob bool) bool {
+	var groups []byte // operators of the open groups; '(' if not at the start
+	start := true     // whether pat[i] may be at the start of a name
+	for i := 0; i < len(pat) && (start || len(groups) > 0); i++ {
+		last := len(groups) - 1
+		switch c := pat[i]; {
+		case start && (c == '.' || strings.HasPrefix(pat[i:], `\.`)):
+			return true
+		case c == '\\':
+			i++
+			start = false
+		case start && extGlob && strings.IndexByte("?*+@", c) >= 0 && strings.HasPrefix(pat[i+1:], "("):
+			i++
+			groups = append(groups, c)
+		case c == '(':
+			groups = append(groups, c)
+			start = false
+		case c == '|' && last >= 0:
+			start = groups[last] != '('
+		case c == ')' && last >= 0:
+			start = groups[last] == '?' || groups[last] == '*' // may match nothing
+			groups = groups[:last]
+		default:
+			start = false
+		}
+	}
+	return false
 }
 
 // globDir calls match with the path of each entry in dir accepted by matcher,

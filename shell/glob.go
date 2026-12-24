@@ -19,9 +19,9 @@ import (
 // The pattern is parsed like the arguments to a command, as in [Fields],
 // so it may contain several patterns separated by spaces, and names containing
 // spaces must be quoted or escaped. Braces are expanded, "**" matches any
-// number of directories like Bash's globstar option, and "*" does not match
-// names beginning with a dot. No environment variables are set, so parameter
-// expansions without a default value result in an error.
+// number of directories like Bash's globstar option, and names beginning with
+// a dot are only matched by a literal dot. No environment variables are set,
+// so parameter expansions without a default value result in an error.
 //
 // Patterns which match no files result in no names, and words without any
 // pattern metacharacters are returned as-is, whether or not the file exists.

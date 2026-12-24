@@ -63,7 +63,7 @@ const (
 	EntireString                       // match the entire string using ^$ delimiters
 	NoGlobCase                         // do case-insensitive match (that is, use (?i) in the regexp); shopt "nocaseglob"
 	NoGlobStar                         // do not support "**"; negated shopt "globstar"
-	GlobLeadingDot                     // let wildcards match leading dots in filenames; shopt "dotglob"
+	GlobLeadingDot                     // "*" and "**" match leading dots in filenames too; shopt "dotglob"
 	ExtendedOperators                  // support extended pattern matching operators; shopt "extglob" for pathname expansion
 )
 

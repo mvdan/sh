@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"strings"
 
 	"mvdan.cc/sh/v3/pattern"
 )
@@ -82,13 +81,7 @@ func extNegatedMatcher(pat string, mode pattern.Mode, groups []pattern.NegExtGlo
 	if err != nil {
 		return nil, err
 	}
-	// Like in Bash, a leading negation does not match a leading dot.
-	skipDot := prefix == "" && mode&pattern.Filenames != 0 && mode&pattern.GlobLeadingDot == 0
-
 	return func(name string) bool {
-		if skipDot && strings.HasPrefix(name, ".") {
-			return false
-		}
 		m := outer.FindStringSubmatch(name)
 		return m != nil && !rx.MatchString(m[1])
 	}, nil
