@@ -18,7 +18,7 @@ starting with the changes which do not break the build.
 
 | Change | Who notices | Issues |
 | --- | --- | --- |
-| [Syntax tree](v4/syntax-tree.md): one node per level of the grammar, so `AndOr` and `Pipeline` replace `Stmt` and `BinaryCmd`, redirections move onto commands, and nodes are named in shell terms | code which walks or builds a tree, readers of `shfmt --to-json` | #1019, #1472, #1495 |
+| [Syntax tree](v4/syntax-tree.md): one node per level of the grammar, so `AndOr` and `Pipeline` replace `Stmt` and `BinaryCmd`, redirections move onto commands, and nodes are named in shell terms | code which walks or builds a tree, readers of `shfmt --to-json` | #1472, #1495 |
 | [Nodes held by value](v4/node-values.md): a child which is always there is a value field, and `Word` and `Lit` have `IsValid` in place of nil | the same | |
 | [Two-layer parsing](v4/two-layer-parsing.md): arithmetic and subscripts stay words until they are evaluated, like in Bash, and the arithmetic nodes leave the tree | the same, scripts run by `interp`, and `shfmt`, which stops rejecting `$((1+))` | #558, #686, #1233, #1463, #1471, #1473, #1489, #1499 |
 | [`LineParser`](v4/line-parser.md): a parser which is fed lines and never blocks, replacing `InteractiveSeq` | interactive hosts, such as line editors and browser terminals | #294, #1100 |

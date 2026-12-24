@@ -23,6 +23,14 @@ differently. A change which lands in v3 first is not listed here; see
     parameter expansions no longer fail the parse; `interp` reports them
     when the expansion runs, like Bash. See
     [two-layer parsing](v4/two-layer-parsing.md).
+  - `Walk` no longer visits an `Assign` for the arguments of a declaration
+    without a value, such as `foo` in `local foo`, which are words; see
+    [`DeclClause`](v4/syntax-tree.md#declclause-letclause).
+  - `export` and `readonly` are a `DeclClause` when parsing POSIX as well,
+    rather than a simple command, so `interp` no longer splits the value of
+    `export a=$x`.
+  - `Walk` visits comments in source order, inside the node which spans them;
+    see [Comments](v4/syntax-tree.md#comments).
   - `Redirect.End` stops at a here-document's delimiter word; see
     [Here-documents](v4/syntax-tree.md#here-documents).
   - The interactive iterator [carries on](v4/line-parser.md) after a

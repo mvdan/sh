@@ -25,19 +25,24 @@ two costs:
 | may be missing | a pointer, nil when it is | `Assign.Array`, a `Subscript`, the `else` body of an `IfClause` |
 | a `Word` or `Lit` which may be missing | a value field, following `Pos`: the zero value means that there is none, and `IsValid` reports it | the value of an assignment, which `a=` lacks, `Redirect.Hdoc`, the file descriptor of a `Redirect` |
 | an element of a list | a value; a list is never missing, only empty, like `[]Comment` in v3 | `[]Word`, `[]AndOr`, `[]Assign`, `[]Redirect`, `[]CaseItem`, `[]ArrayElem`, `[]IfBranch`, `[]Lit` |
-| behind an interface | a pointer, as in v3, as only pointer types implement one; a literal in `Word.Parts` is a `*Lit`, each command is allocated on its own, and type switches read as they do today | `Command`, `WordPart`, `TestExpr`, `ArithmExpr`, `Node` |
+| behind an interface | a pointer, as in v3, as only pointer types implement one; a literal in `Word.Parts` is a `*Lit`, each command is allocated on its own, and type switches read as they do today | `Command`, `WordPart`, `TestExpr`, `ArithmExpr`, `DeclArg`, `ParamOp`, `Node` |
 
 - **The words of
   [two-layer parsing](two-layer-parsing.md#parsing-expansions-in-two-layers)**
   whose contents can be empty are `Word` fields which may be missing too.
+  Where an empty word and a missing one differ, as in `${a:1:}` and
+  `${a:1}`, the empty one is valid and holds an empty literal.
+- **A child which is exactly one of several nodes** is an interface whose
+  docs list them, such as `DeclArg`. Parts which are optional or can be
+  combined are fields.
 - **`Walk` and `Preorder`** pass the address of a value field or of a list
   element.
 - **A field is set unless its docs say "if any"**, whatever its kind, which
   is v3's rule too. A pointer field also says so by its type, so the docs
   and `schema.cue` are the only guide for `Pos`, `Word`, `Lit`, and
   interface fields. Most interface fields are never nil, like
-  `TestClause.X` and `FuncDef.Body`; `ParamExp.NestedParam` is the
-  exception.
+  `TestClause.X` and `FuncDef.Body`; `ParamExp.NestedParam` and
+  `ParamExp.Op` are the exceptions.
 
 The drafts in [Syntax tree](syntax-tree.md#syntax-tree) follow these rules,
 and so does an assignment. The `IsValid` methods land in v3 first, where

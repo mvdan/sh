@@ -105,11 +105,11 @@ most tools want.
 
 - Only the substring offset and length and indexed subscripts go to the
   second layer, as arithmetic.
-- Contents which match no form, such as `${a b}`, are kept as a single
-  word and fail when they run. `bash -n` accepts another dialect's syntax
-  too, such as Zsh's `${(%):-%x}`, a `LangError` in v3, and ksh's
-  `${.sh.file}`; whether those follow is an
-  [open question](#open-questions).
+- Contents which match no form, such as `${a b}`, are kept as a single word
+  in a [`BadSubst`](syntax-tree.md#paramexp) and fail when they run.
+  `bash -n` accepts another dialect's syntax too, such as Zsh's
+  `${(%):-%x}`, a `LangError` in v3, and ksh's `${.sh.file}`; whether those
+  follow is an [open question](#open-questions).
 - Zsh flags and modifiers stay literal text, as in v3.
 
 **Lexing rules.** Words in the first layer follow the rules of their
@@ -123,7 +123,9 @@ context:
 - Contents can be empty, as in `$(( ))`, which is `0`, `for ((;;))`, and
   `${a:-}`. Such words are the zero value, as per
   [Values rather than pointers](node-values.md#values-rather-than-pointers),
-  and positions come from the surrounding brackets.
+  and positions come from the surrounding brackets. The exception is the
+  empty length in `${a:1:}`, which is `0`, while `${a:1}` has none and
+  reaches the end of the value.
 
 ## What follows
 
@@ -211,8 +213,15 @@ x, err = parser.ArithmString("1+2 * 2") // from $(( $x * 2 )) with x='1+2'
   They cannot live in another package, as the printer calls them.
 - **`ArithmString` replaces v3's `Parser.Arithmetic`**, which `expand` and
   `interp` already use at run time on the values of variables. That one
-  accepts `$y` and quotes, which Bash rejects in expanded text, and
-  allocates node batches sized for a whole script on each call.
+  accepts `$y` and quotes, which Bash rejects in expanded text.
+- **The second layer has a scanner of its own**, shared by both methods,
+  rather than using the shell lexer, which takes three times as many
+  instructions to parse `5 + 1`.
+- **Numbers are checked while parsing**, as `$((0 && 08))` is an error in
+  Bash even though the `08` is never evaluated.
+- **`++` and `--`** only apply next to a name, like in Bash, which takes them
+  as two signs otherwise: `5--3` is `8`, and `--5` is `5`. After a name,
+  they are always postfix, so `i--3` is an error, as is `5--i`.
 - **An expression** is a `BinaryArithm`, `UnaryArithm`, `ParenArithm`,
   Zsh's `CallArithm`, a new `VarArithm` holding a name and its subscripts,
   or a `Word` for a number or for an operand holding expansions.
@@ -226,13 +235,19 @@ x, err = parser.ArithmString("1+2 * 2") // from $(( $x * 2 )) with x='1+2'
   otherwise wait for more input after `$((1+))`.
 - **[`Expander`](packages.md#expand)** evaluates a static word such as
   `$((i + 1))` from its cached tree without expanding anything, at the
-  cost of a map lookup. Any other word is expanded once and in full, and
-  the text is parsed via `ArithmString`, with a second, bounded cache
-  keyed by that text, which also serves the values of variables. In a
-  loop, `$(( $i + 1 ))` yields new text on each iteration and is parsed
-  each time, as in Bash. Both caches live outside the tree, so that
-  runners sharing a tree stay safe for concurrent use, and are shared by
-  an `Expander` and its clones for subshells.
+  cost of a map lookup. Any other word is expanded once and in full, into a
+  buffer which the `Expander` reuses, and the text is parsed via
+  `ArithmString` each time, as in Bash; see
+  [The cost of parsing at run time](#the-cost-of-parsing-at-run-time).
+- **The cache** lives outside the tree, so that runners sharing a tree stay
+  safe for concurrent use. It is bounded, as `eval` keeps making new nodes,
+  and each `Expander` has its own, including its clones for subshells, so it
+  needs no locking.
+- **Values expanded inside a subscript are escaped**, as Bash does with
+  characters like `[`, `]`, `$`, and quotes, and `ArithmString` keeps the
+  escapes in the subscript's word. Otherwise, with an associative array `A`
+  and `k='$(cmd)'`, `$(( A[$k] ))` would run `cmd` when the subscript is
+  expanded, and `k='x]y'` would end it early. Bash looks up both as they are.
 - **`typedjson`** only encodes the words.
 - **What a syntax error does** depends on where it is, as in Bash. In an
   expansion or a subscript, it abandons the rest of what Bash read as one
@@ -246,6 +261,37 @@ x, err = parser.ArithmString("1+2 * 2") // from $(( $x * 2 )) with x='1+2'
   | `f() { echo $((1+)); echo infunc; }; f; echo same` | skips the rest of `f` and `echo same` |
   | `{ echo $((1+))`, then `echo inbrace; }` on the next line | skips `echo inbrace` |
   | `((1+)); echo same`, `let '1+'; echo same`, or `[[ 1+ -eq 2 ]]; echo same` | runs `echo same`, with a status of 1 |
+
+### The cost of parsing at run time
+
+Instructions per iteration of a loop, with a prototype of the second layer
+on top of v3's nodes, and `GOGC=off`:
+
+| Body | v3 | Prototype | Bash 5.3 |
+| --- | --- | --- | --- |
+| `x=$((i + 1))` | 10.6k | 9.2k | 15.3k |
+| `x=$(( $i + 1 ))` | 11.0k | 11.8k | 17.8k |
+| `x=$(( ($i * 3 + $k) % 100 ))` | 14.2k | 16.2k | 23.4k |
+| a string, a `case`, one `$(( ))`, an `if [`, and a `${x%y}` | 101.6k | 103.0k | 69.6k |
+
+Without its own scanner, going through v3's `Parser.Arithmetic`, the second
+row takes 17.7k. In 1500 scripts of a Linux system, four in five `$(( ))` are
+static.
+
+**Rejected.**
+
+- **Evaluating the tree as written** when each expansion yields a number or a
+  name. The result is not the same: with `x=-3`, `$((2*1$x))` is `-1` in Bash
+  rather than `-4`, and `$((i-$x))` is an error rather than a subtraction. It
+  holds for expansions which are a whole operand and yield a name or an
+  unsigned decimal without leading zeros, which is not worth a second way to
+  evaluate.
+- **A cache keyed by the expanded text.** It costs 2 to 3% more per iteration
+  when the values change, which is the common case in a loop.
+- **Evaluating the text without a tree**, like Bash does. It is the fastest
+  for words with expansions, within 6% of v3 either way, but writes the
+  grammar a second time, as the printer and linters need the tree. It can
+  replace the tree inside `expand` later, without an API change.
 
 ## Subscripts as words
 
@@ -310,15 +356,18 @@ parser can do without backtracking:
   the word, blanks included. The word is a keyed element or an assignment
   only if `=` or `+=` follows the `]`, and otherwise an ordinary word.
   With subscripts as words, the bracketed text is a word either way, so
-  nothing is parsed twice.
+  nothing is parsed twice. This does not go for the arguments of a
+  declaration, where a blank ends the word in Bash and Zsh, so the printer
+  cannot add any to a subscript there.
 
-What the shells do with a `[` in those two places:
+What the shells do with a `[` in those places:
 
 | Script | Bash | mksh | Zsh | v3, parsing Bash |
 | --- | --- | --- | --- | --- |
 | `a=([3]=x)` | sets index 3 | one element, `[3]=x` | sets index 3 | as Bash |
 | `a=([1 + 1]=x)` | sets index 2 | three elements | error | as Bash |
 | `a[1 + 1]=x` | sets index 2 | sets index 2 | error | as Bash |
+| `typeset a[1 + 1]=x` | three words, all invalid names | sets index 2 | error | sets index 2 |
 | `a=( [1 + 1] )` | one element, `[1 + 1]` | three elements | error | parse error |
 | `a=([^_]*.txt)` | globs | globs | globs | parse error |
 
@@ -333,13 +382,8 @@ how deeply forks nest, as #686 proposes. Bash's rules need no fork.
 - **[Parsing expansions in two layers](#parsing-expansions-in-two-layers):**
   whether an expansion written in another dialect's syntax, such as Zsh's
   `${(%):-%x}` or ksh's `${.sh.file}` when parsing Bash, stays an error
-  in the first layer, or also becomes a word which fails when it runs
+  in the first layer, or also becomes a `BadSubst` which fails when it runs
   (#1471).
-- **[The second layer](#the-second-layer):** whether run-time parsing is
-  cheap enough for arithmetic holding expansions, which is common in
-  loops. Measure `$((i + 1))` and `$(( $i + 1 ))` in a long loop against
-  v3. If the second regresses, the tree as written can be evaluated when
-  each expansion yields a number or a name, where the result is the same.
 - **[Subscripts as words](#subscripts-as-words):** whether the second
   layer parses Zsh subscripts, with their flags and ranges, which would
   need nodes to replace `FlagsArithm`, or leaves them as words for

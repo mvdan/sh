@@ -178,16 +178,50 @@ for i := range script.List {
 - **Below the list level**, what held a `Stmt` holds a `Command`:
   `FuncDecl.Body`, `CoprocClause.Stmt`, and `TestDecl.Body`.
 - **Comments** stay in one position-sorted list on each `AndOr`, as on
-  `Stmt` today, and the printer already splits such a list by position. It
-  holds the comments:
-  - before the `AndOr`;
-  - after an operator, as in `a &&  # c`;
-  - inside the header of a compound command below the list level, as in
-    `a && for i in x  # c` with `do` on the next line;
-  - after its terminator.
+  `Stmt` today; see [Comments](#comments).
 
-  Per-node comment fields cannot cover the headers of every compound
-  command, and neither would one list on the file like `go/ast` has.
+### Comments
+
+A comment belongs to the innermost list element around it, or to the list
+itself if it comes after the last element. The elements which hold comments
+are `AndOr`, `ArrayElem`, and `CaseItem`; nothing below them has a comment
+field. The list of an `AndOr` holds the comments:
+
+- before the `AndOr`;
+- after an operator, as in `a &&  # c`;
+- inside the header of a compound command, such as before the `in` of a
+  `for` or `case`, or before `do`;
+- between `f()` and the body of the function;
+- inside `[[ ]]`;
+- after its terminator.
+
+Those inside a nested list, such as the body of a loop, a command
+substitution, or an array, belong to that list instead.
+
+- **The printer** splits the list by position, and holds each comment until
+  the tokens before it are printed. Otherwise the comment in
+  `for i in $(foo)  # c` could end up inside the `$( )`. v3 only splits the
+  list in some places, and relies on the operands of a `BinaryCmd` holding
+  comments of their own.
+- **`Walk` visits comments in source order**, each within the innermost node
+  which spans it, so that a tool learns what a comment belongs to. In
+  `[[ a == b  # c` with `&& d ]]` on the next line, that is the `BinaryTest`
+  of the `&&`. Skipping a node also skips the comments inside it. This
+  changes the node under which v3 visits some comments, so it waits for v4.
+
+**Rejected.**
+
+- **A list on `TestClause`**, for the comments inside `[[ ]]`. The headers
+  of the other compound commands need the same, so every one of them would
+  get a field, next to that of `AndOr`.
+- **Lists on the test nodes.** There are seven places for a comment around
+  their tokens, and an operand is a `Word`, which has nowhere to put one.
+- **Flattening the `&&` and `||` of `[[ ]]`** like those of an `AndOr`. `&&`
+  binds tighter than `||` there, unlike in a list: `[[ x || x && "" ]]`
+  succeeds, while `true || true && false` fails.
+- **The comments of arrays and `case` items on the `AndOr`.** Tools sort,
+  move, and delete those elements, and a comment should go with its element.
+- **One list on the file**, like `go/ast` has, for the same reason.
 
 ### Pipelines
 
@@ -377,10 +411,14 @@ a prefix rather than a command, so such a clause only appears directly in an
 - **Arguments.** `DeclClause.Args` is a list of `Assign`. Options like
   `-x`, quoted words like `"b=1"`, and expansions like `$c` all become
   naked assignments with no name, and an argument like `a-b=1` is an
-  invalid name (#1472). Bash keeps them all as words, and only flags
-  unquoted `name=value` words as assignments. Make the field a list of
-  either words or assignments, and drop `Assign.Naked`, which only exists
-  for this.
+  invalid name (#1472). Bash keeps them all as words, and only flags those
+  written as assignments, with an unquoted name, an optional subscript, and
+  `=` or `+=`. Make the field a list of `DeclArg`, drafted below, and drop
+  `Assign.Naked`, which only exists for this.
+- **POSIX's `export` and `readonly`** are a `DeclClause` when parsing POSIX
+  too, which has neither `declare` nor arrays. v3 makes them a `CallExpr`,
+  so with `x='k v=1'`, `export a=$x` sets `a` to `k`, where `bash --posix`
+  and dash set the whole value.
 - **Prefix assignments and redirections.** Both are commands which take
   them like simple commands do, as in `a=1 let b=(1+2)` and
   `>f declare x`. v3 has `DeclClause.Assigns` only, and makes `a=1 let x`
@@ -389,9 +427,50 @@ a prefix rather than a command, so such a clause only appears directly in an
   between the arguments, as in `declare >f x=1`. After such a redirection,
   Bash takes an array as a syntax error, as in `declare >f x=(1 2)`.
 
-**Rejected.** Merging both into `SimpleCmd`, as Bash's own tree does with
-flags on its words. The arguments of every simple command would become a
-list of words or assignments.
+```go
+// DeclArg is an argument of a [DeclClause]: a [*Word] or an [*Assign].
+//
+// It is an [*Assign] when written as an assignment, with an unquoted name,
+// an optional subscript, and "=" or "+=". The shell does not split its value
+// into fields nor expand globs in it.
+//
+// Anything else is a [*Word], which expands like those of a [SimpleCmd]:
+// options like -x, names without a value like foo, and words such as
+// "foo=bar", $foo, or a-b=c. The shell reads the resulting fields as options,
+// names, or assignments when it runs the declaration.
+type DeclArg interface {
+	Node
+	declArgNode()
+}
+```
+
+What Bash does with each kind of argument, with `x='k v=1'` and `n=a`:
+
+| Script | Bash | v4 |
+| --- | --- | --- |
+| `declare a=$x`, `declare a+=$x`, `declare a[1]=$x` | keeps the value whole | `*Assign` |
+| `declare a=(1 2)` | sets the array | `*Assign` |
+| `declare "a"=$x`, `declare $n=$x` | splits the word, setting `a` and `v` | `*Word` |
+| `declare "a=$x"` | one field, assigned when it runs | `*Word` |
+| `declare a`, `declare a[1]` | declares `a` | `*Word` |
+| `declare a-b=1` | fails when it runs | `*Word` |
+| `declare "a"=(1 2)` | syntax error | syntax error |
+
+A tool which looks for declared names takes `Assign.Name`, and any word
+whose `Lit` is a `ValidName`, as v3's parser does to name a naked assignment.
+
+**Rejected.**
+
+- **Merging both into `SimpleCmd`**, as Bash's own tree does with flags on
+  its words. The arguments of every simple command would become a list of
+  words or assignments.
+- **A struct with room for a `Word` and an `*Assign`.** A tree could set both
+  or neither. It would save an allocation per word, but one per argument is
+  about 1% of those which v3 makes to parse the scripts of a Linux system.
+- **An `Assign` which can hold a whole word**, as in v3. Every reader of an
+  assignment has to rule that case out.
+- **A type for a plain name**, as in `declare foo`. Shells do not tell it from
+  `declare "foo"`.
 
 ### `File`
 
@@ -509,14 +588,115 @@ IfClause
   the operands, as Zsh combines the two in `${#name:#pattern}` (#1495).
 - **Its subscripts** are in
   [Subscripts as words](two-layer-parsing.md#subscripts-as-words).
-- **Its operands sit behind a pointer** which a plain `$a` or `${a}`
-  leaves nil. Only one of `Modifiers`, `Slice`, `Repl`, `Exp`, and `Names`
-  can be set, and the flat structure takes up space: at 160 bytes each,
-  `ParamExp` nodes are a fifth of the node bytes in the scripts of
-  `syntax/testdata/bench`, and seven in eight of them are plain.
+- **Its operator and operands join into one field**, `Op`, which a plain `$a`
+  or `${a}` leaves nil. It replaces `Modifiers`, `Slice`, `Repl`, `Exp`, and
+  `Names`, of which only one can be set. The flat structure also takes up
+  space: at 160 bytes each, `ParamExp` nodes are a fifth of the node bytes in
+  the scripts of `syntax/testdata/bench`, and nine in ten of them have no
+  operator.
+- **Contents which match no form**, such as `${a b}`, are a node of their own,
+  `BadSubst`, after the "bad substitution" error of the shells. Code which
+  reads a `ParamExp` then never has to check whether it is a valid one.
 
-Whether the operands also join into one field or type is an
-[open question](#open-questions).
+As a draft:
+
+```go
+type ParamExp struct {
+	Dollar, Rbrace Pos
+
+	Short bool // $a instead of ${a}
+	Flags Lit  // ${(flags)a} with [Zsh], if any
+
+	Prefix    ParamPrefix // ${!a}, ${#a}, ${%a}, or ${+a}, if any
+	PrefixPos Pos
+
+	Split, GlobSubst, RcExpand OptState
+
+	Param       Lit         // if any; see NestedParam
+	NestedParam WordPart    // ${${a}} or ${$(cmd)} with [Zsh], if any
+	Subscripts  []Subscript // ${a[i]}, or ${a[i][j]} with [Zsh]
+
+	Op ParamOp // if any
+}
+
+// ParamOp is the operator after the parameter in a [ParamExp], along with
+// its operands. An expansion has at most one.
+//
+// These are [*WordOp], [*Substr], [*PatSubst], [*NamesOp], and [*Modifiers].
+type ParamOp interface {
+	Node
+	paramOpNode()
+}
+
+// WordOp is an operator followed by a single word,
+// such as ${a:-word}, ${a#pattern}, ${a^^}, or ${a@Q}.
+type WordOp struct {
+	OpPos Pos
+	Op    ParExpOperator
+	Word  Word // if any; ${a:-} has none
+}
+
+// Substr is a substring expansion like ${a:offset:length}.
+type Substr struct {
+	OpPos  Pos
+	Offset Word // if any; ${a::length} has none, which means 0
+
+	// Length is unset for ${a:offset}, which reaches the end of the value.
+	// In ${a:offset:}, where it means 0, it is a word with an empty literal.
+	Length Word
+
+	Modifiers []Lit // ${a:offset:length:u} with [Zsh]
+}
+
+// PatSubst is a pattern substitution like ${a/pattern/string}.
+type PatSubst struct {
+	OpPos Pos
+	Op    PatSubstOperator // / or //
+	Orig  Word             // if any, including a leading # or % anchor
+	With  Word             // if any; ${a/x} and ${a/x/} mean the same
+}
+
+// NamesOp is the operator in ${!prefix*} and ${!prefix@}.
+// The "!" is in [ParamExp.Prefix], as in any other expansion.
+type NamesOp struct {
+	OpPos Pos
+	Op    ParNamesOperator
+}
+
+// Modifiers is a list of modifiers like ${a:h:t}, with [Zsh].
+type Modifiers struct {
+	List []Lit // never empty, and without the colons
+}
+
+// BadSubst is a ${ } whose contents match no form of [ParamExp],
+// such as ${a b}. Shells only fail when they expand it.
+type BadSubst struct { // a WordPart
+	Dollar, Rbrace Pos
+	Word           Word
+}
+```
+
+- **Modifiers after a substring** are the only case where Zsh takes the
+  operands of two forms: with `a=abcabc`, `${a:1:2:u}` gives `BC`. They are
+  part of `Substr`.
+- **An anchor stays in the pattern**, as Bash also finds one which comes from
+  an expansion: with `q='#ab'`, `${a/$q/X}` gives `Xcabc`.
+- **Operators which v3 rejects**, such as mksh's `${a@/b/X}` and Zsh's
+  `${a:/b/X}`, `${a::=b}`, and `${a:^b}`, can be added to the enumerations
+  later.
+
+**Rejected.**
+
+- **One struct for all forms**, with an operator and fields for up to two
+  words and the modifiers. It saves eight bytes per `ParamExp`, but what each
+  word means, and whether it is arithmetic, depends on the operator, and it
+  can hold a replacement for `:-`.
+- **The same struct with a field per operand.** Only some can be set at a
+  time, as in v3.
+- **An operator with a list of words.** What each means depends on its index
+  too, and the list is another allocation.
+- **The v3 fields**, inline or behind one pointer. Code which misses one of
+  them takes the expansion for a plain one.
 
 ### `Redirect`
 
@@ -549,8 +729,8 @@ Give it two lists with the braces' positions instead.
   words.
 - **Missing positions are recorded**, where tools need to point at them:
   the parentheses of `FuncDef`, the `|` of a `CaseItem`, the `;`
-  separators of an `ArithmFor`, `-p` after `time`, and the operators of
-  `ParamExp`, `Substr`, and `PatSubst`.
+  separators of an `ArithmFor`, `-p` after `time`, and the prefix and
+  operator of a `ParamExp`.
 - **`Pos` exposes `Offset`, `Line`, and `Col` as `int64`** rather than
   `uint`, so that the internal bit packing can change later and `NewPos`
   can report overflows to the caller. A plain `int` like in `go/token` is
@@ -599,6 +779,7 @@ Bash's own source. Keep names short.
 | `TestDecl` | `BatsTest` | Bats `@test` |
 | `Slice` | `Substr` | Bash "substring expansion" |
 | `Replace` | `PatSubst` | Bash "pattern substitution" |
+| `Expansion` | `WordOp` | Bash's `${parameter:-word}` |
 
 The other names are already shell terms in a short form, and stay:
 
@@ -640,21 +821,11 @@ Elsewhere in the tree:
 
 ## Open questions
 
-- **[`ParamExp`](#paramexp):** whether its operands join into one field or
-  type, which has to cover Zsh modifiers and `${!prefix*}`.
 - **[`Body`](#body):** whether the printer adds the `fi` or rejects the
   tree, for a brace-form `if` which has none and is followed by a
   redirection, `|`, or `&&`.
 - **[`Body`](#body):** whether `Body` is the right name.
-- **[`DeclClause`, `LetClause`](#declclause-letclause):** how
-  `DeclClause.Args` holds either a word or an assignment: an interface,
-  which allocates each argument, or an element with room for both.
-- **[AND-OR lists](#and-or-lists):** where the comments inside `[[ ]]` are
-  kept. v3 cannot keep one in place right before a `&&` which starts a line
-  (#1019), and the comments of an `AndOr` do not cover it.
 - **[Names in shell terms](#names-in-shell-terms):** what `ArithmExpr` is
   renamed to. It differs from the `ArithmExp` node by one letter, and the
   obvious `Arithm` is the name of the method drafted in
   [The second layer](two-layer-parsing.md#the-second-layer).
-- **[Names in shell terms](#names-in-shell-terms):** what `Expansion` is
-  renamed to, which should come from the Bash manual too.
