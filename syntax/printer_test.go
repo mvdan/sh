@@ -1169,11 +1169,8 @@ var printTables = []printTable{
 			"for i #a\n\tin 1; do #b\nx\ndone",
 			"for i in \\\n\t1; do #a\n\t#b\n\tx\ndone",
 		},
-		// A comment after the words moves into a command substitution.
-		{
-			"for i in $(\n\tfoo\n) # c\ndo bar; done",
-			"for i in $(\n\n\t# c\n\tfoo\n)\ndo bar; done",
-		},
+		// A comment after the words stays out of a command substitution.
+		samePrint("for i in $(\n\tfoo\n) # c\ndo bar; done"),
 		{
 			"foo() # inline\n{\n\tbar\n}",
 			"foo() { # inline\n\tbar\n}",
@@ -1357,8 +1354,7 @@ var printTables = []printTable{
 		{"repeat 3\n\n\nfoo", "repeat 3; do foo; done"},
 		{"repeat 3 # c\n\nfoo", "repeat 3; do # c\n\tfoo\ndone"},
 		{"repeat 3\n# c", "repeat 3; do; done\n# c"},
-		// The comment moves into the command substitution.
-		{"repeat $(\n\tfoo\n) # c\ndo bar; done", "repeat $(\n\n\t# c\n\tfoo\n)\ndo bar; done"},
+		samePrint("repeat $(\n\tfoo\n) # c\ndo bar; done"),
 		{"{ repeat 3\n# c\n}", "{\n\trepeat 3; do; done\n\t# c\n}"},
 		{"for i (a b) foo", "for i (a b); do foo; done"},
 		{"for i (a b) # c\nfoo", "for i (a b); do # c\n\tfoo\ndone"},

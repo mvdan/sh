@@ -723,13 +723,16 @@ func (p *Printer) flushHeredocs() {
 	p.mustNewline = true
 }
 
-// holdHeredocs calls f to print a substitution, holding back the pending
-// heredocs as its newlines cannot start their bodies, as in
-// `cat <<EOF | tee $(a; b)`.
-func (p *Printer) holdHeredocs(f func()) {
+// holdPending calls f to print a substitution closed at right, holding back
+// the pending heredocs as its newlines cannot start their bodies, as in
+// `cat <<EOF | tee $(a; b)`, and the pending comments which come after it.
+func (p *Printer) holdPending(right Pos, f func()) {
 	outer, outerSubst := p.pendingHdocs, p.inSubst
 	p.pendingHdocs, p.inSubst = nil, true
+	var after []Comment
+	p.pendingComments, after = splitComments(p.pendingComments, right)
 	f()
+	p.pendingComments = append(p.pendingComments, after...)
 	p.pendingHdocs, p.inSubst = append(outer, p.pendingHdocs...), outerSubst
 }
 
@@ -1019,7 +1022,7 @@ func (p *Printer) wordPart(wp, next WordPart) {
 		p.dblQuoted(wp)
 	case *CmdSubst:
 		p.advanceLine(wp.Pos().Line())
-		p.holdHeredocs(func() { p.cmdSubst(wp) })
+		p.holdPending(wp.Right, func() { p.cmdSubst(wp) })
 	case *ParamExp:
 		litCont := ";"
 		if nextLit, ok := next.(*Lit); ok && nextLit.Value != "" {
@@ -1055,7 +1058,7 @@ func (p *Printer) wordPart(wp, next WordPart) {
 	case *ProcSubst:
 		p.w.WriteString(wp.Op.String())
 		p.wantSpace = spaceNotRequired
-		p.holdHeredocs(func() {
+		p.holdPending(wp.Rparen, func() {
 			p.nestedStmts(wp.Stmts, wp.Last, wp.Rparen)
 			if !p.rightParenNewline(wp.Rparen) {
 				p.semiAfterLoneKeyword(wp.Stmts)
