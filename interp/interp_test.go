@@ -3094,6 +3094,7 @@ var runTests = []runTestGroup{
 			"[[ a && '' ]]",
 			"exit status 1",
 		},
+		{"x=0; [[ a == b && $((x++)) ]]; [[ a == a || $((x++)) ]]; echo $x", "2\n #IGNORE bash skips both"},
 		{
 			"[[ a || '' ]]",
 			"",
