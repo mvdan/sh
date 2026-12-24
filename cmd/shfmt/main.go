@@ -474,12 +474,15 @@ func ecFind(path string, langs []string) (editorconfig.Section, error) {
 	if err != nil {
 		return props, err
 	}
+	addNewerProps(&props)
 	fallback, err := fallbackEditorConfig()
 	if fallback == nil || err != nil {
 		return props, err
 	}
 	// The fallback file's patterns have no slashes, so they only match base names.
-	props.Add(fallback.Filter(filepath.Base(abs), langs, ecQuery.RegexpCache).Properties...)
+	fallbackProps := fallback.Filter(filepath.Base(abs), langs, ecQuery.RegexpCache)
+	addNewerProps(&fallbackProps)
+	props.Add(fallbackProps.Properties...)
 	return props, nil
 }
 
@@ -487,7 +490,7 @@ func propsOptions(lang syntax.LangVariant, props editorconfig.Section) (_ syntax
 	// If language_dialect is set to a valid string, it will take precedence.
 	// Just like when it is unset, "auto" keeps the detected language.
 	propLang := syntax.LangAuto
-	propLang.Set(propGet(props, "language_dialect", "shell_variant"))
+	propLang.Set(props.Get("language_dialect"))
 	if propLang != syntax.LangAuto {
 		lang, validLang = propLang, true
 	}
@@ -503,7 +506,7 @@ func propsOptions(lang syntax.LangVariant, props editorconfig.Section) (_ syntax
 	syntax.Indent(size)(printer)
 
 	syntax.BinaryNextLine(props.Get("binary_next_line") == "true")(printer)
-	syntax.SwitchCaseIndent(propGet(props, "case_indent", "switch_case_indent") == "true")(printer)
+	syntax.SwitchCaseIndent(props.Get("case_indent") == "true")(printer)
 	syntax.SpaceRedirects(props.Get("space_redirects") == "true")(printer)
 	syntax.KeepPadding(props.Get("keep_padding") == "true")(printer)
 	syntax.FunctionNextLine(props.Get("function_next_line") == "true")(printer)
@@ -518,16 +521,17 @@ func propsOptions(lang syntax.LangVariant, props editorconfig.Section) (_ syntax
 	return lang, validLang
 }
 
-// propGet returns the value of the first property which is set.
-// The first name is the one matching the command line flag,
-// and the rest are older spellings which remain supported.
-func propGet(props editorconfig.Section, names ...string) string {
-	for _, name := range names {
-		if prop := props.Lookup(name); prop != nil {
-			return prop.Value
+// addNewerProps sets properties named after their command line flags
+// from their older spellings, which remain supported, if not already set.
+func addNewerProps(props *editorconfig.Section) {
+	for _, names := range [][2]string{
+		{"shell_variant", "language_dialect"},
+		{"switch_case_indent", "case_indent"},
+	} {
+		if prop := props.Lookup(names[0]); prop != nil {
+			props.Add(editorconfig.Property{Name: names[1], Value: prop.Value})
 		}
 	}
-	return ""
 }
 
 func formatPath(path string, checkShebang, obeyIgnore bool) error {

@@ -21,9 +21,10 @@ exec shfmt -l project
 ! stdout .
 ! stderr .
 
-# The older spellings of properties should take precedence in the same way.
-! exec shfmt -l spellings
-stderr 'arrays are a .* feature; tried parsing as posix'
+# The older spellings of properties take precedence in the same way.
+exec shfmt -l spellings
+! stdout .
+! stderr .
 
 # Within the fallback file itself, the newer spellings take precedence.
 exec shfmt -l bothspellings
