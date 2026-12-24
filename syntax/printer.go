@@ -345,7 +345,11 @@ type Printer struct {
 	cols      colCounter // used for [KeepPadding]
 
 	printerOptions
+	printerState
+}
 
+// printerState holds the state which [Printer.reset] clears for each node printed.
+type printerState struct {
 	wantSpace wantSpaceState // whether space is required or has been written
 
 	wantNewline bool // newline is wanted for pretty-printing; ignored by singleLine
@@ -403,24 +407,15 @@ type Printer struct {
 }
 
 func (p *Printer) reset() {
-	p.wantSpace = spaceWritten
-	p.wantNewline, p.mustNewline = false, false
-	p.wroteSemi = false
-	p.pendingComments = p.pendingComments[:0]
+	p.printerState = printerState{
+		wantSpace: spaceWritten,
+		firstLine: !p.minify, // minification uses its own newline logic
 
-	// minification uses its own newline logic
-	p.firstLine = !p.minify
-	p.line = 0
-
-	p.lastLevel, p.level = 0, 0
-	p.levelIncs = p.levelIncs[:0]
-	p.alignOffset = 0
-	p.nestedBinary = false
-	p.keepParamBraces = false
-	p.escapeArithmNewlines = false
-	p.letArithm = false
-	p.pendingHdocs = p.pendingHdocs[:0]
-	p.inSubst = false
+		// Reuse the allocated memory.
+		pendingComments: p.pendingComments[:0],
+		levelIncs:       p.levelIncs[:0],
+		pendingHdocs:    p.pendingHdocs[:0],
+	}
 }
 
 func (p *Printer) spaces(n uint) {
@@ -687,7 +682,7 @@ func (p *Printer) flushHeredocs() {
 				tabsPrinter := &Printer{
 					w:              &extra,
 					printerOptions: p.printerOptions,
-					line:           r.Hdoc.Pos().Line(),
+					printerState:   printerState{line: r.Hdoc.Pos().Line()},
 				}
 				tabsPrinter.hdocBody(r)
 			}
