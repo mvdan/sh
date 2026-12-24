@@ -1400,21 +1400,16 @@ func (e *expander) sliceElems(pe *syntax.ParamExp, elems []string, indexes []int
 		if err != nil {
 			return nil, err
 		}
-		if len(indexes) > 0 {
-			// Sparse arrays slice by index: a negative offset counts
-			// from one past the maximum index, and the result begins
-			// with the first element whose index is at least the offset.
-			if offset < 0 {
-				offset += indexes[len(indexes)-1] + 1
-				if offset < 0 {
-					offset = indexes[len(indexes)-1] + 1
-				}
-			}
-			pos, _ := slices.BinarySearch(indexes, offset)
-			elems = elems[pos:]
-		} else {
-			elems = elems[slicePos(offset, len(elems)):]
+		// Arrays slice by index: a negative offset counts from one past
+		// the maximum index, and the result begins with the first element
+		// whose index is at least the offset.
+		if offset < 0 || indexes == nil {
+			offset = slicePos(offset, internal.IndexedMax(elems, indexes)+1)
 		}
+		if indexes != nil {
+			offset, _ = slices.BinarySearch(indexes, offset)
+		}
+		elems = elems[offset:]
 	}
 	if pe.Slice.Length != nil {
 		length, err := e.arithmExp(pe.Slice.Length)

@@ -7129,6 +7129,8 @@ var runTests64bit = []runTest{
 	{"printf %i,%u -3 -3", "-3,18446744073709551613"},
 	{"printf %o -3", "1777777777777777777775"},
 	{"printf %x -3", "fffffffffffffffd"},
+	// The array's size, one past the maximum index, overflows.
+	{"a[0]=x; a[9223372036854775807]=y; echo \"${a[@]:1}\"", "y\n"},
 }
 
 func init() {
