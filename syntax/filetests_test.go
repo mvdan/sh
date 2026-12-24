@@ -10784,6 +10784,24 @@ var fileTestsTest = []fileTestCase{
 		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
+		[]string{"[[ a =~ #c\nb ]]"},
+		langErr("2:1: not a valid test operator: `b`", LangBash|LangZsh),
+		langErr("1:6: regex tests are a bash/zsh feature; tried parsing as LANG", LangMirBSDKorn),
+		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		flipConfirm(LangZsh, "zsh allows newlines and comments before the regex"),
+	),
+	fileTest(
+		[]string{"[[ a =~ #c ]]"},
+		langFile(&TestClause{X: &BinaryTest{
+			Op: TsReMatch,
+			X:  litWord("a"),
+			Y:  litWord("#c"),
+		}}, LangBash|LangZsh),
+		langErr("1:6: regex tests are a bash/zsh feature; tried parsing as LANG", LangMirBSDKorn),
+		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		flipConfirm(LangBash|LangZsh, "bash and zsh read a comment"),
+	),
+	fileTest(
 		[]string{"[[ a <#c\nb ]]"},
 		printsAs("[[ a < #c\n\tb ]]"),
 		langFile(&TestClause{X: &BinaryTest{
