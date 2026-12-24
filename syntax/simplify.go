@@ -93,20 +93,15 @@ func (s *simplifier) visit(node Node) {
 		if node.Slice == nil {
 			break
 		}
-		node.Slice.Offset = s.removeParensArithm(node.Slice.Offset)
-		node.Slice.Offset = s.inlineSimpleParams(node.Slice.Offset)
-		node.Slice.Length = s.removeParensArithm(node.Slice.Length)
-		node.Slice.Length = s.inlineSimpleParams(node.Slice.Length)
+		node.Slice.Offset = s.simplifyArithm(node.Slice.Offset)
+		node.Slice.Length = s.simplifyArithm(node.Slice.Length)
 	case *ArithmExp:
-		node.X = s.removeParensArithm(node.X)
-		node.X = s.inlineSimpleParams(node.X)
+		node.X = s.simplifyArithm(node.X)
 	case *ArithmCmd:
-		node.X = s.removeParensArithm(node.X)
-		node.X = s.inlineSimpleParams(node.X)
+		node.X = s.simplifyArithm(node.X)
 	case *ParenArithm:
 		if !s.inIndex[node] {
-			node.X = s.removeParensArithm(node.X)
-			node.X = s.inlineSimpleParams(node.X)
+			node.X = s.simplifyArithm(node.X)
 		}
 	case *BinaryArithm:
 		if !s.inIndex[node] {
@@ -191,11 +186,13 @@ parts:
 	return wps
 }
 
-func (s *simplifier) removeParensArithm(x ArithmExpr) ArithmExpr {
+// simplifyArithm removes any parentheses around x and then inlines it
+// if it is a simple parameter expansion.
+func (s *simplifier) simplifyArithm(x ArithmExpr) ArithmExpr {
 	for {
 		par, _ := x.(*ParenArithm)
 		if par == nil {
-			return x
+			return s.inlineSimpleParams(x)
 		}
 		s.modified = true
 		x = par.X
