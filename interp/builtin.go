@@ -279,16 +279,11 @@ dispatch:
 		r.updateExpandOpts()
 	case "shift":
 		n := 1
-		switch len(args) {
-		case 0:
-		case 1:
-			if n2, err := strconv.Atoi(args[0]); err == nil {
-				n = n2
-				break
+		if len(args) > 0 {
+			var err error
+			if n, err = strconv.Atoi(args[0]); err != nil || len(args) > 1 {
+				return failf(2, "usage: shift [n]\n")
 			}
-			fallthrough
-		default:
-			return failf(2, "usage: shift [n]\n")
 		}
 		if n < 0 {
 			return failf(1, "shift: %d: shift count out of range\n", n)
@@ -878,17 +873,7 @@ dispatch:
 			// field splitting, only discarding backslash escapes unless raw.
 			val := string(line)
 			if !raw {
-				var sb strings.Builder
-				esc := false
-				for i := range len(val) {
-					if val[i] == '\\' && !esc {
-						esc = true
-						continue
-					}
-					sb.WriteByte(val[i])
-					esc = false
-				}
-				val = sb.String()
+				val = internal.UnescapeMeta(val)
 			}
 			values = []string{val}
 		} else {
@@ -1090,7 +1075,7 @@ dispatch:
 
 	case "trap":
 		fp := flagParser{remaining: args}
-		callback := "-"
+		callback := ""
 		for fp.more() {
 			switch flag := fp.flag(); flag {
 			case "-l", "-p":
@@ -1115,13 +1100,12 @@ dispatch:
 		case 1:
 			// assume it's a signal, the default will be restored
 		default:
-			callback = args[0]
+			// For now, treat both empty and - the same since ERR and EXIT have no
+			// default callback.
+			if args[0] != "-" {
+				callback = args[0]
+			}
 			args = args[1:]
-		}
-		// For now, treat both empty and - the same since ERR and EXIT have no
-		// default callback.
-		if callback == "-" {
-			callback = ""
 		}
 		for _, arg := range args {
 			switch strings.ToUpper(arg) {
@@ -1481,7 +1465,7 @@ type getopts struct {
 }
 
 func (g *getopts) next(optstr string, args []string) (opt rune, optarg string, done bool) {
-	if len(args) == 0 || g.argidx >= len(args) {
+	if g.argidx >= len(args) {
 		return '?', "", true
 	}
 	arg := []rune(args[g.argidx])
@@ -1496,38 +1480,28 @@ func (g *getopts) next(optstr string, args []string) (opt rune, optarg string, d
 	}
 	opt = opts[g.runeidx]
 
+	rest := opts[g.runeidx+1:]
 	i := strings.IndexRune(optstr, opt)
-	if i >= 0 && i+1 < len(optstr) && optstr[i+1] == ':' {
-		// the option requires an argument
-		if g.runeidx+1 < len(opts) {
-			// attached to the option in the same word, like -bval
-			optarg = string(opts[g.runeidx+1:])
-		} else if g.argidx+1 < len(args) {
-			// the word that follows
-			optarg = args[g.argidx+1]
-			g.argidx++
-		} else {
-			// missing argument
-			g.argidx++
-			g.runeidx = 0
-			return ':', string(opt), false
-		}
-		g.argidx++
-		g.runeidx = 0
-		return opt, optarg, false
-	}
-
-	if g.runeidx+1 < len(opts) {
+	needsArg := i >= 0 && i+1 < len(optstr) && optstr[i+1] == ':'
+	if len(rest) > 0 && !needsArg {
 		g.runeidx++
 	} else {
 		g.argidx++
 		g.runeidx = 0
 	}
-	if i < 0 {
-		// invalid option
+	switch {
+	case i < 0: // invalid option
 		return '?', string(opt), false
+	case !needsArg:
+		return opt, "", false
+	case len(rest) > 0: // attached to the option in the same word, like -bval
+		return opt, string(rest), false
+	case g.argidx >= len(args): // missing argument
+		return ':', string(opt), false
 	}
-	return opt, "", false
+	optarg = args[g.argidx] // the word that follows
+	g.argidx++
+	return opt, optarg, false
 }
 
 // optStatusText returns a shell option's status text display
