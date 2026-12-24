@@ -92,6 +92,17 @@ var simplifyTests = [...]simplifyTest{
 	},
 	{"[[ a ]] && # 1\n\t[[ b ]] || c", "[[ a && # 1\n\tb ]] || c"},
 	{"[[ (a) # 1\n]] || [[ b ]]", "[[ a || # 1\n\tb ]]"},
+	// Bash and mksh reject a newline after a lone word, which a comment needs,
+	// so they reject the output of each of these.
+	{"[[ (a) # 1\n]]", "[[ a # 1\n]]"},
+	{"[[ (a) # 1\n]] | b", "[[ a # 1\n]] | b"},
+	{"[[ ((a)) # 1\n]]", "[[ a # 1\n]]"},
+	{"[[ (b && a) # 1\n]]", "[[ b && a # 1\n]]"},
+	{"[[ ! ( (a) # 1\n) ]]", "[[ ! (a # 1\n\t) ]]"},
+	{"[[ b ]] || [[ (a) # 1\n]]", "[[ b || a # 1\n]]"},
+	{"[[ (a) ]] # 1", "[[ a ]] # 1"},
+	{"[[ (-n a) # 1\n]]", "[[ -n a # 1\n]]"},
+	{"[[ ( # 1\n\ta) ]]", "[[ # 1\n\ta ]]"},
 	// The second clause reads the exit status of the first.
 	noSimple("[[ a ]] || [[ $? -eq 1 ]]"),
 	noSimple("[[ a ]] || [[ $(echo $?) == 1 ]]"),
