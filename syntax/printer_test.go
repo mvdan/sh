@@ -1392,8 +1392,9 @@ var printTables = []printTable{
 		samePrint("echo ${a[(ws:\t:)1]} ${a[(ws:\v:)1]}"),
 		samePrint("function a\vb { :; }"),
 		// Only zsh allows comments around these operators.
-		{"[[ a # c\n\t== b ]]", "[[ a == b ]] # c"},
-		{"[[ a == # c\n\tb ]]", "[[ a == b ]] # c"},
+		samePrint("[[ a # c\n\t== b ]]"),
+		samePrint("[[ a == # c\n\tb ]]"),
+		samePrint("[[ a == # c1\n\t# c2\n\tb     # c3\n\t&& -n # c4\n\tc     # c5\n]]"),
 	}},
 	{name: "ZshMinify", lang: LangZsh, opts: []PrinterOption{Minify(true)}, cases: []printCase{
 		{"if a & then; elif b & then; else; fi", "if a&then;elif b&then;else;fi"},

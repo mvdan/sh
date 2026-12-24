@@ -1589,21 +1589,14 @@ func (p *Printer) testExprSameLine(expr TestExpr, coms *[]Comment) {
 			p.wantSpace = spaceRequired
 			p.testExpr(expr.Y, coms)
 		default:
-			p.space()
-			p.w.WriteString(expr.Op.String())
-			p.space()
-			p.testExprSameLine(expr.Y, coms)
+			// Only zsh allows comments around these operators.
+			p.heldBreak(expr.OpPos, coms)
+			p.spacedString(expr.Op.String(), Pos{})
+			p.testOperand(expr.Y, coms)
 		}
 	case *UnaryTest:
 		p.w.WriteString(expr.Op.String())
-		// Keep a comment after "!" in place.
-		p.wantSpace = spaceRequired
-		if p.heldBreak(expr.X.Pos(), coms) {
-			p.spacePad(expr.X.Pos())
-		} else {
-			p.space()
-		}
-		p.testExprSameLine(expr.X, coms)
+		p.testOperand(expr.X, coms)
 	case *ParenTest:
 		p.w.WriteByte('(')
 		if startsWithLparen(expr.X) {
@@ -1618,6 +1611,18 @@ func (p *Printer) testExprSameLine(expr TestExpr, coms *[]Comment) {
 		p.wantSpace = spaceRequired
 	}
 	p.advanceLine(expr.End().Line())
+}
+
+// testOperand prints the operand after a test operator,
+// keeping any comments between the two in place.
+func (p *Printer) testOperand(expr TestExpr, coms *[]Comment) {
+	p.wantSpace = spaceRequired
+	if p.heldBreak(expr.Pos(), coms) {
+		p.spacePad(expr.Pos())
+	} else {
+		p.space()
+	}
+	p.testExprSameLine(expr, coms)
 }
 
 // endsWithLoneWord reports whether x ends with a word without an operator,

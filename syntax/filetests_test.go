@@ -10785,7 +10785,7 @@ var fileTestsTest = []fileTestCase{
 	),
 	fileTest(
 		[]string{"[[ a <#c\nb ]]"},
-		printsAs("[[ a < b ]] #c"),
+		printsAs("[[ a < #c\n\tb ]]"),
 		langFile(&TestClause{X: &BinaryTest{
 			Op: TsBefore,
 			X:  litWord("a"),
