@@ -545,11 +545,9 @@ func (r *Runner) releaseHolds(n int) {
 	r.holds = slices.Delete(r.holds, n, len(r.holds))
 }
 
-// inheritedHolds returns the holds a subshell inherits, including exec's.
+// inheritedHolds returns the holds a subshell inherits, including exec's,
+// as a new list, since the parent may release its own while the subshell runs.
 func (r *Runner) inheritedHolds() []*stmtHold {
-	if len(r.keptFiles) == 0 {
-		return slices.Clip(r.holds)
-	}
 	return slices.Concat(r.holds, r.keptFiles)
 }
 
@@ -557,8 +555,6 @@ func (r *Runner) inheritedHolds() []*stmtHold {
 // until it calls [Runner.releaseHolds] with zero.
 func (r *Runner) bgSubshell() *Runner {
 	r2 := r.subshell(true)
-	// Its own list, as the parent releases its holds while the subshell runs.
-	r2.holds = slices.Clone(r2.holds)
 	for _, h := range r2.holds {
 		h.acquire()
 	}
