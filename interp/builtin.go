@@ -354,28 +354,19 @@ dispatch:
 			}
 			args = args[1:]
 		}
+		text := strings.Join(args, " ")
+		if newline {
+			text += "\n"
+		}
 		if doExpand {
-			// One format for all arguments, so that \c stops all output.
-			format := strings.TrimSuffix(strings.Repeat("%b ", len(args)), " ")
-			if newline {
-				format += "\n"
-			}
-			s, _, err := expand.Format(r.ecfg, format, args)
+			var err error
+			// A single argument, so that \c stops all output.
+			text, _, err = expand.Format(r.ecfg, "%b", []string{text})
 			if err != nil {
 				return fatal(err) // the output is too large
 			}
-			r.out(s)
-			break
 		}
-		for i, arg := range args {
-			if i > 0 {
-				r.out(" ")
-			}
-			r.out(arg)
-		}
-		if newline {
-			r.out("\n")
-		}
+		r.out(text)
 	case "printf":
 		if len(args) == 0 {
 			return failf(2, "usage: printf format [arguments]\n")
