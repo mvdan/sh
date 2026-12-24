@@ -314,28 +314,14 @@ func regexpNext(sb *strings.Builder, sl *stringLexer, mode Mode) error {
 		bsb.WriteByte('[')
 		hasSlash := false
 		var classErr error
-		// Like Bash, an unmatched "[" is a literal; emit it and reparse
-		// the rest of the pattern.
-		literalBracket := func() error {
-			sl.i = lit
-			sb.WriteString(`\[`)
-			return nil
-		}
-		if c = sl.next(); c == '\x00' {
-			return literalBracket()
-		}
-		switch c {
-		case '!', '^':
+		c = sl.next()
+		if c == '!' || c == '^' {
 			bsb.WriteByte('^')
-			if c = sl.next(); c == '\x00' {
-				return literalBracket()
-			}
+			c = sl.next()
 		}
 		if c == ']' {
 			bsb.WriteByte(']')
-			if c = sl.next(); c == '\x00' {
-				return literalBracket()
-			}
+			c = sl.next()
 		}
 		for {
 			switch c {
@@ -350,7 +336,11 @@ func regexpNext(sb *strings.Builder, sl *stringLexer, mode Mode) error {
 				for _, i := range nested {
 					sl.markUnclosed(i)
 				}
-				return literalBracket()
+				// Like Bash, an unmatched "[" is a literal; emit it and
+				// reparse the rest of the pattern.
+				sl.i = lit
+				sb.WriteString(`\[`)
+				return nil
 			case '\\':
 				// An escaped character matches itself; quote it so that
 				// the regexp doesn't give it a special meaning, such as
