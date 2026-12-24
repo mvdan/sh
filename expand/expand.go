@@ -1468,17 +1468,21 @@ func (e *expander) expandUser(field string, moreFields, assign bool) (prefix, re
 
 // compilePattern compiles a shell pattern into a regular expression,
 // or returns nil if it cannot. An anchor of '#' or '%' anchors the
-// pattern at the start or end of the string.
-func compilePattern(pat string, anchor byte) *regexp.Regexp {
-	expr, err := pattern.Regexp(pat, 0)
+// pattern at the start or end of the string, as the first submatch.
+func compilePattern(pat string, mode pattern.Mode, anchor byte) *regexp.Regexp {
+	expr, err := pattern.Regexp(pat, mode)
 	if err != nil {
 		return nil
 	}
 	switch anchor {
 	case '#':
-		expr = "^(?:" + expr + ")"
+		expr = "^(" + expr + ")"
 	case '%':
-		expr = "(?:" + expr + ")$"
+		expr = "(" + expr + ")$"
+		if mode&pattern.Shortest != 0 {
+			// use .* to get the right-most shortest match
+			expr = "(?s:.*)" + expr
+		}
 	}
 	rx, err := regexp.Compile(expr)
 	if err != nil {

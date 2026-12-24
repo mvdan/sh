@@ -6,7 +6,6 @@ package expand
 import (
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -349,7 +348,7 @@ func (e *expander) paramExpResolved(pe *syntax.ParamExp, p param, quoted bool) (
 		}
 	}
 
-	var str string
+	var str, arg string
 	var set bool
 	elems, _, isList, err := e.listElems(pe, p)
 	if err != nil {
@@ -418,15 +417,8 @@ func (e *expander) paramExpResolved(pe *syntax.ParamExp, p param, quoted bool) (
 			}
 			return string(rs), nil
 		} // else, elems are already sliced
-	case pe.Repl != nil:
-		elems, err := e.replaceElems(pe.Repl, elems)
-		if err != nil {
-			return "", err
-		}
-		return join(elems)
 	case pe.Exp != nil:
-		arg, err := e.expArg(pe.Exp, quoted)
-		if err != nil {
+		if arg, err = e.expArg(pe.Exp, quoted); err != nil {
 			return "", err
 		}
 		switch op := pe.Exp.Op; op {
@@ -454,63 +446,22 @@ func (e *expander) paramExpResolved(pe *syntax.ParamExp, p param, quoted bool) (
 				}
 				return arg, nil
 			}
-		case syntax.RemSmallPrefix, syntax.RemLargePrefix,
-			syntax.RemSmallSuffix, syntax.RemLargeSuffix:
-			return join(e.removePatternElems(op, arg, elems))
-		case syntax.UpperFirst, syntax.UpperAll,
-			syntax.LowerFirst, syntax.LowerAll:
-			if elems, err = e.caseConvElems(op, arg, elems); err != nil {
+		case syntax.OtherParamOps:
+			if !isList {
+				return e.paramOp(arg, p, str, set)
+			}
+			// Joined into one word, like a "*" form.
+			if elems, err = e.listParamOp(arg, p, elems, true); err != nil {
 				return "", err
 			}
-			return join(elems)
-		case syntax.OtherParamOps:
-			if isList {
-				// Joined into one word, like a "*" form.
-				if elems, err = e.listParamOp(arg, p, elems, true); err != nil {
-					return "", err
-				}
-				return join(elems)
-			}
-			return e.paramOp(arg, p, str, set)
 		}
 	}
-	if isList {
-		// Only join the elements when the result uses them as a whole,
-		// as they may be too large.
-		return join(elems)
+	if elems, err = e.perElemOps(pe, arg, elems); err != nil {
+		return "", err
 	}
-	return str, nil
-}
-
-func removePattern(str, pat string, fromEnd, shortest bool) string {
-	var mode pattern.Mode
-	if shortest {
-		mode |= pattern.Shortest
-	}
-	expr, err := pattern.Regexp(pat, mode)
-	if err != nil {
-		return str
-	}
-	switch {
-	case fromEnd && shortest:
-		// use .* to get the right-most shortest match
-		expr = "(?s:.*)(" + expr + ")$"
-	case fromEnd:
-		// simple suffix
-		expr = "(" + expr + ")$"
-	default:
-		// simple prefix
-		expr = "^(" + expr + ")"
-	}
-	rx, err := regexp.Compile(expr)
-	if err != nil {
-		return str
-	}
-	if loc := rx.FindStringSubmatchIndex(str); loc != nil {
-		// remove the original pattern (the submatch)
-		str = str[:loc[2]] + str[loc[3]:]
-	}
-	return str
+	// Only join the elements when the result uses them as a whole,
+	// as they may be too large.
+	return join(elems)
 }
 
 // The helpers below never modify elems in place, as it may alias a
@@ -716,7 +667,7 @@ func (e *expander) replaceElems(repl *syntax.Replace, elems []string) ([]string,
 	if err != nil {
 		return nil, err
 	}
-	rx := compilePattern(orig, anchor)
+	rx := compilePattern(orig, 0, anchor)
 	if rx == nil {
 		return elems, nil
 	}
@@ -764,11 +715,24 @@ func cutAnchor(field []fieldPart) byte {
 // removePatternElems applies a pattern removal operator to each element.
 // Unlike [mapElems], it needs no size limit, as each result is a substring.
 func (e *expander) removePatternElems(op syntax.ParExpOperator, arg string, elems []string) []string {
-	suffix := op == syntax.RemSmallSuffix || op == syntax.RemLargeSuffix
-	small := op == syntax.RemSmallPrefix || op == syntax.RemSmallSuffix
-	out := make([]string, len(elems))
+	var mode pattern.Mode
+	if op == syntax.RemSmallPrefix || op == syntax.RemSmallSuffix {
+		mode = pattern.Shortest
+	}
+	anchor := byte('#')
+	if op == syntax.RemSmallSuffix || op == syntax.RemLargeSuffix {
+		anchor = '%'
+	}
+	rx := compilePattern(arg, mode, anchor)
+	if rx == nil {
+		return elems
+	}
+	out := slices.Clone(elems)
 	for i, elem := range elems {
-		out[i] = removePattern(elem, arg, suffix, small)
+		if loc := rx.FindStringSubmatchIndex(elem); loc != nil {
+			// remove the original pattern (the submatch)
+			out[i] = elem[:loc[2]] + elem[loc[3]:]
+		}
 	}
 	return out
 }
@@ -801,7 +765,7 @@ func (e *expander) caseConvElems(op syntax.ParExpOperator, arg string, elems []s
 	all := op == syntax.UpperAll || op == syntax.LowerAll
 
 	// empty string means '?'; nothing to do there
-	rx := compilePattern(arg, 0)
+	rx := compilePattern(arg, 0, 0)
 	if rx == nil {
 		return elems, nil
 	}
