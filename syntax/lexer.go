@@ -245,8 +245,7 @@ func (p *Parser) nextKeepSpaces() {
 		case r == '`', r == '$':
 			p.tok = p.dqToken(r)
 		case r == ']' && p.nestDepth == 0:
-			p.rune()
-			p.tok = rightBrack
+			p.tok = p.advance(rightBrack)
 		default:
 			p.advanceLitNested(r, '[', ']')
 		}
@@ -255,8 +254,7 @@ func (p *Parser) nextKeepSpaces() {
 		case r == '\'', r == '"', r == '`', r == '$':
 			p.tok = p.regToken(r)
 		case r == ')' && p.nestDepth == 0:
-			p.rune()
-			p.tok = rightParen
+			p.tok = p.advance(rightParen)
 		default:
 			p.advanceLitNested(r, '(', ')')
 		}
@@ -276,8 +274,7 @@ func (p *Parser) nextKeepSpaces() {
 	case paramExpRepl:
 		// In Bash, the pattern after // may start with a slash, as in ${a////-}.
 		if r == '/' && (p.tok != dblSlash || !p.lang.in(langBashLike)) {
-			p.rune()
-			p.tok = slash
+			p.tok = p.advance(slash)
 			break
 		}
 		fallthrough
@@ -388,8 +385,7 @@ skipSpace:
 			// `[` only starts an `[idx]=val` element when it begins a new word;
 			// otherwise it continues a glob like `foo[0-9]`.
 			if p.quote == arrayElems && (p.spaced || p.tok == leftParen || p.tok == _Newl) {
-				p.rune()
-				p.tok = leftBrack
+				p.tok = p.advance(leftBrack)
 			} else {
 				p.advanceLitNone(r)
 			}
@@ -401,8 +397,7 @@ skipSpace:
 			} else if p.quote == arrayElems && p.tok == rightBrack && !p.spaced && !p.wordCont {
 				// Only the `=` in an `[idx]=val` element is an operator;
 				// any other is part of a word, like in `$foo=bar`.
-				p.rune()
-				p.tok = assgn
+				p.tok = p.advance(assgn)
 			} else {
 				p.advanceLitNone(r)
 			}
@@ -583,14 +578,18 @@ runeLoop:
 	}
 }
 
+// advance moves past [Parser.r], the last rune of tok.
+func (p *Parser) advance(tok token) token {
+	p.rune()
+	return tok
+}
+
 func (p *Parser) regToken(r rune) token {
 	switch r {
 	case '\'':
-		p.rune()
-		return sglQuote
+		return p.advance(sglQuote)
 	case '"':
-		p.rune()
-		return dblQuote
+		return p.advance(dblQuote)
 	case '`':
 		// Don't call p.rune, as we need to work out p.openBquotes to
 		// properly handle backslashes in the lexer.
@@ -598,27 +597,22 @@ func (p *Parser) regToken(r rune) token {
 	case '&':
 		switch p.rune() {
 		case '&':
-			p.rune()
-			return andAnd
+			return p.advance(andAnd)
 		case '>':
 			switch p.rune() {
 			case '|':
-				p.rune()
-				return rdrAllClob
+				return p.advance(rdrAllClob)
 			case '!':
 				if p.lang.in(LangZsh) {
-					p.rune()
-					return rdrAllClob
+					return p.advance(rdrAllClob)
 				}
 			case '>':
 				switch p.rune() {
 				case '|':
-					p.rune()
-					return appAllClob
+					return p.advance(appAllClob)
 				case '!':
 					if p.lang.in(LangZsh) {
-						p.rune()
-						return appAllClob
+						return p.advance(appAllClob)
 					}
 				}
 				return appAll
@@ -626,27 +620,23 @@ func (p *Parser) regToken(r rune) token {
 			return rdrAll
 		case '|':
 			if p.lang.in(LangZsh) {
-				p.rune()
-				return andPipe
+				return p.advance(andPipe)
 			}
 		case '!':
 			if p.lang.in(LangZsh) {
-				p.rune()
-				return andBang
+				return p.advance(andBang)
 			}
 		}
 		return and
 	case '|':
 		switch p.rune() {
 		case '|':
-			p.rune()
-			return orOr
+			return p.advance(orOr)
 		case '&':
 			if !p.lang.in(langBashLike | LangMirBSDKorn | LangZsh) {
 				break
 			}
-			p.rune()
-			return orAnd
+			return p.advance(orAnd)
 		}
 		return or
 	case '$':
@@ -657,14 +647,12 @@ func (p *Parser) regToken(r rune) token {
 			if p.lang.in(LangPOSIX) && p.quote == paramExpExpDbl {
 				break
 			}
-			p.rune()
-			return dollSglQuote
+			return p.advance(dollSglQuote)
 		case '"':
 			if !p.lang.in(langBashLike | LangMirBSDKorn) {
 				break
 			}
-			p.rune()
-			return dollDblQuote
+			return p.advance(dollDblQuote)
 		}
 		return p.dollarToken()
 	case '(':
@@ -675,25 +663,21 @@ func (p *Parser) regToken(r rune) token {
 		}
 		return leftParen
 	case ')':
-		p.rune()
-		return rightParen
+		return p.advance(rightParen)
 	case ';':
 		switch p.rune() {
 		case ';':
 			if p.rune() == '&' && p.lang.in(langBashLike) {
-				p.rune()
-				return dblSemiAnd
+				return p.advance(dblSemiAnd)
 			}
 			return dblSemicolon
 		case '&': // in every variant, as POSIX.1-2024 added it
-			p.rune()
-			return semiAnd
+			return p.advance(semiAnd)
 		case '|':
 			if !p.lang.in(LangMirBSDKorn | LangZsh) {
 				break
 			}
-			p.rune()
-			return semiOr
+			return p.advance(semiOr)
 		}
 		return semicolon
 	case '<':
@@ -701,25 +685,20 @@ func (p *Parser) regToken(r rune) token {
 		case '<':
 			switch p.rune() {
 			case '-':
-				p.rune()
-				return dashHdoc
+				return p.advance(dashHdoc)
 			case '<':
-				p.rune()
-				return wordHdoc
+				return p.advance(wordHdoc)
 			}
 			return hdoc
 		case '>':
-			p.rune()
-			return rdrInOut
+			return p.advance(rdrInOut)
 		case '&':
-			p.rune()
-			return dplIn
+			return p.advance(dplIn)
 		case '(':
 			if !p.lang.in(langBashLike | LangZsh) {
 				break
 			}
-			p.rune()
-			return cmdIn
+			return p.advance(cmdIn)
 		}
 		return rdrIn
 	case '>':
@@ -727,12 +706,10 @@ func (p *Parser) regToken(r rune) token {
 		case '>':
 			switch p.rune() {
 			case '|':
-				p.rune()
-				return appClob
+				return p.advance(appClob)
 			case '!':
 				if p.lang.in(LangZsh) {
-					p.rune()
-					return appClob
+					return p.advance(appClob)
 				}
 			case '&':
 				if !p.lang.in(LangZsh) {
@@ -740,11 +717,9 @@ func (p *Parser) regToken(r rune) token {
 				}
 				switch p.rune() {
 				case '|':
-					p.rune()
-					return appAllClob // >>&| is an alias for &>>|
+					return p.advance(appAllClob) // >>&| is an alias for &>>|
 				case '!':
-					p.rune()
-					return appAllClob // >>&! is an alias for &>>|
+					return p.advance(appAllClob) // >>&! is an alias for &>>|
 				}
 				return appAll // >>& is an alias for &>>
 			}
@@ -754,28 +729,23 @@ func (p *Parser) regToken(r rune) token {
 			if p.lang.in(LangZsh) {
 				switch r {
 				case '|':
-					p.rune()
-					return rdrAllClob // >&| is an alias for &>|
+					return p.advance(rdrAllClob) // >&| is an alias for &>|
 				case '!':
-					p.rune()
-					return rdrAllClob // >&! is an alias for &>|
+					return p.advance(rdrAllClob) // >&! is an alias for &>|
 				}
 			}
 			return dplOut
 		case '|':
-			p.rune()
-			return rdrClob
+			return p.advance(rdrClob)
 		case '!':
 			if p.lang.in(LangZsh) {
-				p.rune()
-				return rdrClob
+				return p.advance(rdrClob)
 			}
 		case '(':
 			if !p.lang.in(langBashLike | LangZsh) {
 				break
 			}
-			p.rune()
-			return cmdOut
+			return p.advance(cmdOut)
 		}
 		return rdrOut
 	}
@@ -785,8 +755,7 @@ func (p *Parser) regToken(r rune) token {
 func (p *Parser) dqToken(r rune) token {
 	switch r {
 	case '"':
-		p.rune()
-		return dblQuote
+		return p.advance(dblQuote)
 	case '`':
 		// Don't call p.rune, as we need to work out p.openBquotes to
 		// properly handle backslashes in the lexer.
@@ -840,18 +809,15 @@ func (p *Parser) dblParenArithm() bool {
 func (p *Parser) dollarToken() token {
 	switch p.r {
 	case '{':
-		p.rune()
-		return dollBrace
+		return p.advance(dollBrace)
 	case '[':
 		if !p.lang.in(langBashLike) {
 			break
 		}
-		p.rune()
-		return dollBrack
+		return p.advance(dollBrack)
 	case '(':
 		if p.rune() == '(' && p.dblParenArithm() {
-			p.rune()
-			return dollDblParen
+			return p.advance(dollDblParen)
 		}
 		return dollParen
 	}
@@ -870,87 +836,66 @@ func (p *Parser) nextParamToken() {
 func (p *Parser) paramToken(r rune) token {
 	switch r {
 	case '}':
-		p.rune()
-		return rightBrace
+		return p.advance(rightBrace)
 	case ':':
 		switch p.rune() {
 		case '+':
-			p.rune()
-			return colPlus
+			return p.advance(colPlus)
 		case '-':
-			p.rune()
-			return colMinus
+			return p.advance(colMinus)
 		case '?':
-			p.rune()
-			return colQuest
+			return p.advance(colQuest)
 		case '=':
-			p.rune()
-			return colAssgn
+			return p.advance(colAssgn)
 		case '#':
-			p.rune()
-			return colHash
+			return p.advance(colHash)
 		case '|':
-			p.rune()
-			return colPipe
+			return p.advance(colPipe)
 		case '*':
-			p.rune()
-			return colStar
+			return p.advance(colStar)
 		}
 		return colon
 	case '+':
-		p.rune()
-		return plus
+		return p.advance(plus)
 	case '-':
-		p.rune()
-		return minus
+		return p.advance(minus)
 	case '?':
-		p.rune()
-		return quest
+		return p.advance(quest)
 	case '=':
-		p.rune()
-		return assgn
+		return p.advance(assgn)
 	case '%':
 		if p.rune() == '%' {
-			p.rune()
-			return dblPerc
+			return p.advance(dblPerc)
 		}
 		return perc
 	case '#':
 		if p.rune() == '#' {
-			p.rune()
-			return dblHash
+			return p.advance(dblHash)
 		}
 		return hash
 	case '!':
-		p.rune()
-		return exclMark
+		return p.advance(exclMark)
 	case ']':
-		p.rune()
-		return rightBrack
+		return p.advance(rightBrack)
 	case '/':
 		if p.rune() == '/' {
-			p.rune()
-			return dblSlash
+			return p.advance(dblSlash)
 		}
 		return slash
 	case '^':
 		if p.rune() == '^' {
-			p.rune()
-			return dblCaret
+			return p.advance(dblCaret)
 		}
 		return caret
 	case ',':
 		if p.rune() == ',' {
-			p.rune()
-			return dblComma
+			return p.advance(dblComma)
 		}
 		return comma
 	case '@':
-		p.rune()
-		return at
+		return p.advance(at)
 	case '*':
-		p.rune()
-		return star
+		return p.advance(star)
 
 	// This func gets called by the parser in [runeByRune] mode;
 	// we need to handle EOF and unexpected runes.
@@ -965,153 +910,124 @@ func (p *Parser) arithmToken(r rune) token {
 	switch r {
 	case '!':
 		if p.rune() == '=' {
-			p.rune()
-			return nequal
+			return p.advance(nequal)
 		}
 		return exclMark
 	case '=':
 		if p.rune() == '=' {
-			p.rune()
-			return equal
+			return p.advance(equal)
 		}
 		return assgn
 	case '~':
-		p.rune()
-		return tilde
+		return p.advance(tilde)
 	case '(':
-		p.rune()
-		return leftParen
+		return p.advance(leftParen)
 	case ')':
-		p.rune()
-		return rightParen
+		return p.advance(rightParen)
 	case '&':
 		switch p.rune() {
 		case '&':
 			if p.rune() == '=' && p.lang.in(LangZsh) {
-				p.rune()
-				return andBoolAssgn
+				return p.advance(andBoolAssgn)
 			}
 			return andAnd
 		case '=':
-			p.rune()
-			return andAssgn
+			return p.advance(andAssgn)
 		}
 		return and
 	case '|':
 		switch p.rune() {
 		case '|':
 			if p.rune() == '=' && p.lang.in(LangZsh) {
-				p.rune()
-				return orBoolAssgn
+				return p.advance(orBoolAssgn)
 			}
 			return orOr
 		case '=':
-			p.rune()
-			return orAssgn
+			return p.advance(orAssgn)
 		}
 		return or
 	case '<':
 		switch p.rune() {
 		case '<':
 			if p.rune() == '=' {
-				p.rune()
-				return shlAssgn
+				return p.advance(shlAssgn)
 			}
 			return hdoc
 		case '=':
-			p.rune()
-			return lequal
+			return p.advance(lequal)
 		}
 		return rdrIn
 	case '>':
 		switch p.rune() {
 		case '>':
 			if p.rune() == '=' {
-				p.rune()
-				return shrAssgn
+				return p.advance(shrAssgn)
 			}
 			return appOut
 		case '=':
-			p.rune()
-			return gequal
+			return p.advance(gequal)
 		}
 		return rdrOut
 	case '+':
 		switch p.rune() {
 		case '+':
-			p.rune()
-			return addAdd
+			return p.advance(addAdd)
 		case '=':
-			p.rune()
-			return addAssgn
+			return p.advance(addAssgn)
 		}
 		return plus
 	case '-':
 		switch p.rune() {
 		case '-':
-			p.rune()
-			return subSub
+			return p.advance(subSub)
 		case '=':
-			p.rune()
-			return subAssgn
+			return p.advance(subAssgn)
 		}
 		return minus
 	case '%':
 		if p.rune() == '=' {
-			p.rune()
-			return remAssgn
+			return p.advance(remAssgn)
 		}
 		return perc
 	case '*':
 		switch p.rune() {
 		case '*':
 			if p.rune() == '=' && p.lang.in(LangZsh) {
-				p.rune()
-				return powAssgn
+				return p.advance(powAssgn)
 			}
 			return power
 		case '=':
-			p.rune()
-			return mulAssgn
+			return p.advance(mulAssgn)
 		}
 		return star
 	case '/':
 		if p.rune() == '=' {
-			p.rune()
-			return quoAssgn
+			return p.advance(quoAssgn)
 		}
 		return slash
 	case '^':
 		switch p.rune() {
 		case '^':
 			if p.rune() == '=' && p.lang.in(LangZsh) {
-				p.rune()
-				return xorBoolAssgn
+				return p.advance(xorBoolAssgn)
 			}
 			return dblCaret
 		case '=':
-			p.rune()
-			return xorAssgn
+			return p.advance(xorAssgn)
 		}
 		return caret
 	case '[':
-		p.rune()
-		return leftBrack
+		return p.advance(leftBrack)
 	case ']':
-		p.rune()
-		return rightBrack
+		return p.advance(rightBrack)
 	case ',':
-		p.rune()
-		return comma
+		return p.advance(comma)
 	case '?':
-		p.rune()
-		return quest
+		return p.advance(quest)
 	case ':':
-		p.rune()
-		return colon
+		return p.advance(colon)
 	case '#':
-		p.rune()
-		return hash
+		return p.advance(hash)
 	}
 	panic("unreachable")
 }
