@@ -993,7 +993,13 @@ func (p *Printer) wordParts(wps []WordPart, quoted bool) {
 func (p *Printer) wordPart(wp, next WordPart) {
 	switch wp := wp.(type) {
 	case *Lit:
-		p.writeLit(wp.Value)
+		value := wp.Value
+		// Backquotes are printed as `$(`, which would turn a literal dollar
+		// right before them into the `$$` parameter; escape it.
+		if cs, ok := next.(*CmdSubst); ok && !inlineComment(cs) {
+			value = escapeLastDollar(value)
+		}
+		p.writeLit(value)
 		// An odd number of trailing backslashes would escape whatever
 		// follows, such as the newline ending a file; escape the last
 		// backslash to keep the literal value intact. Parsed source can
@@ -1056,6 +1062,15 @@ func (p *Printer) wordPart(wp, next WordPart) {
 			p.rightParen(wp.Rparen)
 		})
 	}
+}
+
+// escapeLastDollar escapes the dollar ending a literal, if it isn't already.
+func escapeLastDollar(s string) string {
+	before, ok := strings.CutSuffix(s, "$")
+	if n := len(before) - len(strings.TrimRight(before, `\`)); ok && n%2 == 0 {
+		return before + `\$`
+	}
+	return s
 }
 
 func (p *Printer) dblQuoted(dq *DblQuoted) {
@@ -1214,6 +1229,13 @@ func (p *Printer) paramExp(pe *ParamExp) {
 	}
 }
 
+// inlineComment reports whether cs is a `# inline comment`,
+// which we print as it is, keeping its backquotes.
+func inlineComment(cs *CmdSubst) bool {
+	return cs.Backquotes && len(cs.Stmts) == 0 && len(cs.Last) == 1 &&
+		cs.Left.Line() == cs.Right.Line()
+}
+
 func (p *Printer) cmdSubst(cs *CmdSubst) {
 	switch {
 	case cs.TempFile, cs.ReplyVar:
@@ -1231,9 +1253,7 @@ func (p *Printer) cmdSubst(cs *CmdSubst) {
 			p.wroteSemi = true
 		}
 		p.semiRsrv("}", cs.Right)
-	// Special case: `# inline comment`
-	case cs.Backquotes && len(cs.Stmts) == 0 &&
-		len(cs.Last) == 1 && cs.Right.Line() == p.line:
+	case inlineComment(cs):
 		p.w.WriteString("`#")
 		p.writeLit(cs.Last[0].Text)
 		p.w.WriteString("`")

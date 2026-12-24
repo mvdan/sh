@@ -269,11 +269,11 @@ var printTables = []printTable{
 		{"`\nfoo $bar#baz\n`", "$(\n\tfoo $bar#baz\n)"},
 		samePrint(`$("foo"#bar)#bar`),
 		// A literal dollar followed by backquotes.
-		{"echo $``", "echo $$()"},                         // wrong
-		{"echo a$`b`c", "echo a$$(b)c"},                   // wrong
-		{"echo \"$`b`\"", "echo \"$$(b)\""},               // wrong
-		{"cat <<EOF\n$`b`\nEOF", "cat <<EOF\n$$(b)\nEOF"}, // wrong
-		{"echo @(a\\\\$`b`)", "echo @(a\\\\$$(b))"},       // wrong
+		{"echo $``", "echo \\$$()"},
+		{"echo a$`b`c", "echo a\\$$(b)c"},
+		{"echo \"$`b`\"", "echo \"\\$$(b)\""},
+		{"cat <<EOF\n$`b`\nEOF", "cat <<EOF\n\\$$(b)\nEOF"},
+		{"echo @(a\\\\$`b`)", "echo @(a\\\\\\$$(b))"},
 		{"echo \\$`b`", "echo \\$$(b)"},
 		{"echo $$`b`", "echo $$$(b)"},
 		{"echo $\\\n$`b`", "echo $$$(b)"},
@@ -2236,12 +2236,6 @@ func TestPrintRoundTrip(t *testing.T) {
 // Inputs are looked up without surrounding newlines.
 var printDivergences = map[langInput]string{
 	{LangMirBSDKorn, "while\ndo exit\ndone"}: "the printer ends empty lists with `;`, which mksh rejects",
-
-	{LangBash, "echo $``"}:             "prints as `$$(`, starting with a parameter",
-	{LangBash, "echo a$`b`c"}:          "prints as `$$(`, starting with a parameter",
-	{LangBash, "echo \"$`b`\""}:        "prints as `$$(`, starting with a parameter",
-	{LangBash, "cat <<EOF\n$`b`\nEOF"}: "prints as `$$(`, starting with a parameter",
-	{LangBash, "echo @(a\\\\$`b`)"}:    "prints as `$$(`, starting with a parameter",
 }
 
 type langInput struct {
@@ -2332,6 +2326,7 @@ var commentsType = reflect.TypeFor[[]Comment]()
 //   - positions and comments
 //   - style-only fields, such as [CmdSubst.Backquotes] or [ParamExp.Short]
 //   - a lone trailing backslash, which the printer escapes
+//   - a literal dollar before backquotes, which the printer escapes
 //   - the missing newline in a heredoc body ended by EOF or a backquote
 //   - the leading tabs on the lines of a "<<-" heredoc body
 //   - literals split by escaped newlines, which SingleLine joins
@@ -2408,8 +2403,10 @@ func normalizePrinted(f *File) {
 			node.Short = false
 		case *Word:
 			node.Parts = joinLits(node.Parts)
+			escapeDollars(node.Parts)
 		case *DblQuoted:
 			node.Parts = joinLits(node.Parts)
+			escapeDollars(node.Parts)
 		}
 	})
 }
@@ -2451,6 +2448,17 @@ func joinLits(parts []WordPart) []WordPart {
 		joined = append(joined, part)
 	}
 	return joined
+}
+
+// escapeDollars escapes the literal dollars right before command substitutions.
+func escapeDollars(parts []WordPart) {
+	var prev *Lit
+	for _, part := range parts {
+		if _, ok := part.(*CmdSubst); ok && prev != nil {
+			prev.Value = escapeLastDollar(prev.Value)
+		}
+		prev, _ = part.(*Lit)
+	}
 }
 
 // printTest checks that in prints as want and a newline, with [checkPrint].
