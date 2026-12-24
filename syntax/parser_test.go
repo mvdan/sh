@@ -4,7 +4,9 @@
 package syntax
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"iter"
@@ -21,7 +23,7 @@ import (
 	"time"
 
 	"github.com/go-quicktest/qt"
-	"github.com/google/go-cmp/cmp"
+	gocmp "github.com/google/go-cmp/cmp"
 	"mvdan.cc/sh/v3/internal/testenv"
 )
 
@@ -155,7 +157,7 @@ func TestParsePosOverflow(t *testing.T) {
 		},
 		{
 			"ColOverflowExtraPosString",
-			strings.Repeat(" ", colMax) + ")",
+			strings.Repeat(" ", colMax+5) + ")",
 			"1:?: `)` can only be used to close a subshell",
 		},
 		{
@@ -180,10 +182,7 @@ func TestParsePosOverflow(t *testing.T) {
 
 			p := NewParser()
 			_, err := p.Parse(strings.NewReader(test.in), "")
-			got := fmt.Sprint(err)
-			if got != test.want {
-				t.Fatalf("want error %q, got %q", test.want, got)
-			}
+			qt.Assert(t, qt.Equals(fmt.Sprint(err), test.want))
 		})
 	}
 }
@@ -363,7 +362,7 @@ func confirmParse(in string, external externalShell, wantErr bool) func(*testing
 	}
 }
 
-var cmpOpt = cmp.FilterValues(func(p1, p2 Pos) bool { return true }, cmp.Ignore())
+var cmpOpt = gocmp.FilterValues(func(p1, p2 Pos) bool { return true }, gocmp.Ignore())
 
 func singleParse(p *Parser, in string, want *File) func(t *testing.T) {
 	return func(t *testing.T) {
@@ -388,7 +387,7 @@ func singleParse(p *Parser, in string, want *File) func(t *testing.T) {
 	}
 }
 
-var posCmp = cmp.Comparer(func(p1, p2 Pos) bool { return p1 == p2 })
+var posCmp = gocmp.Comparer(func(p1, p2 Pos) bool { return p1 == p2 })
 
 // readersFor returns readers of in which give it all at once
 // and one byte at a time, as lexing must not depend on how reads are split.
@@ -423,37 +422,16 @@ func singleParseErr(lang LangVariant, in, want string) func(t *testing.T) {
 
 func TestInputName(t *testing.T) {
 	t.Parallel()
-	in := "("
+	_, err := NewParser().Parse(strings.NewReader("("), "some-file.sh")
 	want := "some-file.sh:1:1: `(` must be followed by a statement list"
-	p := NewParser()
-	_, err := p.Parse(strings.NewReader(in), "some-file.sh")
-	if err == nil {
-		t.Fatalf("Expected error in %q: %v", in, want)
-	}
-	got := err.Error()
-	if got != want {
-		t.Fatalf("Error mismatch in %q\nwant: %s\ngot:  %s",
-			in, want, got)
-	}
+	qt.Assert(t, qt.ErrorMatches(err, regexp.QuoteMeta(want)))
 }
-
-var errBadReader = fmt.Errorf("write: expected error")
-
-type badReader struct{}
-
-func (b badReader) Read(p []byte) (int, error) { return 0, errBadReader }
 
 func TestReadErr(t *testing.T) {
 	t.Parallel()
-	p := NewParser()
-	_, err := p.Parse(badReader{}, "")
-	if err == nil {
-		t.Fatalf("Expected error with bad reader")
-	}
-	if err != errBadReader {
-		t.Fatalf("Error mismatch with bad reader:\nwant: %v\ngot:  %v",
-			errBadReader, err)
-	}
+	want := errors.New("read: expected error")
+	_, err := NewParser().Parse(iotest.ErrReader(want), "")
+	qt.Assert(t, qt.Equals(err, want))
 }
 
 type strictStringReader struct {
@@ -476,60 +454,41 @@ func (r *strictStringReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func TestParseStmtsSeq(t *testing.T) {
-	t.Parallel()
-	p := NewParser()
-	inReader, inWriter := io.Pipe()
-	recv := make(chan bool, 10)
-	errc := make(chan error, 1)
-	go func() {
-		var firstErr error
-		for _, err := range p.StmtsSeq(inReader) {
-			recv <- true
-			if firstErr == nil && err != nil {
-				firstErr = err
-			}
-		}
-		errc <- firstErr
-	}()
-	io.WriteString(inWriter, "foo\n")
-	<-recv
-	io.WriteString(inWriter, "bar; baz")
-	inWriter.Close()
-	<-recv
-	<-recv
-	if err := <-errc; err != nil {
-		t.Fatalf("Expected no error: %v", err)
+// chunkReader gives one string per read, like an interactive terminal,
+// leaving those which are yet to be read.
+type chunkReader []string
+
+func (r *chunkReader) Read(p []byte) (int, error) {
+	if len(*r) == 0 {
+		return 0, io.EOF
 	}
+	n := copy(p, (*r)[0])
+	*r = (*r)[1:]
+	return n, nil
 }
 
-func TestParseStmtsSeqStopEarly(t *testing.T) {
+func TestParseStmtsSeq(t *testing.T) {
 	t.Parallel()
-	p := NewParser()
-	inReader, inWriter := io.Pipe()
-	defer inWriter.Close()
-	recv := make(chan bool, 10)
-	errc := make(chan error, 1)
-	go func() {
-		var firstErr error
-		for stmt, err := range p.StmtsSeq(inReader) {
-			recv <- true
-			if firstErr == nil && err != nil {
-				firstErr = err
-			}
-			if stmt.Background {
-				break
-			}
+	// Each line's statements are yielded before reading the next line.
+	r := chunkReader{"foo\n", "bar; baz\n", "stop &\n", "unread\n"}
+	var unread []int // after each statement
+	for stmt, err := range NewParser().StmtsSeq(&r) {
+		qt.Assert(t, qt.IsNil(err))
+		unread = append(unread, len(r))
+		if stmt.Background {
+			break
 		}
-		errc <- firstErr
-	}()
-	io.WriteString(inWriter, "a\n")
-	<-recv
-	io.WriteString(inWriter, "b &\n") // stop here
-	<-recv
-	if err := <-errc; err != nil {
-		t.Fatalf("Expected no error: %v", err)
 	}
+	qt.Assert(t, qt.DeepEquals(unread, []int{3, 2, 2, 1}))
+}
+
+// firstError consumes an entire sequence, returning its first error, if any.
+func firstError[V any](seq iter.Seq2[V, error]) error {
+	var firstErr error
+	for _, err := range seq {
+		firstErr = cmp.Or(firstErr, err)
+	}
+	return firstErr
 }
 
 func TestParseStmtsSeqError(t *testing.T) {
@@ -538,26 +497,10 @@ func TestParseStmtsSeqError(t *testing.T) {
 		"foo; )",
 		"bar; <<EOF",
 	} {
-		t.Run("", func(t *testing.T) {
-			// Other variants allow unclosed heredocs.
-			p := NewParser(Variant(LangMirBSDKorn))
-			recv := make(chan bool, 10)
-			errc := make(chan error, 1)
-			go func() {
-				var firstErr error
-				for _, err := range p.StmtsSeq(strings.NewReader(in)) {
-					recv <- true
-					if firstErr == nil && err != nil {
-						firstErr = err
-					}
-				}
-				errc <- firstErr
-			}()
-			<-recv
-			if err := <-errc; err == nil {
-				t.Fatalf("Expected an error in %q, but got nil", in)
-			}
-		})
+		// Other variants allow unclosed heredocs.
+		p := NewParser(Variant(LangMirBSDKorn))
+		err := firstError(p.StmtsSeq(strings.NewReader(in)))
+		qt.Assert(t, qt.IsNotNil(err), qt.Commentf("input: %q", in))
 	}
 }
 
@@ -652,30 +595,17 @@ func stopAnywhere[V any](seq func() iter.Seq2[V, error]) {
 
 func TestParseWords(t *testing.T) {
 	t.Parallel()
-	p := NewParser()
-	inReader, inWriter := io.Pipe()
-	recv := make(chan bool, 10)
-	errc := make(chan error, 1)
-	go func() {
-		errc <- p.Words(inReader, func(w *Word) bool {
-			recv <- true
-			return true
-		})
-	}()
 	// TODO: Allow a single space to end parsing a word. At the moment, the
 	// parser must read the next non-space token (the next literal or
 	// newline, in this case) to finish parsing a word.
-	io.WriteString(inWriter, "foo ")
-	io.WriteString(inWriter, "bar\n")
-	<-recv
-	io.WriteString(inWriter, "baz etc")
-	inWriter.Close()
-	<-recv
-	<-recv
-	<-recv
-	if err := <-errc; err != nil {
-		t.Fatalf("Expected no error: %v", err)
-	}
+	r := chunkReader{"foo ", "bar\n", "baz etc"}
+	var unread []int // after each word
+	err := NewParser().Words(&r, func(w *Word) bool {
+		unread = append(unread, len(r))
+		return true
+	})
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.DeepEquals(unread, []int{1, 1, 0, 0}))
 }
 
 func TestParseWordsZsh(t *testing.T) {
@@ -692,63 +622,33 @@ func TestParseWordsZsh(t *testing.T) {
 
 func TestParseWordsStopEarly(t *testing.T) {
 	t.Parallel()
-	p := NewParser()
-	r := strings.NewReader("a\nb\nc\n")
 	parsed := 0
-	err := p.Words(r, func(w *Word) bool {
+	err := NewParser().Words(strings.NewReader("a\nb\nc\n"), func(w *Word) bool {
 		parsed++
 		return w.Lit() != "b"
 	})
-	if err != nil {
-		t.Fatalf("Expected no error: %v", err)
-	}
-	if want := 2; parsed != want {
-		t.Fatalf("wanted %d words parsed, got %d", want, parsed)
-	}
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(parsed, 2))
 }
 
 func TestParseWordsError(t *testing.T) {
 	t.Parallel()
-	in := "foo )"
-	p := NewParser()
-	recv := make(chan bool, 10)
-	errc := make(chan error, 1)
-	go func() {
-		errc <- p.Words(strings.NewReader(in), func(w *Word) bool {
-			recv <- true
-			return true
-		})
-	}()
-	<-recv
-	want := "1:5: `)` is not a valid word"
-	got := fmt.Sprintf("%v", <-errc)
-	if got != want {
-		t.Fatalf("Expected %q as an error, but got %q", want, got)
-	}
+	parsed := 0
+	err := NewParser().Words(strings.NewReader("foo )"), func(w *Word) bool {
+		parsed++
+		return true
+	})
+	qt.Assert(t, qt.ErrorMatches(err, regexp.QuoteMeta("1:5: `)` is not a valid word")))
+	qt.Assert(t, qt.Equals(parsed, 1))
 }
 
 var documentTests = []struct {
 	in   string
 	want []WordPart
 }{
-	{
-		"foo",
-		[]WordPart{lit("foo")},
-	},
-	{
-		" foo  $bar",
-		[]WordPart{
-			lit(" foo  "),
-			litParamExp("bar"),
-		},
-	},
-	{
-		"$bar\n\n",
-		[]WordPart{
-			litParamExp("bar"),
-			lit("\n\n"),
-		},
-	},
+	{"foo", []WordPart{lit("foo")}},
+	{" foo  $bar", []WordPart{lit(" foo  "), litParamExp("bar")}},
+	{"$bar\n\n", []WordPart{litParamExp("bar"), lit("\n\n")}},
 }
 
 func TestParseDocument(t *testing.T) {
@@ -758,9 +658,7 @@ func TestParseDocument(t *testing.T) {
 	for _, tc := range documentTests {
 		t.Run("", func(t *testing.T) {
 			got, err := p.Document(strings.NewReader(tc.in))
-			if err != nil {
-				t.Fatal(err)
-			}
+			qt.Assert(t, qt.IsNil(err))
 			Walk(got, sanityChecker{tb: t, src: tc.in}.visit)
 			want := &Word{Parts: tc.want}
 			qt.Assert(t, qt.CmpEquals(got, want, cmpOpt))
@@ -770,14 +668,9 @@ func TestParseDocument(t *testing.T) {
 
 func TestParseDocumentError(t *testing.T) {
 	t.Parallel()
-	in := "foo $("
-	p := NewParser()
-	_, err := p.Document(strings.NewReader(in))
+	_, err := NewParser().Document(strings.NewReader("foo $("))
 	want := "1:5: reached EOF without matching `$(` with `)`"
-	got := fmt.Sprintf("%v", err)
-	if got != want {
-		t.Fatalf("Expected %q as an error, but got %q", want, got)
-	}
+	qt.Assert(t, qt.ErrorMatches(err, regexp.QuoteMeta(want)))
 }
 
 var arithmeticTests = []struct {
@@ -829,9 +722,7 @@ func TestParseArithmetic(t *testing.T) {
 	for _, tc := range arithmeticTests {
 		t.Run("", func(t *testing.T) {
 			got, err := p.Arithmetic(strings.NewReader(tc.in))
-			if err != nil {
-				t.Fatal(err)
-			}
+			qt.Assert(t, qt.IsNil(err))
 			Walk(got, sanityChecker{tb: t, src: tc.in}.visit)
 			qt.Assert(t, qt.CmpEquals(got, tc.want, cmpOpt))
 		})
@@ -851,7 +742,7 @@ func TestParseArithmeticError(t *testing.T) {
 		t.Run("", func(t *testing.T) {
 			p := NewParser()
 			_, err := p.Arithmetic(strings.NewReader(tc.in))
-			qt.Assert(t, qt.Equals(fmt.Sprintf("%v", err), tc.want))
+			qt.Assert(t, qt.ErrorMatches(err, regexp.QuoteMeta(tc.want)))
 		})
 	}
 }
@@ -932,11 +823,7 @@ func TestValidName(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := ValidName(tc.in)
-			if got != tc.want {
-				t.Fatalf("ValidName(%q) got %t, wanted %t",
-					tc.in, got, tc.want)
-			}
+			qt.Assert(t, qt.Equals(ValidName(tc.in), tc.want), qt.Commentf("input: %q", tc.in))
 		})
 	}
 }
@@ -974,38 +861,19 @@ func TestIsIncomplete(t *testing.T) {
 	}
 	for i, tc := range tests {
 		p := NewParser(Variant(tc.lang))
-		t.Run(fmt.Sprintf("Parse%02d", i), func(t *testing.T) {
-			r := strings.NewReader(tc.in)
-			_, err := p.Parse(r, "")
-			if got := IsIncomplete(err); got != tc.want {
-				t.Fatalf("%q got %t, wanted %t", tc.in, got, tc.want)
-			}
-		})
-		t.Run(fmt.Sprintf("Interactive%02d", i), func(t *testing.T) {
-			r := strings.NewReader(tc.in)
-			var firstErr error
-			for _, err := range p.InteractiveSeq(r) {
-				if firstErr == nil && err != nil {
-					firstErr = err
-				}
-			}
-			if got := IsIncomplete(firstErr); got != tc.want {
-				t.Fatalf("%q got %t, wanted %t", tc.in, got, tc.want)
-			}
-		})
-		if !tc.notWords {
-			t.Run(fmt.Sprintf("WordsSeq%02d", i), func(t *testing.T) {
-				r := strings.NewReader(tc.in)
-				var firstErr error
-				for _, err := range p.WordsSeq(r) {
-					if firstErr == nil && err != nil {
-						firstErr = err
-					}
-				}
-				if got := IsIncomplete(firstErr); got != tc.want {
-					t.Fatalf("%q got %t, wanted %t", tc.in, got, tc.want)
-				}
+		check := func(name string, parse func(r io.Reader) error) {
+			t.Run(fmt.Sprintf("%s%02d", name, i), func(t *testing.T) {
+				err := parse(strings.NewReader(tc.in))
+				qt.Assert(t, qt.Equals(IsIncomplete(err), tc.want), qt.Commentf("input: %q", tc.in))
 			})
+		}
+		check("Parse", func(r io.Reader) error {
+			_, err := p.Parse(r, "")
+			return err
+		})
+		check("Interactive", func(r io.Reader) error { return firstError(p.InteractiveSeq(r)) })
+		if !tc.notWords {
+			check("WordsSeq", func(r io.Reader) error { return firstError(p.WordsSeq(r)) })
 		}
 	}
 }
@@ -1117,31 +985,6 @@ func TestLitEndEscapedNewline(t *testing.T) {
 	}
 }
 
-func TestStmtEndHeredoc(t *testing.T) {
-	t.Parallel()
-	// A statement ends after the bodies of its heredocs,
-	// even when a separator like `;` follows the redirect.
-	tests := []struct {
-		in   string
-		want string // as printed by [Pos.String]
-	}{
-		{"cat <<EOF\nbody\nEOF\n", "3:4"},
-		{"cat <<EOF;\nbody\nEOF\n", "3:4"},
-		{"cat <<EOF &\nbody\nEOF\n", "3:4"},
-		{"cat <<EOF; echo\nbody\nEOF\n", "3:4"},
-		{"cat <<EOF;\nbody", "2:5"},
-		{"cat <<EOF >out\nbody\nEOF\n", "3:4"},
-		{"cat <<EOF >out;\nbody\nEOF\n", "3:4"},
-	}
-	for _, tc := range tests {
-		t.Run(fmt.Sprintf("%q", tc.in), func(t *testing.T) {
-			f, err := NewParser().Parse(strings.NewReader(tc.in), "")
-			qt.Assert(t, qt.IsNil(err))
-			qt.Assert(t, qt.Equals(f.Stmts[0].End().String(), tc.want))
-		})
-	}
-}
-
 func TestPosAddCol(t *testing.T) {
 	t.Parallel()
 
@@ -1195,88 +1038,6 @@ func TestParseHighControlRunes(t *testing.T) {
 	}
 }
 
-func TestNodeEndPos(t *testing.T) {
-	t.Parallel()
-
-	// An array element with an index but no value ends after the "]=".
-	p := NewParser()
-	f, err := p.Parse(strings.NewReader("declare -A x=([index]=)"), "")
-	qt.Assert(t, qt.IsNil(err))
-	elem := f.Stmts[0].Cmd.(*DeclClause).Args[1].Array.Elems[0]
-	qt.Check(t, qt.Equals(elem.End().Offset(), uint(22)))
-
-	// A trailing comment ends the file even when a leading comment exists.
-	p = NewParser(KeepComments(true))
-	f, err = p.Parse(strings.NewReader("# lead\nfoo # trail\n"), "")
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.Equals(f.End().Offset(), uint(18)))
-
-	// A naked indexed assignment ends after the "]"; there is no "=".
-	f, err = p.Parse(strings.NewReader("declare a[1]"), "")
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.Equals(f.Stmts[0].Cmd.(*DeclClause).Args[0].End().Offset(), uint(12)))
-
-	// The mksh brace forms of for and case clauses end after the "}",
-	// not four bytes as if it were "done" or "esac".
-	p = NewParser(Variant(LangMirBSDKorn))
-	f, err = p.Parse(strings.NewReader("for i in a; { b; }"), "")
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.Equals(f.Stmts[0].Cmd.(*ForClause).End().Offset(), uint(18)))
-
-	f, err = p.Parse(strings.NewReader("case x { a) b ;; }"), "")
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.Equals(f.Stmts[0].Cmd.(*CaseClause).End().Offset(), uint(18)))
-
-	// The short forms of zsh repeat loops end with their body, if any.
-	p = NewParser(Variant(LangZsh), RecoverErrors(1))
-	f, err = p.Parse(strings.NewReader("repeat 3 foo"), "")
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.Equals(f.Stmts[0].Cmd.(*RepeatClause).End().Offset(), uint(12)))
-
-	f, err = p.Parse(strings.NewReader("repeat 3"), "")
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.Equals(f.Stmts[0].Cmd.(*RepeatClause).End().Offset(), uint(8)))
-
-	// The long form ends with its recovered "done", not its last statement.
-	f, err = p.Parse(strings.NewReader("repeat 3; do foo"), "")
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.IsTrue(f.Stmts[0].Cmd.(*RepeatClause).End().IsRecovered()))
-
-	// So do the short forms of zsh's other loops.
-	for _, tc := range []struct {
-		src  string
-		want uint
-	}{
-		{"for i (a b) foo", 15},
-		{"for i (a b)", 11},
-		{"foreach i (a b) foo; end", 24},
-		{"while ((x))", 11},
-		{"while", 5},
-	} {
-		f, err = p.Parse(strings.NewReader(tc.src), "")
-		qt.Assert(t, qt.IsNil(err))
-		qt.Check(t, qt.Equals(f.Stmts[0].Cmd.End().Offset(), tc.want), qt.Commentf("%q", tc.src))
-	}
-
-	// A time clause without a command ends after its last flag.
-	p = NewParser()
-	for _, tc := range []struct {
-		src  string
-		want uint
-	}{
-		{"time", 4},
-		{"time -p", 7},
-		{"time --", 7},
-		{"time -p --", 10},
-		{"time  --", 8},
-		{"time \\\n--", 9},
-	} {
-		f, err = p.Parse(strings.NewReader(tc.src), "")
-		qt.Assert(t, qt.IsNil(err))
-		qt.Check(t, qt.Equals(f.Stmts[0].Cmd.End().Offset(), tc.want), qt.Commentf("%q", tc.src))
-	}
-}
-
 func TestNodePos(t *testing.T) {
 	t.Parallel()
 
@@ -1303,7 +1064,7 @@ func TestNodeEnd(t *testing.T) {
 		lang LangVariant
 		in   string
 		node string // type name of the first node of that type
-		want string // as printed by [Pos.String]
+		want string // as printed by [Pos.String], or "recovered"
 	}{
 		// A case item without commands nor an operator ends after its ")".
 		{LangBash, "case a in b) esac", "CaseItem", "1:13"},
@@ -1336,11 +1097,51 @@ func TestNodeEnd(t *testing.T) {
 		{LangBash, "[[ a ]\\\n]", "TestClause", "2:2"},
 		{LangZsh, "{ if a; then b; fi}", "IfClause", "1:19"},
 		{LangZsh, "{ if a; then b; f\\\ni}", "IfClause", "2:2"},
+
+		// A statement ends after the bodies of its heredocs,
+		// even when a separator like `;` follows the redirect.
+		{LangBash, "cat <<EOF\nbody\nEOF\n", "Stmt", "3:4"},
+		{LangBash, "cat <<EOF;\nbody\nEOF\n", "Stmt", "3:4"},
+		{LangBash, "cat <<EOF &\nbody\nEOF\n", "Stmt", "3:4"},
+		{LangBash, "cat <<EOF; echo\nbody\nEOF\n", "Stmt", "3:4"},
+		{LangBash, "cat <<EOF;\nbody", "Stmt", "2:5"},
+		{LangBash, "cat <<EOF >out\nbody\nEOF\n", "Stmt", "3:4"},
+		{LangBash, "cat <<EOF >out;\nbody\nEOF\n", "Stmt", "3:4"},
+
+		// An array element with an index but no value ends after the "]=".
+		{LangBash, "declare -A x=([index]=)", "ArrayElem", "1:23"},
+		// A naked indexed assignment ends after the "]"; there is no "=".
+		{LangBash, "declare a[1]", "Assign", "1:13"},
+		// A trailing comment ends the file even when a leading comment exists.
+		{LangBash, "# lead\nfoo # trail\n", "File", "2:12"},
+
+		// The mksh brace forms of for and case clauses end after the "}".
+		{LangMirBSDKorn, "for i in a; { b; }", "ForClause", "1:19"},
+		{LangMirBSDKorn, "case x { a) b ;; }", "CaseClause", "1:19"},
+
+		// The short forms of zsh loops end with their body, if any.
+		{LangZsh, "repeat 3 foo", "RepeatClause", "1:13"},
+		{LangZsh, "repeat 3", "RepeatClause", "1:9"},
+		{LangZsh, "for i (a b) foo", "ForClause", "1:16"},
+		{LangZsh, "for i (a b)", "ForClause", "1:12"},
+		{LangZsh, "foreach i (a b) foo; end", "ForClause", "1:25"},
+		{LangZsh, "while ((x))", "WhileClause", "1:12"},
+		{LangZsh, "while", "WhileClause", "1:6"},
+		// The long form ends with its recovered "done", not its last statement.
+		{LangZsh, "repeat 3; do foo", "RepeatClause", "recovered"},
+
+		// A time clause without a command ends after its last flag.
+		{LangBash, "time", "TimeClause", "1:5"},
+		{LangBash, "time -p", "TimeClause", "1:8"},
+		{LangBash, "time --", "TimeClause", "1:8"},
+		{LangBash, "time -p --", "TimeClause", "1:11"},
+		{LangBash, "time  --", "TimeClause", "1:9"},
+		{LangBash, "time \\\n--", "TimeClause", "2:3"},
 	}
 	for _, tc := range tests {
 		t.Run(fmt.Sprintf("%q", tc.in), func(t *testing.T) {
 			for _, r := range readersFor(tc.in) {
-				f, err := NewParser(Variant(tc.lang)).Parse(r, "")
+				f, err := NewParser(Variant(tc.lang), KeepComments(true), RecoverErrors(1)).Parse(r, "")
 				qt.Assert(t, qt.IsNil(err))
 				var found Node
 				Walk(f, func(node Node) bool {
@@ -1350,7 +1151,13 @@ func TestNodeEnd(t *testing.T) {
 					return found == nil
 				})
 				qt.Assert(t, qt.IsNotNil(found))
-				qt.Check(t, qt.Equals(found.End().String(), tc.want))
+				end := found.End()
+				got := end.String()
+				if end.IsRecovered() {
+					got = "recovered"
+				}
+				qt.Check(t, qt.Equals(got, tc.want))
+				sanityChecker{tb: t, src: tc.in}.checkLineCol(found, end)
 			}
 		})
 	}
@@ -1368,148 +1175,44 @@ func TestParseRecoverErrors(t *testing.T) {
 	}{
 		{src: "foo;"},
 		{src: "foo"},
-		{
-			src:         "'incomp",
-			wantMissing: 1,
-		},
-		{
-			src:         "foo; 'incomp",
-			wantMissing: 1,
-		},
-		{
-			src:         "{ incomp",
-			wantMissing: 1,
-		},
-		{
-			src:         "(incomp",
-			wantMissing: 1,
-		},
-		{
-			src:         "(incomp; foo",
-			wantMissing: 1,
-		},
-		{
-			src:         "$(incomp",
-			wantMissing: 1,
-		},
-		{
-			src:         "((incomp",
-			wantMissing: 1,
-		},
-		{
-			src:         "$((incomp",
-			wantMissing: 1,
-		},
-		{
-			src:         "$[incomp",
-			wantMissing: 1,
-		},
-		{
-			src:         "if foo",
-			wantMissing: 3,
-		},
-		{
-			src:         "if foo; then bar",
-			wantMissing: 1,
-		},
-		{
-			src:         "for i in 1 2 3; echo $i; done",
-			wantMissing: 1,
-		},
-		{
-			src:         "repeat",
-			lang:        LangZsh,
-			wantMissing: 1,
-		},
-		{
-			src:         "repeat 3; do foo",
-			lang:        LangZsh,
-			wantMissing: 1,
-		},
-		{
-			src:         "foreach i (a b) foo",
-			lang:        LangZsh,
-			wantMissing: 1,
-		},
-		{
-			src:         "for i (a b",
-			lang:        LangZsh,
-			wantMissing: 1,
-		},
-		{
-			src:         `"incomp`,
-			wantMissing: 1,
-		},
-		{
-			src:         "`incomp",
-			wantMissing: 1,
-		},
-		{
-			src:         "incomp >",
-			wantMissing: 1,
-		},
-		{
-			src:         "${incomp",
-			wantMissing: 1,
-		},
-		{
-			src:         "${ incomp",
-			wantMissing: 1,
-		},
-		{
-			src:         "${|incomp",
-			wantMissing: 1,
-		},
-		{
-			src:         "[[ incomp",
-			wantMissing: 1,
-		},
-		{
-			src:         "incomp | ",
-			wantMissing: 1,
-		},
-		{
-			src:         "incomp || ",
-			wantMissing: 1,
-		},
-		{
-			src:         "incomp && ",
-			wantMissing: 1,
-		},
-		{
-			src:         `(one | { two >`,
-			wantMissing: 3,
-		},
-		{
-			src:         `(one > ; two | ); { three`,
-			wantMissing: 3,
-		},
-		{
-			src:         "case x in (",
-			wantMissing: 3,
-		},
-		{
-			src:     "badsyntax)",
-			wantErr: true,
-		},
-		{
-			src:     "v=$(( x  y ))",
-			wantErr: true,
-		},
-		{
-			src:     "${0#$[a a]\xf1",
-			wantErr: true,
-		},
+		{src: "'incomp", wantMissing: 1},
+		{src: "foo; 'incomp", wantMissing: 1},
+		{src: "{ incomp", wantMissing: 1},
+		{src: "(incomp", wantMissing: 1},
+		{src: "(incomp; foo", wantMissing: 1},
+		{src: "$(incomp", wantMissing: 1},
+		{src: "((incomp", wantMissing: 1},
+		{src: "$((incomp", wantMissing: 1},
+		{src: "$[incomp", wantMissing: 1},
+		{src: "if foo", wantMissing: 3},
+		{src: "if foo; then bar", wantMissing: 1},
+		{src: "for i in 1 2 3; echo $i; done", wantMissing: 1},
+		{src: "repeat", lang: LangZsh, wantMissing: 1},
+		{src: "repeat 3; do foo", lang: LangZsh, wantMissing: 1},
+		{src: "foreach i (a b) foo", lang: LangZsh, wantMissing: 1},
+		{src: "for i (a b", lang: LangZsh, wantMissing: 1},
+		{src: `"incomp`, wantMissing: 1},
+		{src: "`incomp", wantMissing: 1},
+		{src: "incomp >", wantMissing: 1},
+		{src: "${incomp", wantMissing: 1},
+		{src: "${ incomp", wantMissing: 1},
+		{src: "${|incomp", wantMissing: 1},
+		{src: "[[ incomp", wantMissing: 1},
+		{src: "incomp | ", wantMissing: 1},
+		{src: "incomp || ", wantMissing: 1},
+		{src: "incomp && ", wantMissing: 1},
+		{src: `(one | { two >`, wantMissing: 3},
+		{src: `(one > ; two | ); { three`, wantMissing: 3},
+		{src: "case x in (", wantMissing: 3},
+		{src: "badsyntax)", wantErr: true},
+		{src: "v=$(( x  y ))", wantErr: true},
+		{src: "${0#$[a a]\xf1", wantErr: true},
 	}
 	printer := NewPrinter()
 	for _, tc := range tests {
 		t.Run("", func(t *testing.T) {
 			t.Logf("input: %s", tc.src)
-			lang := tc.lang
-			if lang == 0 {
-				lang = LangBash
-			}
-			parser := NewParser(RecoverErrors(3), Variant(lang))
+			parser := NewParser(RecoverErrors(3), Variant(tc.lang))
 			r := strings.NewReader(tc.src)
 			f, err := parser.Parse(r, "")
 			if tc.wantErr {
