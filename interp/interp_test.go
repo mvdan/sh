@@ -1344,9 +1344,9 @@ var runTests = []runTestGroup{
 		{"x=b; b=c; c=7; echo $((x))", "7\n"},
 		{"a=; echo $((a+1)); unset u; echo $((u+1))", "1\n1\n"},
 		{"x='2#101'; echo $((x)); x='0x1f'; echo $((x+1)); x=-3; echo $((x)) $((-x))", "5\n32\n-3 3\n"},
-		{"i=7; s='i=8'; echo $((s += i)) $s $i", "15 15 8\n #IGNORE we evaluate the old value last"},
-		{"s=y; y=3; echo $((s += (y = 10))) $y", "20 10\n #IGNORE we evaluate the old value last"},
-		{"a=(i=8 2); i=7; echo $((a[0] *= i)) ${a[@]}", "56 56 2\n #IGNORE we evaluate the old value last"},
+		{"i=7; s='i=8'; echo $((s += i)) $s $i", "16 16 8\n"},
+		{"s=y; y=3; echo $((s += (y = 10))) $y", "13 10\n"},
+		{"a=(i=8 2); i=7; echo $((a[0] *= i)) ${a[@]}", "64 64 2\n"},
 		{"let 'a = 5 + 4'; echo $a", "9\n"},
 		// Arithmetic follows double-quote rules, so a single quote is literal,
 		// unlike in the arguments of let.

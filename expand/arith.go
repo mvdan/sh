@@ -378,17 +378,20 @@ func (e *expander) assgnArit(b *syntax.BinaryArithm) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	var old int
+	if b.Op != syntax.Assgn {
+		// Like Bash, evaluate the old value before the operand,
+		// as either may have side effects on the other.
+		if old, err = e.arithmValue(oldStr); err != nil {
+			return 0, err
+		}
+	}
 	arg, err := e.arithm(b.Y)
 	if err != nil {
 		return 0, err
 	}
 	val := int64(arg)
 	if b.Op != syntax.Assgn {
-		// A plain assignment does not need the old value.
-		old, err := e.arithmValue(oldStr)
-		if err != nil {
-			return 0, err
-		}
 		if val, err = binArit(assgnBinOp(b.Op), int64(old), val); err != nil {
 			return 0, err
 		}
