@@ -2145,12 +2145,12 @@ var runTests = []runTestGroup{
 		// When popd cannot change to a directory, it stays on the stack.
 		{
 			"mkdir a; pushd a >/dev/null; pushd >/dev/null; rm -r a; popd 2>/dev/null; set -- $(dirs); echo $#",
-			"1\n #IGNORE bash keeps both directories",
+			"2\n",
 		},
 		// When pushd cannot, the current directory takes its place.
 		{
 			"mkdir a; pushd a >/dev/null; pushd >/dev/null; rm -r a; pushd 2>/dev/null; pushd >/dev/null; popd >/dev/null 2>&1; echo $?",
-			"1\n #IGNORE bash drops the directory",
+			"0\n",
 		},
 	}},
 	{"binary-cmd", []runTest{

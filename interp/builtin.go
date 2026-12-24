@@ -695,39 +695,30 @@ dispatch:
 			change = false
 			args = args[1:]
 		}
-		swap := func() string {
-			oldtop := r.dirStack[len(r.dirStack)-1]
-			top := r.dirStack[len(r.dirStack)-2]
-			r.dirStack[len(r.dirStack)-1] = top
-			r.dirStack[len(r.dirStack)-2] = oldtop
-			return top
-		}
 		switch len(args) {
 		case 0:
 			if !change {
 				break
 			}
-			if len(r.dirStack) < 2 {
+			if len(r.dirStack) == 0 {
 				return failf(1, "pushd: no other directory\n")
 			}
-			newtop := swap()
-			if code := r.changeDir(ctx, "pushd", newtop); code != 0 {
-				exit.code = code
+			top := len(r.dirStack) - 1
+			dir := r.dirStack[top]
+			r.dirStack[top] = r.Dir // like Bash, even if we fail below
+			if exit.code = r.changeDir(ctx, "pushd", dir); exit.code != 0 {
 				return exit
 			}
 			r.printDirs()
 		case 1:
+			dir := args[0]
 			if change {
-				r.dirStack = append(r.dirStack, r.Dir)
-				if code := r.changeDir(ctx, "pushd", args[0]); code != 0 {
-					r.dirStack = r.dirStack[:len(r.dirStack)-1]
-					exit.code = code
+				dir = r.Dir
+				if exit.code = r.changeDir(ctx, "pushd", args[0]); exit.code != 0 {
 					return exit
 				}
-			} else {
-				r.dirStack = append(r.dirStack, args[0])
-				swap()
 			}
+			r.dirStack = append(r.dirStack, dir)
 			r.printDirs()
 		default:
 			return failf(2, "pushd: too many arguments\n")
@@ -740,20 +731,16 @@ dispatch:
 		}
 		switch len(args) {
 		case 0:
-			if len(r.dirStack) < 2 {
+			next := len(r.dirStack) - 1
+			if next < 0 {
 				return failf(1, "popd: directory stack empty\n")
 			}
-			oldtop := r.dirStack[len(r.dirStack)-1]
-			r.dirStack = r.dirStack[:len(r.dirStack)-1]
 			if change {
-				newtop := r.dirStack[len(r.dirStack)-1]
-				if code := r.changeDir(ctx, "popd", newtop); code != 0 {
-					exit.code = code
+				if exit.code = r.changeDir(ctx, "popd", r.dirStack[next]); exit.code != 0 {
 					return exit
 				}
-			} else {
-				r.dirStack[len(r.dirStack)-1] = oldtop
 			}
+			r.dirStack = r.dirStack[:next]
 			r.printDirs()
 		default:
 			return failf(2, "popd: invalid argument\n")
@@ -1209,15 +1196,15 @@ func (r *Runner) declBuiltin(ctx context.Context, name string, args []string, te
 	return r.exit
 }
 
-// printDirs prints the directory stack like `dirs`, top first.
+// dirs returns the directory stack like `dirs`, starting with the current one.
+func (r *Runner) dirs() []string {
+	list := append(slices.Clone(r.dirStack), r.Dir)
+	slices.Reverse(list)
+	return list
+}
+
 func (r *Runner) printDirs() {
-	for i, dir := range slices.Backward(r.dirStack) {
-		r.out(dir)
-		if i > 0 {
-			r.out(" ")
-		}
-	}
-	r.out("\n")
+	r.outf("%s\n", strings.Join(r.dirs(), " "))
 }
 
 func (r *Runner) printOptLine(name string, enabled, supported bool) {
@@ -1328,7 +1315,6 @@ func (r *Runner) checkDir(ctx context.Context, path string) (string, error) {
 
 func (r *Runner) setDir(path string) {
 	r.Dir = path
-	r.dirStack[len(r.dirStack)-1] = path // the top is the current directory
 	r.setVarString("OLDPWD", r.envGet("PWD"))
 	r.setVarString("PWD", path)
 }

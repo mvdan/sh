@@ -196,10 +196,9 @@ type Runner struct {
 
 	opts runnerOpts
 
-	// Most scripts don't use pushd/popd, so make space for the initial PWD
-	// without requiring an extra allocation.
-	dirStack     []string
-	dirBootstrap [1]string
+	// dirStack holds the directories under the current one, [Runner.Dir],
+	// which is always the top of the stack.
+	dirStack []string
 
 	optState getopts
 
@@ -492,7 +491,6 @@ func New(opts ...RunnerOption) (*Runner, error) {
 		// Options like Params("-o") may print before StdIO is applied.
 		stdio: stdio{stdout: io.Discard, stderr: io.Discard},
 	}
-	r.dirStack = r.dirBootstrap[:0]
 	// turn "on" the default Bash options
 	for i, opt := range bashOptsTable {
 		r.opts[len(posixOptsTable)+i] = opt.defaultState
@@ -1100,8 +1098,6 @@ func (r *Runner) Reset() {
 
 		// emptied below, to reuse the space
 		Vars: r.Vars,
-
-		dirStack: r.dirStack[:0],
 	}
 	if r.Vars == nil {
 		r.Vars = make(map[string]expand.Variable)
@@ -1134,8 +1130,6 @@ func (r *Runner) Reset() {
 	r.setVar("PWD", expand.Variable{Set: true, Exported: true, Kind: expand.String, Str: r.Dir})
 	r.setVarString("IFS", " \t\n")
 	r.setVarString("OPTIND", "1")
-
-	r.dirStack = append(r.dirStack, r.Dir)
 
 	r.didReset = true
 }
@@ -1389,7 +1383,7 @@ func (r *Runner) subshell(background bool) *Runner {
 	if r.opts[optErrTrace] {
 		r2.trapErr = r.trapErr
 	}
-	r2.dirStack = append(r2.dirBootstrap[:0], r.dirStack...)
+	r2.dirStack = slices.Clone(r.dirStack)
 	r2.fillExpandConfig(r.ectx)
 	r2.didReset = true
 	return r2
