@@ -2581,6 +2581,32 @@ func TestPrintNodeTypes(t *testing.T) {
 	}
 }
 
+func TestPrintBraceExp(t *testing.T) {
+	t.Parallel()
+	in := "echo a{b,$c}d {1..3} {a..z..2}'x' {,x{y,z}}\n"
+	f, err := NewParser().Parse(strings.NewReader(in), "")
+	qt.Assert(t, qt.IsNil(err))
+	args := f.Stmts[0].Cmd.(*CallExpr).Args
+	for _, word := range args[1:] {
+		qt.Assert(t, qt.IsTrue(SplitBraces(word)))
+	}
+	got, err := strPrint(NewPrinter(), f)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(got, "echo ad  'x' \n")) // TODO: should be the same as the input
+	got, err = strPrint(NewPrinter(), args[1].Parts[1])
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(got, "")) // TODO: should be "{b,$c}"
+
+	// Escaped newlines are removed, as indenting the next line would split the word.
+	f, err = NewParser().Parse(strings.NewReader("{\n\techo {a,\\\n$b}\n}\n"), "")
+	qt.Assert(t, qt.IsNil(err))
+	args = f.Stmts[0].Cmd.(*Block).Stmts[0].Cmd.(*CallExpr).Args
+	qt.Assert(t, qt.IsTrue(SplitBraces(args[1])))
+	got, err = strPrint(NewPrinter(), f)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(got, "{\n\techo \n}\n")) // TODO: should be "{\n\techo {a,$b}\n}\n"
+}
+
 func TestPrintManyStmts(t *testing.T) {
 	t.Parallel()
 	tests := [...]struct {
