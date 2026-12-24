@@ -1624,92 +1624,13 @@ func (p *Parser) advanceLitRe(r rune) {
 	}
 }
 
+// testUnaryOp is like [findOperator], but also supports aliases.
 func testUnaryOp(val string) UnTestOperator {
 	switch val {
-	case "!":
-		return TsNot
-	case "-e", "-a":
+	case "-a":
 		return TsExists
-	case "-f":
-		return TsRegFile
-	case "-d":
-		return TsDirect
-	case "-c":
-		return TsCharSp
-	case "-b":
-		return TsBlckSp
-	case "-p":
-		return TsNmPipe
-	case "-S":
-		return TsSocket
-	case "-L", "-h":
+	case "-h":
 		return TsSmbLink
-	case "-k":
-		return TsSticky
-	case "-g":
-		return TsGIDSet
-	case "-u":
-		return TsUIDSet
-	case "-G":
-		return TsGrpOwn
-	case "-O":
-		return TsUsrOwn
-	case "-N":
-		return TsModif
-	case "-r":
-		return TsRead
-	case "-w":
-		return TsWrite
-	case "-x":
-		return TsExec
-	case "-s":
-		return TsNoEmpty
-	case "-t":
-		return TsFdTerm
-	case "-z":
-		return TsEmpStr
-	case "-n":
-		return TsNempStr
-	case "-o":
-		return TsOptSet
-	case "-v":
-		return TsVarSet
-	case "-R":
-		return TsRefVar
-	default:
-		return 0
 	}
-}
-
-func testBinaryOp(val string) BinTestOperator {
-	switch val {
-	case "=":
-		return TsMatchShort
-	case "==":
-		return TsMatch
-	case "!=":
-		return TsNoMatch
-	case "=~":
-		return TsReMatch
-	case "-nt":
-		return TsNewer
-	case "-ot":
-		return TsOlder
-	case "-ef":
-		return TsDevIno
-	case "-eq":
-		return TsEql
-	case "-ne":
-		return TsNeq
-	case "-le":
-		return TsLeq
-	case "-ge":
-		return TsGeq
-	case "-lt":
-		return TsLss
-	case "-gt":
-		return TsGtr
-	default:
-		return 0
-	}
+	return findOperator[UnTestOperator](val)
 }

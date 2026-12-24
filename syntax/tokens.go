@@ -448,17 +448,22 @@ func marshalOperator[T operator](o T) ([]byte, error) {
 }
 
 func unmarshalOperator[T operator](o *T, text []byte) error {
-	if len(text) == 0 {
-		*o = 0
-		return nil
+	op := findOperator[T](string(text))
+	if op == 0 && len(text) > 0 {
+		return fmt.Errorf("invalid %s: %q", reflect.TypeFor[T]().Name(), text)
 	}
-	for i := range T(len(_token_index) - 1) {
-		if i.String() == string(text) && i.valid() {
-			*o = i
-			return nil
+	*o = op
+	return nil
+}
+
+// findOperator returns the operator with the source form val, or zero.
+func findOperator[T operator](val string) T {
+	for o := range T(len(_token_index) - 1) {
+		if o.String() == val && o.valid() {
+			return o
 		}
 	}
-	return fmt.Errorf("invalid %s: %q", reflect.TypeFor[T]().Name(), text)
+	return 0
 }
 
 func (o RedirOperator) MarshalText() ([]byte, error)    { return marshalOperator(o) }

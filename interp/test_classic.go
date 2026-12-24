@@ -138,67 +138,20 @@ func (p *testParser) testExprBase() syntax.TestExpr {
 	}
 }
 
-// testUnaryOp is an exact copy of syntax's.
 func testUnaryOp(val string) syntax.UnTestOperator {
 	switch val {
 	case "!":
 		return syntax.TsNot
 	case "(":
 		return syntax.TsParen
-	case "-e", "-a":
+	case "-a":
 		return syntax.TsExists
-	case "-f":
-		return syntax.TsRegFile
-	case "-d":
-		return syntax.TsDirect
-	case "-c":
-		return syntax.TsCharSp
-	case "-b":
-		return syntax.TsBlckSp
-	case "-p":
-		return syntax.TsNmPipe
-	case "-S":
-		return syntax.TsSocket
-	case "-L", "-h":
+	case "-h":
 		return syntax.TsSmbLink
-	case "-k":
-		return syntax.TsSticky
-	case "-g":
-		return syntax.TsGIDSet
-	case "-u":
-		return syntax.TsUIDSet
-	case "-G":
-		return syntax.TsGrpOwn
-	case "-O":
-		return syntax.TsUsrOwn
-	case "-N":
-		return syntax.TsModif
-	case "-r":
-		return syntax.TsRead
-	case "-w":
-		return syntax.TsWrite
-	case "-x":
-		return syntax.TsExec
-	case "-s":
-		return syntax.TsNoEmpty
-	case "-t":
-		return syntax.TsFdTerm
-	case "-z":
-		return syntax.TsEmpStr
-	case "-n":
-		return syntax.TsNempStr
-	case "-o":
-		return syntax.TsOptSet
-	case "-v":
-		return syntax.TsVarSet
-	case "-R":
-		return syntax.TsRefVar
-	default:
-		return illegalTok
 	}
+	return findOp(val, syntax.TsExists, syntax.TsRefVar)
 }
 
-// testBinaryOp is like syntax's, but with -a and -o, and without =~.
 func testBinaryOp(val string) syntax.BinTestOperator {
 	switch val {
 	case "-a":
@@ -209,25 +162,20 @@ func testBinaryOp(val string) syntax.BinTestOperator {
 		return syntax.TsMatch
 	case "!=":
 		return syntax.TsNoMatch
-	case "-nt":
-		return syntax.TsNewer
-	case "-ot":
-		return syntax.TsOlder
-	case "-ef":
-		return syntax.TsDevIno
-	case "-eq":
-		return syntax.TsEql
-	case "-ne":
-		return syntax.TsNeq
-	case "-le":
-		return syntax.TsLeq
-	case "-ge":
-		return syntax.TsGeq
-	case "-lt":
-		return syntax.TsLss
-	case "-gt":
-		return syntax.TsGtr
-	default:
-		return illegalTok
 	}
+	return findOp(val, syntax.TsNewer, syntax.TsGtr) // without =~
+}
+
+// findOp returns the operator between first and last with the source form val,
+// or [illegalTok].
+func findOp[T interface {
+	~uint32
+	String() string
+}](val string, first, last T) T {
+	for op := first; op <= last; op++ {
+		if op.String() == val {
+			return op
+		}
+	}
+	return illegalTok
 }

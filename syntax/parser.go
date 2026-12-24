@@ -3338,7 +3338,7 @@ func (p *Parser) testExprBinary(level int) TestExpr {
 		if p.val == "]]" {
 			return left
 		}
-		if p.tok = token(testBinaryOp(p.val)); p.tok == illegalTok {
+		if p.tok = token(findOperator[BinTestOperator](p.val)); p.tok == illegalTok {
 			p.curErr("not a valid test operator: %#q", p.val)
 		}
 	case rdrIn, rdrOut:
@@ -3386,39 +3386,6 @@ func (p *Parser) testExprUnary() TestExpr {
 	switch p.tok {
 	case _EOF, rightParen:
 		return nil
-	case _LitWord:
-		op := token(testUnaryOp(p.val))
-		switch op {
-		case illegalTok:
-		case tsRefVar: // not available in mksh or zsh
-			if p.lang.in(langBashLike) {
-				p.tok = op
-			}
-		case tsModif: // not available in mksh
-			if p.lang.in(langBashLike | LangZsh) {
-				p.tok = op
-			}
-		default:
-			p.tok = op
-		}
-	}
-	switch p.tok {
-	case exclMark:
-		u := &UnaryTest{OpPos: p.pos, Op: TsNot}
-		p.next()
-		if u.X = p.testExprBinary(2); u.X == nil {
-			p.followErrExp(u.OpPos, u.Op)
-		}
-		return u
-	case tsExists, tsRegFile, tsDirect, tsCharSp, tsBlckSp, tsNmPipe,
-		tsSocket, tsSmbLink, tsSticky, tsGIDSet, tsUIDSet, tsGrpOwn,
-		tsUsrOwn, tsModif, tsRead, tsWrite, tsExec, tsNoEmpty,
-		tsFdTerm, tsEmpStr, tsNempStr, tsOptSet, tsVarSet, tsRefVar:
-		u := &UnaryTest{OpPos: p.pos, Op: UnTestOperator(p.tok)}
-		p.next()
-		p.testZshNewl()
-		u.X = p.followWordTok(token(u.Op), u.OpPos)
-		return u
 	case leftParen:
 		pe := &ParenTest{Lparen: p.pos}
 		p.next()
@@ -3431,14 +3398,28 @@ func (p *Parser) testExprUnary() TestExpr {
 		if p.val == "]]" {
 			return nil
 		}
-		fallthrough
-	default:
-		if w := p.getWord(); w != nil {
-			return w
+		op := token(testUnaryOp(p.val))
+		if op == illegalTok ||
+			(op == tsRefVar && !p.lang.in(langBashLike)) || // not available in mksh or zsh
+			(op == tsModif && !p.lang.in(langBashLike|LangZsh)) { // not available in mksh
+			break
 		}
-		// otherwise we'd return a typed nil above
-		return nil
+		u := &UnaryTest{OpPos: p.pos, Op: UnTestOperator(op)}
+		p.next()
+		if op == exclMark {
+			if u.X = p.testExprBinary(2); u.X == nil {
+				p.followErrExp(u.OpPos, op)
+			}
+			return u
+		}
+		p.testZshNewl()
+		u.X = p.followWordTok(op, u.OpPos)
+		return u
 	}
+	if w := p.getWord(); w != nil {
+		return w
+	}
+	return nil // not a typed nil
 }
 
 // testZshNewl skips newlines after a test operator, which only zsh allows.
