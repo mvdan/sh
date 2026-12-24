@@ -457,6 +457,9 @@ func formatInto(sb *strings.Builder, format string, args []string, ansiC bool) (
 			case 'v': // vertical tab
 				sb.WriteByte('\v')
 			case '\\', '\'', '"', '?': // just the character
+				if percentB && c != '\\' {
+					sb.WriteByte('\\') // not an escape sequence
+				}
 				sb.WriteByte(c)
 			case '0', '1', '2', '3', '4', '5', '6', '7':
 				if c == '0' && percentB {
