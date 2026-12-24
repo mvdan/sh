@@ -564,7 +564,7 @@ runeLoop:
 		r = p.runeSkipName()
 	}
 	if p.keepComments {
-		*p.curComs = append(*p.curComs, Comment{
+		p.accComs = append(p.accComs, Comment{
 			Hash: p.pos,
 			Text: p.endLit(),
 		})

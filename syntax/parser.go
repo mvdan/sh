@@ -594,7 +594,6 @@ type Parser struct {
 	wordCont bool
 
 	accComs []Comment
-	curComs *[]Comment
 
 	// stops holds the reserved words which end the statement list
 	// being parsed, such as "fi", "elif", and "else" in an if body.
@@ -674,7 +673,7 @@ func (p *Parser) reset(r io.Reader, name string) {
 	p.hdocStops, p.hdocParenEnd = nil, false
 	p.openBquotes = 0
 	p.openBquoteDbls = 0
-	p.accComs, p.curComs = nil, &p.accComs
+	p.accComs = nil
 	p.litBatch = nil
 	p.wordBatch = nil
 	p.stmtBatch = nil
