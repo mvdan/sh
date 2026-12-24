@@ -454,6 +454,7 @@ var runTests = []runTestGroup{
 		{`printf '\0412|\058'; echo $'\0412|\058'`, "!2|\x058!2|\x058\n"},
 		{`printf '%b|' '\0401' '\0400' '\0777'; printf '\401|\400|\777'; echo $'\401|\777'`, "\x01|\x00|\xff|\x01|\x00|\xff\x01|\xff\n"},
 		{`echo -e '\101'`, "A\n #IGNORE the echo builtin only supports octal escapes which start with a zero"},
+		{`printf '%b|' '\"\?\\'; echo -e '\"\?\\'; printf '\"\?\\'`, "\"?\\|\"?\\\n\"?\\ #IGNORE printf %b and echo -e should keep the backslashes in escaped quotes"},
 		{"printf 'a%bc'", "ac"},
 		{`printf '%b|%s\n' 'a\cb' x; printf '[%b]\n' c 'd\c' e f; printf '%s%b' 'g\c' 'h\c'`, "a[c]\n[dg\\ch"},
 		{"printf 'before\\x00after'", "before\x00after"},
