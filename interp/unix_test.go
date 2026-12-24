@@ -508,3 +508,55 @@ func TestLookPathDir(t *testing.T) {
 		qt.Assert(t, qt.Equals(got, test.want))
 	}
 }
+
+func TestStdIOReplace(t *testing.T) {
+	t.Parallel()
+
+	var first, second strings.Builder
+	runner, err := interp.New(interp.StdIO(nil, &first, &first))
+	qt.Assert(t, qt.IsNil(err))
+	runner.Reset()
+	ctx := runCtx(t)
+	// Process substitutions and the end of a script which used exec
+	// go back to the standard output given to [interp.StdIO].
+	run := func(r *interp.Runner) {
+		first.Reset()
+		second.Reset()
+		for _, src := range []string{"echo foo > >(cat); exec >/dev/null", "echo bar"} {
+			qt.Assert(t, qt.IsNil(r.Run(ctx, parse(t, nil, src))))
+			r.WaitBackground()
+		}
+	}
+
+	replace := interp.StdIO(nil, &second, &second)
+	for _, r := range []*interp.Runner{runner.Subshell(), runner} {
+		qt.Assert(t, qt.IsNil(replace(r)))
+		run(r)
+		// TODO: the first should be empty, and the second should have the output.
+		qt.Check(t, qt.Equals(first.String(), "foo\nbar\n"))
+		qt.Check(t, qt.Equals(second.String(), ""))
+	}
+
+	// Resetting goes back to the initial state.
+	runner.Reset()
+	run(runner)
+	qt.Check(t, qt.Equals(first.String(), "foo\nbar\n"))
+}
+
+func TestEnvTempDirReset(t *testing.T) {
+	t.Parallel()
+
+	var out strings.Builder
+	oldTempDir, tempDir := t.TempDir(), t.TempDir()
+	runner, err := interp.New(interp.Env(expand.ListEnviron("TMPDIR="+oldTempDir)), interp.StdIO(nil, &out, &out))
+	qt.Assert(t, qt.IsNil(err))
+	runner.Reset()
+
+	// A new environment applies once the runner is reset.
+	qt.Assert(t, qt.IsNil(interp.Env(expand.ListEnviron("TMPDIR="+tempDir))(runner)))
+	runner.Reset()
+	qt.Assert(t, qt.IsNil(runner.Run(runCtx(t), parse(t, nil, "echo <(true)"))))
+	runner.WaitBackground()
+	// TODO: should be tempDir.
+	qt.Assert(t, qt.Equals(filepath.Dir(out.String()), oldTempDir))
+}
