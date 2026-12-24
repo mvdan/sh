@@ -1294,9 +1294,10 @@ func (p *Printer) loop(loop Loop) {
 				p.writeLit(name.Value)
 			}
 		}
+		p.wantSpace = spaceRequired // a comment may follow
 		switch {
 		case loop.Lparen.IsValid():
-			p.spacedString(" (", Pos{})
+			p.spacedString("(", Pos{})
 			p.wantSpace = spaceNotRequired
 			coms, after := p.holdComments(loop.Lparen, loop.Rparen)
 			p.incLevel()
@@ -1313,7 +1314,7 @@ func (p *Printer) loop(loop Loop) {
 			p.rightParen(loop.Rparen)
 			p.pendingComments = append(p.pendingComments, after...)
 		case loop.InPos.IsValid():
-			p.spacedString(" in", Pos{})
+			p.spacedString("in", Pos{})
 			p.wordJoin(loop.Items)
 		}
 	case *CStyleLoop:

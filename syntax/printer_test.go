@@ -1679,6 +1679,8 @@ var printTables = []printTable{
 		},
 	}},
 	{name: "BlockNextLine", opts: []PrinterOption{BlockNextLine(true)}, cases: []printCase{
+		samePrint("for i # c\ndo\n\tfoo\ndone"),
+		samePrint("select i # c\ndo\n\tfoo\ndone"),
 		// Single-line statements are left alone.
 		samePrint("foo() { bar; }"),
 		samePrint("if a; then b; fi"),
