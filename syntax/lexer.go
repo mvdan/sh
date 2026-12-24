@@ -738,19 +738,14 @@ func (p *Parser) gotClobber() bool {
 	return false
 }
 
+// dqToken is like [Parser.regToken], but for double quotes,
+// where `$'` and `$"` are not tokens.
 func (p *Parser) dqToken(r rune) token {
-	switch r {
-	case '"':
-		return p.advance(dblQuote)
-	case '`':
-		// Don't call p.rune, as we need to work out p.openBquotes to
-		// properly handle backslashes in the lexer.
-		return bckQuote
-	case '$':
+	if r == '$' {
 		p.rune()
 		return p.dollarToken()
 	}
-	panic("unreachable")
+	return p.regToken(r)
 }
 
 // dblParenArithm reports whether the "((" or "$((" whose second parenthesis
@@ -1159,12 +1154,9 @@ loop:
 			if p.quote&allParamExpExp == 0 && p.litSize() > 1 {
 				break loop
 			}
-		case ':', '=', '%', '^', ',', '?', '!', '~', '*':
+		case ':', '=', '%', '^', ',', '?', '!', '~', '*', '[', ']', '+', '-',
+			' ', '\t', ';', '&', '>', '<', '|', '(', ')', '\n', '\r':
 			if p.quote&allArithmExpr != 0 {
-				break loop
-			}
-		case '[', ']', '+', '-', ' ', '\t', ';', '&', '>', '<', '|', '(', ')', '\n', '\r':
-			if p.quote&allKeepSpaces == 0 {
 				// A redirect operand must be a whole word, unlike in `let a=2>f`.
 				if p.quote == arithmExprLet && p.spaced && (r == '>' || r == '<') &&
 					p.peek() != '(' && p.isLitRedir() {
@@ -1254,9 +1246,7 @@ func (p *Parser) advanceLitNone(r rune) {
 loop:
 	for p.newLit(r); r != runeEOF; r = p.runeSkipName() {
 		switch r {
-		case ' ', '\t', '\n', '\r', '&', '|', ';', ')':
-			break loop
-		case '(':
+		case ' ', '\t', '\n', '\r', '&', '|', ';', '(', ')':
 			break loop
 		case '\\': // escaped byte follows
 			p.rune()

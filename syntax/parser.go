@@ -1205,28 +1205,17 @@ type LangError struct {
 }
 
 func (e LangError) Error() string {
-	var sb strings.Builder
-	if e.Filename != "" {
-		sb.WriteString(e.Filename)
-		sb.WriteString(":")
-	}
-	sb.WriteString(e.Pos.String())
-	sb.WriteString(": ")
-	sb.WriteString(e.Feature)
+	verb := "is"
 	if strings.HasSuffix(e.Feature, "s") {
-		sb.WriteString(" are a ")
-	} else {
-		sb.WriteString(" is a ")
+		verb = "are"
 	}
+	langs := make([]string, len(e.Langs))
 	for i, lang := range e.Langs {
-		if i > 0 {
-			sb.WriteString("/")
-		}
-		sb.WriteString(lang.String())
+		langs[i] = lang.String()
 	}
-	sb.WriteString(" feature; tried parsing as ")
-	sb.WriteString(e.LangUsed.String())
-	return sb.String()
+	text := fmt.Sprintf("%s %s a %s feature; tried parsing as %s",
+		e.Feature, verb, strings.Join(langs, "/"), e.LangUsed)
+	return ParseError{Filename: e.Filename, Pos: e.Pos, Text: text}.Error()
 }
 
 func (p *Parser) posErr(pos Pos, format string, args ...any) {
@@ -2013,46 +2002,37 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
 		p.rune()
 	}
 	// The parameter name itself, like $foo or $?.
-	switch p.r {
-	case '@', '*', '#', '$', '?', '!', '-':
-		r, pos := p.r, p.nextPos()
-		p.rune()
-		pe.Param = p.lit(pos, string(r))
-	default:
-		// Note that $1a is equivalent to ${1}a, but ${1a} is not.
-		// POSIX Shell says the latter is unspecified behavior, so match Bash's behavior.
-		pos := p.nextPos()
-		if pe.Short && asciiDigit(p.r) && p.lang.in(LangZsh) {
-			// Unlike other shells, zsh reads $10 as the tenth parameter.
-			for p.newLit(p.r); asciiDigit(p.r) || p.r == escNewl; p.rune() {
-			}
-			p.val = p.endLit()
-		} else if pe.Short && singleRuneParam(p.r) {
-			p.val = string(p.r)
-			p.rune()
-		} else {
-			for p.newLit(p.r); p.r != runeEOF; p.runeSkipName() {
-				if !paramNameRune(p.r) && p.r != escNewl {
-					break
-				}
-			}
-			p.val = p.endLit()
-			if !numberLiteral(p.val) && !ValidName(p.val) {
-				if pe.Short {
-					return nil // just "$"
-				}
-				if p.lang.in(LangZsh) && p.val == "" {
-					// Zsh allows omitting the parameter name, e.g. ${:-word}.
-					return pe
-				}
-				if p.val == "" && p.r == runeEOF {
-					p.tok = _EOF // more input could complete the name
-				}
-				p.posErr(pos, "invalid parameter name")
-			}
+	// Note that $1a is equivalent to ${1}a, but ${1a} is not.
+	// POSIX Shell says the latter is unspecified behavior, so match Bash's behavior.
+	pos, digit := p.nextPos(), asciiDigit(p.r)
+	switch {
+	case pe.Short && digit && p.lang.in(LangZsh):
+		// Unlike other shells, zsh reads $10 as the tenth parameter.
+		for p.newLit(p.r); asciiDigit(p.r) || p.r == escNewl; p.rune() {
 		}
-		pe.Param = p.lit(pos, p.val)
+		p.val = p.endLit()
+	case singleRuneParam(p.r) && (pe.Short || !digit):
+		p.val = string(p.r)
+		p.rune()
+	default:
+		for p.newLit(p.r); paramNameRune(p.r) || p.r == escNewl; p.runeSkipName() {
+		}
+		p.val = p.endLit()
+		if !numberLiteral(p.val) && !ValidName(p.val) {
+			if pe.Short {
+				return nil // just "$"
+			}
+			if p.lang.in(LangZsh) && p.val == "" {
+				// Zsh allows omitting the parameter name, e.g. ${:-word}.
+				return pe
+			}
+			if p.val == "" && p.r == runeEOF {
+				p.tok = _EOF // more input could complete the name
+			}
+			p.posErr(pos, "invalid parameter name")
+		}
 	}
+	pe.Param = p.lit(pos, p.val)
 	return pe
 }
 
@@ -2292,18 +2272,15 @@ func (p *Parser) assign(needEqual bool) *Assign {
 	as := &Assign{}
 	if p.eqlOffs > 0 { // foo=bar
 		nameEnd := p.eqlOffs
-		if p.lang.in(langBashLike|LangMirBSDKorn|LangZsh) && p.val[p.eqlOffs-1] == '+' {
-			// a+=b
+		if p.val[nameEnd-1] == '+' { // a+=b, as checked by hasValidIdent
 			as.Append = true
 			nameEnd--
 		}
 		as.Name = p.lit(p.pos, p.val[:nameEnd])
 		// since we're not using the entire p.val
 		as.Name.ValueEnd = posAddCol(as.Name.ValuePos, nameEnd)
-		left := p.lit(posAddCol(p.pos, 1), p.val[p.eqlOffs+1:])
-		if left.Value != "" {
-			left.ValuePos = posAddCol(left.ValuePos, p.eqlOffs)
-			as.Value = p.wordOne(left)
+		if val := p.val[p.eqlOffs+1:]; val != "" {
+			as.Value = p.wordOne(p.lit(posAddCol(p.pos, p.eqlOffs+1), val))
 		}
 		p.next()
 	} else { // foo[x]=bar
@@ -3756,14 +3733,11 @@ func (p *Parser) funcDecl(s *Stmt, pos Pos, long, withParens bool, names ...*Lit
 // which are its arguments. Redirects may be mixed with them.
 func (p *Parser) anonFuncArgs(s *Stmt, fd *FuncDecl) {
 	for !p.stopToken() {
-		switch {
-		case p.peekRedir():
+		if p.peekRedir() {
 			p.doRedirect(s)
 			continue
-		case p.tok == leftParen && p.r == ')':
-			return
 		}
-		w := p.getWord()
+		w := p.getWord() // nil at the `()` of another function
 		if w == nil {
 			return
 		}
