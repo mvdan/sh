@@ -536,41 +536,66 @@ func formatInto(sb *strings.Builder, format string, args []string, ansiC bool) (
 				fmts = append(fmts, c)
 			case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
 				fmts = append(fmts, c)
-			case 's', 'b', 'd', 'i', 'u', 'o', 'x':
+			case '.':
+				if slices.Contains(fmts, '.') {
+					return 0, false, fmt.Errorf("invalid format char: %c", c)
+				}
+				fmts = append(fmts, c)
+			case 's', 'b', 'd', 'i', 'u', 'o', 'x', 'X', 'e', 'E', 'f', 'F', 'g', 'G':
+				widthStr, precStr, hasPrec := strings.Cut(strings.TrimLeft(string(fmts[1:]), "+- "), ".")
+				width, _ := strconv.Atoi(widthStr)
+				prec, _ := strconv.Atoi(precStr)
+				// Go's fmt prints an error for widths and precisions over ten million.
+				if max(width, prec) > 10_000_000 {
+					return 0, false, errTooLarge
+				}
 				arg := ""
 				if len(args) > 0 {
 					arg, args = args[0], args[1:]
 				}
 				var farg any
-				if c == 'b' {
+				switch c {
+				case 'b':
 					// Passing in nil for args ensures that % format
 					// strings aren't processed; only escape sequences
 					// will be handled.
-					if _, stop, _ := formatInto(sb, arg, nil, false); stop {
-						return initialArgs, true, nil
+					var argSb strings.Builder
+					_, stop, _ = formatInto(&argSb, arg, nil, false)
+					arg = argSb.String()
+					c = 's'
+					fallthrough
+				case 's':
+					if hasPrec {
+						// Like Bash, count bytes, whereas Go counts runes.
+						arg = arg[:min(prec, len(arg))]
 					}
-				} else if c != 's' {
+					farg = arg
+				case 'd', 'i':
 					n, _ := strconv.ParseInt(arg, 0, 0)
-					if c == 'i' || c == 'd' {
-						farg = int(n)
-					} else {
-						farg = uint(n)
-					}
-					if c == 'i' || c == 'u' {
+					farg = int(n)
+					c = 'd'
+				case 'u', 'o', 'x', 'X':
+					n, _ := strconv.ParseInt(arg, 0, 0)
+					farg = uint(n)
+					if c == 'u' {
 						c = 'd'
 					}
-				} else {
-					farg = arg
-				}
-				if farg != nil {
-					// Go's fmt prints an error for widths over about ten million;
-					// fail properly on those over the limit.
-					width, _ := strconv.Atoi(strings.TrimLeft(string(fmts[1:]), "+- "))
-					if width > internal.MaxExpandSize {
-						return 0, false, errTooLarge
+				default:
+					n, err := strconv.ParseFloat(arg, 64)
+					if errors.Is(err, strconv.ErrSyntax) {
+						// Go requires an exponent in hexadecimal floats.
+						n, _ = strconv.ParseFloat(arg+"p0", 64)
 					}
-					fmts = append(fmts, c)
-					fmt.Fprintf(sb, string(fmts), farg)
+					farg = n
+					if !hasPrec {
+						// Go's %g defaults to the shortest representation.
+						fmts = append(fmts, ".6"...)
+					}
+				}
+				fmts = append(fmts, c)
+				fmt.Fprintf(sb, string(fmts), farg)
+				if stop {
+					return initialArgs, true, nil
 				}
 				fmts = nil
 				// A format can repeat a large argument or width many times.
