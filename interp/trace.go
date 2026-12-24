@@ -12,73 +12,48 @@ import (
 // tracer prints expressions like a shell would do if its
 // options '-o' is set to either 'xtrace' or its shorthand, '-x'.
 type tracer struct {
-	buf       bytes.Buffer
-	printer   *syntax.Printer
-	output    io.Writer
-	needsPlus bool
+	buf     bytes.Buffer // the current line, without its "+ " prefix
+	printer *syntax.Printer
+	output  io.Writer
 }
 
 func (r *Runner) tracer() *tracer {
 	if !r.opts[optXTrace] {
 		return nil
 	}
-
-	return &tracer{
-		printer:   syntax.NewPrinter(),
-		output:    r.stderr,
-		needsPlus: true,
-	}
+	return &tracer{printer: syntax.NewPrinter(), output: r.stderr}
 }
 
-// string writes s to tracer.buf if tracer is non-nil,
-// prepending "+" if tracer.needsPlus is true.
+// string adds s to the current line if tracer is non-nil.
 func (t *tracer) string(s string) {
-	if t == nil {
-		return
+	if t != nil {
+		t.buf.WriteString(s)
 	}
-
-	if t.needsPlus {
-		t.buf.WriteString("+ ")
-	}
-	t.needsPlus = false
-	t.buf.WriteString(s)
 }
 
 func (t *tracer) stringf(f string, a ...any) {
-	if t == nil {
-		return
+	if t != nil {
+		fmt.Fprintf(&t.buf, f, a...)
 	}
-
-	t.string(fmt.Sprintf(f, a...))
 }
 
-// expr prints x to tracer.buf if tracer is non-nil,
-// prepending "+" if tracer.needsPlus is true.
+// expr adds the source of x to the current line if tracer is non-nil.
 func (t *tracer) expr(x syntax.Node) {
 	if t == nil {
 		return
 	}
-
-	if t.needsPlus {
-		t.buf.WriteString("+ ")
-	}
-	t.needsPlus = false
 	if err := t.printer.Print(&t.buf, x); err != nil {
 		panic(err)
 	}
 }
 
-// newLineFlush ends tracer.buf with a newline and writes it to tracer.output.
+// newLineFlush prints the current line and starts a new one.
 func (t *tracer) newLineFlush() {
 	if t == nil {
 		return
 	}
-
-	t.buf.WriteString("\n")
-	t.output.Write(t.buf.Bytes())
+	fmt.Fprintf(t.output, "+ %s\n", t.buf.Bytes())
 	t.buf.Reset()
-	// reset state
-	t.needsPlus = true
 }
 
 // quoteBash quotes s as a single Bash word.
