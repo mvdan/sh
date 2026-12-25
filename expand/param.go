@@ -39,23 +39,14 @@ func listIndex(index syntax.ArithmExpr) bool {
 	return false
 }
 
-// mayExpandList reports whether an expansion may produce a list, such as
-// $@, ${a[*]}, or an indirect expansion like ${!n} which refers to one.
-func mayExpandList(pe *syntax.ParamExp) bool {
-	switch pe.Param.Value {
-	case "@", "*":
-		return true
-	}
-	return pe.Excl || listIndex(pe.Index)
-}
-
 // joinElems joins the elements of a list expansion: with the first IFS
 // character for the "*" forms, and with a space otherwise.
 func (e *expander) joinElems(elems []string, star bool) (string, error) {
+	sep := " "
 	if star {
-		return e.ifsJoin(elems)
+		sep = e.ifsSep()
 	}
-	return joinLimited(elems, " ")
+	return joinLimited(elems, sep)
 }
 
 // joinsNull reports whether [expander.joinElems] would give an empty string.
@@ -70,37 +61,35 @@ func (e *expander) joinsNull(elems []string, star bool) bool {
 type testResult uint8
 
 const (
-	testKeep testResult = iota // the parameter's own value is used
-	testArg                    // the operator's word is used instead
-	testFail                   // the expansion fails with the operator's word
+	testKeep   testResult = iota // the parameter's own value is used
+	testArg                      // the operator's word is used instead
+	testAssign                   // like testArg, but the word is assigned too
+	testFail                     // the expansion fails with the operator's word
 )
 
 // testParamOp applies one of the operators which test whether a parameter
 // is set or null, such as ${x-y}, ${x:+y}, or ${x:?y}.
 func testParamOp(op syntax.ParExpOperator, set, null bool) testResult {
 	switch op {
-	case syntax.AlternateUnset:
+	case syntax.AlternateUnsetOrNull, syntax.DefaultUnsetOrNull,
+		syntax.ErrorUnsetOrNull, syntax.AssignUnsetOrNull:
+		set = !null // with a colon, null counts as unset
+	}
+	switch op {
+	case syntax.AlternateUnset, syntax.AlternateUnsetOrNull:
 		if set {
 			return testArg
 		}
-	case syntax.AlternateUnsetOrNull:
-		if !null {
-			return testArg
-		}
-	case syntax.DefaultUnset:
+	case syntax.DefaultUnset, syntax.DefaultUnsetOrNull:
 		if !set {
 			return testArg
 		}
-	case syntax.DefaultUnsetOrNull:
-		if null {
-			return testArg
-		}
-	case syntax.ErrorUnset:
+	case syntax.AssignUnset, syntax.AssignUnsetOrNull:
 		if !set {
-			return testFail
+			return testAssign
 		}
-	case syntax.ErrorUnsetOrNull:
-		if null {
+	case syntax.ErrorUnset, syntax.ErrorUnsetOrNull:
+		if !set {
 			return testFail
 		}
 	}
@@ -114,15 +103,8 @@ type param struct {
 	vr    Variable          // with any nameref followed
 }
 
-// indirectExp reports whether an expansion like ${!name} refers to the
-// parameter named by the value of name. ${!prefix*} lists names and
-// ${!name[@]} lists keys instead; see [namesExp].
-func indirectExp(pe *syntax.ParamExp) bool {
-	return pe.Excl && pe.Names == 0 && !listIndex(pe.Index)
-}
-
 // namesExp reports whether an expansion lists names like ${!prefix*}, or
-// keys like ${!name[@]}.
+// keys like ${!name[@]}, rather than being indirect like ${!name}.
 func namesExp(pe *syntax.ParamExp) bool {
 	return pe.Excl && (pe.Names != 0 || listIndex(pe.Index))
 }
@@ -165,7 +147,7 @@ func (e *expander) resolveParam(pe *syntax.ParamExp) (param, error) {
 		return param{}, fmt.Errorf("unsupported")
 	}
 	p := e.lookupParam(pe, pe.Param.Value, pe.Index)
-	if !indirectExp(pe) {
+	if !pe.Excl || namesExp(pe) {
 		return p, nil
 	}
 	if ref := e.Env.Get(pe.Param.Value); ref.Kind == NameRef {
@@ -300,14 +282,10 @@ func (e *expander) operandWord(pe *syntax.ParamExp, p *param) (*syntax.Word, boo
 		return nil, false, nil
 	}
 	var set, null bool
-	if elems, star, ok, err := e.listElems(pe, *p); err != nil {
+	if elems, ok, err := e.listElems(pe, *p); err != nil {
 		return nil, false, err
 	} else if ok {
-		set = len(elems) > 0
-		// Only the operators with a colon test for null.
-		if op := pe.Exp.Op; op == syntax.AlternateUnsetOrNull || op == syntax.DefaultUnsetOrNull {
-			null = e.joinsNull(elems, star)
-		}
+		set, null = len(elems) > 0, e.joinsNull(elems, star(pe, *p))
 	} else {
 		str, isSet, err := e.varInd(p.name, p.vr, p.index, false)
 		if err != nil {
@@ -323,57 +301,64 @@ func (e *expander) operandWord(pe *syntax.ParamExp, p *param) (*syntax.Word, boo
 }
 
 // paramExp expands a parameter expansion, where quoted reports whether it is
-// within double quotes or a here-document; see [expander.expArg].
+// within double quotes or a here-document.
 func (e *expander) paramExp(pe *syntax.ParamExp, quoted bool) (string, error) {
 	p, err := e.resolveParam(pe)
 	if err != nil {
 		return "", err
 	}
-	return e.paramExpResolved(pe, p, quoted)
-}
-
-// paramExpResolved implements [expander.paramExp] once the parameter has
-// been resolved, so that a caller which already resolved it, such as
-// [expander.wordFields], does not evaluate any subscript again.
-func (e *expander) paramExpResolved(pe *syntax.ParamExp, p param, quoted bool) (string, error) {
-	name, index, vr := p.name, p.index, p.vr
-	// "*" expansions like ${*}, ${arr[*]}, or ${!prefix*} join their
-	// elements with the first IFS character; others use a space.
-	star := nodeLit(index) == "*" || pe.Names == syntax.NamesPrefix
-	join := func(elems []string) (string, error) { return e.joinElems(elems, star) }
-	if e.NoUnset && !vr.IsSet() && !overridingUnset(pe) {
-		return "", UnsetParameterError{
-			Node:    pe,
-			Message: "unbound variable",
-		}
-	}
-
-	var str, arg string
-	var set bool
-	elems, _, isList, err := e.listElems(pe, p)
+	elems, _, err := e.paramElems(pe, p, quoted, true)
 	if err != nil {
 		return "", err
+	}
+	return elems[0], nil
+}
+
+// star reports whether a list expansion is one of the "*" forms like ${*},
+// ${arr[*]}, or ${!prefix*}, which join their elements with the first IFS
+// character rather than a space, and do so when quoted.
+func star(pe *syntax.ParamExp, p param) bool {
+	return nodeLit(p.index) == "*" || pe.Names == syntax.NamesPrefix
+}
+
+// paramElems expands a resolved parameter into the elements of a list like
+// $@, ${foo[@]#x}, or ${!foo[@]}, which may be none, reporting isList.
+// Any other expansion, or a list with join set, results in a single element.
+func (e *expander) paramElems(pe *syntax.ParamExp, p param, quoted, join bool) (elems []string, isList bool, err error) {
+	name, index, vr := p.name, p.index, p.vr
+	one := func(s string, err error) ([]string, bool, error) { return []string{s}, false, err }
+	if namesExp(pe) {
+		elems = e.expNames(pe, vr)
+		if join {
+			return one(e.joinElems(elems, star(pe, p)))
+		}
+		return elems, true, nil
+	}
+
+	var str string
+	var set, unbound bool
+	elems, isList, err = e.listElems(pe, p)
+	if err != nil {
+		return nil, false, err
 	}
 	if isList {
 		// Like Bash, a list is set when it has any elements,
 		// so that ${a[@]-x} works on an empty array.
 		set = len(elems) > 0
+		unbound = pe.Length && !vr.IsSet() // only ${#a[@]}
 	} else {
 		str, set, err = e.varInd(name, vr, index, pe.Length)
 		if err != nil {
-			return "", err
+			return nil, false, err
 		}
 		// Like Bash, an unset element is unbound too,
 		// except for ${#a[i]} and arithmetic like $((a[i])).
 		arithElem := pe.Short && pe.Index != nil
-		if e.NoUnset && !set && !pe.Length && !arithElem && !overridingUnset(pe) {
-			return "", UnsetParameterError{Node: pe, Message: "unbound variable"}
-		}
-		if !listIndex(index) || vr.Kind != Unknown {
-			// Other than an unset "${x[@]}", which is an empty list,
-			// the single value is the only element.
-			elems = []string{str}
-		}
+		unbound = !vr.IsSet() || (!set && !pe.Length && !arithElem)
+		elems = []string{str}
+	}
+	if e.NoUnset && unbound && !overridingUnset(pe) {
+		return nil, false, UnsetParameterError{Node: pe, Message: "unbound variable"}
 	}
 
 	switch {
@@ -382,99 +367,100 @@ func (e *expander) paramExpResolved(pe *syntax.ParamExp, p param, quoted bool) (
 		if !listIndex(index) {
 			n = utf8.RuneCountInString(str)
 		}
-		return strconv.Itoa(n), nil
-	case namesExp(pe):
-		var strs []string
-		switch {
-		case pe.Names != 0:
-			strs = e.namesByPrefix(pe.Param.Value)
-		case vr.Kind == Indexed:
-			strs = vr.indexedKeys()
-		case vr.Kind == Associative:
-			strs = vr.assocKeys()
-		case vr.IsSet():
-			strs = []string{"0"}
+		return one(strconv.Itoa(n), nil)
+	case pe.Slice != nil && !isList && vr.IsSet(): // lists are already sliced
+		// The offset and length are in characters, and like in Bash,
+		// are not evaluated for an unset variable.
+		rs := []rune(str)
+		if pe.Slice.Offset != nil {
+			n, err := e.arithmExp(pe.Slice.Offset)
+			if err != nil {
+				return nil, false, err
+			}
+			rs = rs[slicePos(n, len(rs)):]
 		}
-		return join(strs)
-	case pe.Slice != nil:
-		if !isList && vr.IsSet() {
-			// The offset and length are in characters, and like in Bash,
-			// are not evaluated for an unset variable.
-			rs := []rune(str)
-			if pe.Slice.Offset != nil {
-				n, err := e.arithmExp(pe.Slice.Offset)
-				if err != nil {
-					return "", err
-				}
-				rs = rs[slicePos(n, len(rs)):]
+		if pe.Slice.Length != nil {
+			n, err := e.arithmExp(pe.Slice.Length)
+			if err != nil {
+				return nil, false, err
 			}
-			if pe.Slice.Length != nil {
-				n, err := e.arithmExp(pe.Slice.Length)
-				if err != nil {
-					return "", err
-				}
-				rs = rs[:slicePos(n, len(rs))]
-			}
-			return string(rs), nil
-		} // else, elems are already sliced
-	case pe.Exp != nil:
-		if arg, err = e.expArg(pe.Exp, quoted); err != nil {
-			return "", err
+			rs = rs[:slicePos(n, len(rs))]
 		}
-		switch op := pe.Exp.Op; op {
-		case syntax.AlternateUnset, syntax.AlternateUnsetOrNull,
-			syntax.DefaultUnset, syntax.DefaultUnsetOrNull,
-			syntax.ErrorUnset, syntax.ErrorUnsetOrNull:
-			switch testParamOp(op, set, e.joinsNull(elems, star)) {
-			case testArg:
-				return arg, nil
-			case testFail:
-				return "", UnsetParameterError{
-					Node:    pe,
-					Message: arg,
-				}
-			}
-		case syntax.AssignUnset:
-			if set {
-				break
-			}
-			fallthrough
-		case syntax.AssignUnsetOrNull:
-			if e.joinsNull(elems, star) {
-				if err := e.assignElem(name, vr, index, arg); err != nil {
-					return "", err
-				}
-				return arg, nil
-			}
-		case syntax.OtherParamOps:
-			if !isList {
-				return e.paramOp(arg, p, str, set)
-			}
-			// Joined into one word, like a "*" form.
-			if elems, err = e.listParamOp(arg, p, elems, true); err != nil {
-				return "", err
-			}
+		return one(string(rs), nil)
+	case overridingUnset(pe):
+		// A list is tested as a whole, like in [expander.operandWord].
+		result := testParamOp(pe.Exp.Op, set, e.joinsNull(elems, star(pe, p)))
+		if result == testKeep {
+			break
 		}
+		// Like in Bash, a quoted word follows the rules of double quotes,
+		// so that only a backslash before a special character is removed.
+		ql := quoteNone
+		if quoted {
+			ql = quoteDoubleOperand
+		}
+		arg, err := e.wordString(pe.Exp.Word, ql, false)
+		if err != nil {
+			return nil, false, err
+		}
+		switch result {
+		case testFail:
+			return nil, false, UnsetParameterError{Node: pe, Message: arg}
+		case testAssign:
+			err = e.assignElem(name, vr, index, arg)
+		}
+		return one(arg, err)
+	case pe.Exp != nil && pe.Exp.Op == syntax.OtherParamOps:
+		op := pe.Exp.Word.Lit()
+		if !isList {
+			return one(e.paramOp(op, p, str, set))
+		}
+		// Unquoted, any words are joined with spaces before splitting on IFS.
+		elems, err = e.listParamOp(op, p, elems, join || (!quoted && e.ifs != ""))
+	case set: // like in Bash, an unset parameter does not expand any operand
+		elems, err = e.perElemOps(pe, elems)
 	}
-	if elems, err = e.perElemOps(pe, arg, elems); err != nil {
-		return "", err
+	if err != nil {
+		return nil, false, err
 	}
-	// Only join the elements when the result uses them as a whole,
-	// as they may be too large.
-	return join(elems)
+	if isList && join {
+		// Only join the elements when the result uses them as a whole,
+		// as they may be too large.
+		return one(e.joinElems(elems, star(pe, p)))
+	}
+	return elems, isList, nil
+}
+
+// expNames returns the variable names listed by an expansion like
+// ${!prefix*}, or the keys listed by one like ${!name[@]}; see [namesExp].
+func (e *expander) expNames(pe *syntax.ParamExp, vr Variable) []string {
+	switch {
+	case pe.Names != 0:
+		return e.namesByPrefix(pe.Param.Value)
+	case vr.Kind == Indexed:
+		return vr.indexedKeys()
+	case vr.Kind == Associative:
+		return vr.assocKeys()
+	case vr.IsSet():
+		return []string{"0"}
+	}
+	return nil
 }
 
 // The helpers below never modify elems in place, as it may alias a
 // variable's list of elements.
 
 // perElemOps applies pattern removal, replacement, or case conversion to
-// each element, given the expanded operand of pe.Exp if any, leaving them
-// unchanged for any whole-expansion operator.
-func (e *expander) perElemOps(pe *syntax.ParamExp, arg string, elems []string) ([]string, error) {
+// each element, if there is any such operator.
+func (e *expander) perElemOps(pe *syntax.ParamExp, elems []string) ([]string, error) {
 	switch {
 	case pe.Repl != nil:
 		return e.replaceElems(pe.Repl, elems)
 	case pe.Exp != nil:
+		arg, err := e.pattern(pe.Exp.Word)
+		if err != nil {
+			return nil, err
+		}
 		switch op := pe.Exp.Op; op {
 		case syntax.RemSmallPrefix, syntax.RemLargePrefix,
 			syntax.RemSmallSuffix, syntax.RemLargeSuffix:
@@ -544,17 +530,25 @@ func (e *expander) paramOp(op string, p param, str string, set bool) (string, er
 // join; unlike Bash, its words are not split on IFS.
 func (e *expander) listParamOp(op string, p param, elems []string, join bool) ([]string, error) {
 	positional := specialParam(p.name)
+	array := p.vr.Kind == Indexed || p.vr.Kind == Associative
 	var words []string
 	switch {
 	case op == "A" && positional:
 		if len(elems) == 0 {
-			return []string{}, nil
+			return nil, nil
 		}
 		quoted, err := quoteElems(elems)
 		if err != nil {
 			return nil, err
 		}
 		words = append([]string{"set", "--"}, quoted...)
+	case !p.vr.IsSet() && !positional && (op == "a" || (op == "A" && !array)):
+		// An unset variable has no elements, but can have attributes.
+		str, err := e.paramOp(op, p, "", false)
+		if str == "" {
+			return nil, err
+		}
+		return []string{str}, nil
 	case op == "A":
 		words = []string{"declare", "-" + p.vr.Flags(), p.name}
 		if p.vr.IsSet() {
@@ -619,26 +613,6 @@ func quoteElems(elems []string) ([]string, error) {
 	return mapElems(elems, func(elem string) (string, error) {
 		return syntax.Quote(elem, syntax.LangBash)
 	})
-}
-
-// expArg expands the operand of a parameter expansion operator, such as
-// the word in ${x:-word} or the pattern in ${x#pattern}. Like in Bash, when
-// quoted reports that the expansion is within double quotes or a
-// here-document, an operand word follows the rules of double quotes, so
-// that only a backslash before a special character is removed. A pattern
-// keeps its quoted characters escaped.
-func (e *expander) expArg(exp *syntax.Expansion, quoted bool) (string, error) {
-	switch exp.Op {
-	case syntax.RemSmallPrefix, syntax.RemLargePrefix,
-		syntax.RemSmallSuffix, syntax.RemLargeSuffix,
-		syntax.UpperFirst, syntax.UpperAll,
-		syntax.LowerFirst, syntax.LowerAll:
-		return e.pattern(exp.Word)
-	}
-	if quoted {
-		return e.wordString(exp.Word, quoteDoubleOperand, false)
-	}
-	return e.literal(exp.Word)
 }
 
 // replaceElems applies a ${var/pattern/repl} replacement to each element.
@@ -855,12 +829,10 @@ func (e *expander) assignElem(name string, vr Variable, idx syntax.ArithmExpr, v
 	if !ok {
 		return fmt.Errorf("environment is read-only")
 	}
-	arrayWise := listIndex(idx)
-	if arrayWise {
-		// ${a[@]=val} assigns the element at index zero.
-		idx = nil
+	if listIndex(idx) && vr.Kind != Associative { // which has "@" and "*" as keys
+		return internal.Fatalf("%s[%s]: bad array subscript", name, nodeLit(idx))
 	}
-	if idx == nil && !arrayWise && vr.Kind != Indexed && vr.Kind != Associative {
+	if idx == nil && vr.Kind != Indexed && vr.Kind != Associative {
 		// A plain scalar assignment like ${x=val}.
 		if err := wenv.Set(name, Variable{Set: true, Exported: vr.Exported, Kind: String, Str: val}); err != nil {
 			return err

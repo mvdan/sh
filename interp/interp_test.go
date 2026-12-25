@@ -4698,13 +4698,13 @@ done <<< 2`,
 		{`a=(a b); printf "<%s>" "${a[@]@Q}"; echo`, "<a><b>\n #IGNORE bash quotes the values"},
 		{`a=(x y); echo "${a[@]@a}" "${a[*]@a}"; declare -Ar m=([k]=v); echo "${m[@]@a}"`, "a a a a\nAr\n"},
 		{`a=("x y" "p q"); printf "<%s>" ${a[@]@u} ${a[*]@Q}; echo`, "<X><y><P><q><'x><y'><'p><q'>\n"},
-		{`a=("x y" z); IFS=; printf "<%s>" ${a[@]@U} ${a[*]@k}; echo`, "<X Y Z><0x y1z>\n #IGNORE the elements are joined as IFS is null"},
+		{`a=("x y" z); IFS=; printf "<%s>" ${a[@]@U} ${a[*]@k}; echo`, "<X Y><Z><0><x y><1><z>\n"},
 		// Positional parameters have no attributes, and a nameref gives those
 		// of the variable it refers to.
 		{`a=(x y); set -- p q; printf "<%s>" ${a[@]@a} "${@@a}" "${*@a}"; echo`, "<a><a><><>< >\n"},
 		{`a=(x); declare -n r=a; x='1 2'; declare -n s=x; printf "<%s>" "${r@a}" "${r[@]@a}" "${s@a}" "${s@A}"; echo`, "<a><a><><x='1 2'>\n"},
 		{`a=(x); readonly b=1; declare -n r=a s=b; printf "<%s>" "${!r@a}" "${!s@a}" "${!s}"; echo`, "<><><b>\n #IGNORE ${!ref} on a nameref has no attributes"},
-		{`declare -a f; declare -A m; e=(); printf "<%s>" "${f[@]@a}" "${f[*]@a}" ${f[@]@a} "${m[@]@a}" "${e[@]@a}" "${e[*]@a}"; echo`, "<><>\n #IGNORE unset arrays have no attributes"},
+		{`declare -a f; declare -A m; e=(); printf "<%s>" "${f[@]@a}" "${f[*]@a}" ${f[@]@a} "${m[@]@a}" "${e[@]@a}" "${e[*]@a}"; echo`, "<a><a><a><A><>\n"},
 
 		// @K and @k list the keys and values of an array, and quote any other
 		// value like @Q.
@@ -4724,27 +4724,27 @@ done <<< 2`,
 		{`e=(); declare -a f; printf "<%s>" "${e[*]@A}" "${f[*]@A}" "${f[@]@A}"; echo`, "<declare -a e=()><declare -a f><declare><-a><f>\n"},
 		{`a=("x y" b); declare -A m=([k]="v w"); printf "<%s>" "${a[@]@A}" "${m[*]@A}"; echo`, "<declare><-a><a=([0]='x y' [1]=b)><declare -A m=([k]='v w')>\n #IGNORE bash quotes the values differently"},
 		{`set -- "p q" "r s"; printf "<%s>" "${@@A}" "${*@A}" "${1@A}" "${?@A}"; echo`, "<set><--><'p q'><'r s'><set -- 'p q' 'r s'><><>\n"},
-		{`a=("x,y" z); IFS=,; set -- "${a[@]@A}"; echo $#; set -- ${a[@]@A}; echo $#; IFS=; set -- "${a[@]@A}" ${a[@]@A}; echo $#`, "3\n2\n4\n #IGNORE the words are not split on IFS"},
-		{`set -- "p q" "r s"; IFS=,; printf "<%s>" "${@@A}" ${@@A}; IFS=; printf "<%s>" "${@@A}" ${*@A}; echo`, "<set><--><'p q'><'r s'><set -- 'p q' 'r s'><set><--><'p q'><'r s'><set -- 'p q' 'r s'>\n #IGNORE the words are not split on IFS"},
+		{`a=("x,y" z); IFS=,; set -- "${a[@]@A}"; echo $#; set -- ${a[@]@A}; echo $#; IFS=; set -- "${a[@]@A}" ${a[@]@A}; echo $#`, "3\n2\n6\n #IGNORE the quoted words are not split on IFS"},
+		{`set -- "p q" "r s"; IFS=,; printf "<%s>" "${@@A}" ${@@A}; IFS=; printf "<%s>" "${@@A}" ${*@A}; echo`, "<set><--><'p q'><'r s'><set -- 'p q' 'r s'><set><--><'p q'><'r s'><set><--><'p q'><'r s'>\n #IGNORE the words are not split on IFS"},
 
 		// Unset variables can still have attributes.
-		{`declare s; declare -x x; declare -r r; printf "<%s>" "${s[*]@A}" "${x[*]@a}" ${x[@]@a} "${r[@]@A}" "${r[@]@a}"; echo`, "<><x><x>\n #IGNORE bash gives the attributes of $r too"},
+		{`declare s; declare -x x; declare -r r; printf "<%s>" "${s[*]@A}" "${x[*]@a}" ${x[@]@a} "${r[@]@A}" "${r[@]@a}"; echo`, "<><x><x><declare -r r><r>\n"},
 		// Unquoted list expansions with operators split into fields for any IFS.
-		{`a=(xa xb); IFS=,; printf "<%s>" ${a[@]#x} ${a[@]/x/y} ${!a[@]} ${a[@]:-z}; echo`, "<a b><ya yb><0 1><xa xb>\n #IGNORE bash gives a field per element"},
-		{`a=(xa xb); IFS=; printf "<%s>" ${a[@]/x/y} ${a[@]^} ${a[*]:-z}; echo`, "<ya yb><Xa Xb><xaxb>\n #IGNORE bash gives a field per element"},
+		{`a=(xa xb); IFS=,; printf "<%s>" ${a[@]#x} ${a[@]/x/y} ${!a[@]} ${a[@]:-z}; echo`, "<a><b><ya><yb><0><1><xa><xb>\n"},
+		{`a=(xa xb); IFS=; printf "<%s>" ${a[@]/x/y} ${a[@]^} ${a[*]:-z}; echo`, "<ya><yb><Xa><Xb><xa><xb>\n"},
 		// A few of them still join their elements when IFS is null.
 		{`a=(xa xb); foo1=; foo2=; IFS=; printf "<%s>" ${a[@]#x} ${a[@]%b} ${!foo*}; echo`, "<a b><xa x><foo1foo2>\n"},
-		{`set -u; declare -a e; x="${e[*]}"; echo "<$x>"`, "e: unbound variable\nexit status 1 #IGNORE bash allows empty lists"},
-		{`set -u; echo "<${!nopre*}>"`, "nopre: unbound variable\nexit status 1 #IGNORE bash allows empty lists"},
-		{`set -u; printf "<%s>" a ${u[@]} "${!u[@]}"; echo`, "u: unbound variable\nexit status 1 #IGNORE bash allows empty lists"},
-		{`echo "${*:=x}"; echo unreachable`, "\nunreachable\n #IGNORE bash cannot assign to $*"},
-		{`echo "${@:=x}"; echo unreachable`, "\nunreachable\n #IGNORE bash cannot assign to $@"},
-		{`a=(); (echo "${a[@]:=x}"; echo unreachable) || echo failed`, "\nunreachable\n #IGNORE bash cannot assign to a[@]"},
-		{`(echo ${u[*]=x}; echo unreachable) || echo failed`, "x\nunreachable\n #IGNORE bash cannot assign to u[*]"},
-		{`declare -A m; echo "${m[@]:=x}" ${m[@]} "${!m[@]}"`, "\n #IGNORE bash assigns to the key @"},
+		{`set -u; declare -a e; x="${e[*]}"; echo "<$x>"`, "<>\n"},
+		{`set -u; echo "<${!nopre*}>"`, "<>\n"},
+		{`set -u; printf "<%s>" a ${u[@]} "${!u[@]}"; echo`, "<a>\n"},
+		{`echo "${*:=x}"; echo unreachable`, "$*: cannot assign in this way\nexit status 1"},
+		{`echo "${@:=x}"; echo unreachable`, "$@: cannot assign in this way\nexit status 1"},
+		{`a=(); (echo "${a[@]:=x}"; echo unreachable) || echo failed`, "a[@]: bad array subscript\nfailed\n"},
+		{`(echo ${u[*]=x}; echo unreachable) || echo failed`, "u[*]: bad array subscript\nfailed\n"},
+		{`declare -A m; echo "${m[@]:=x}" ${m[@]} "${!m[@]}"`, "x x @\n"},
 		// The word of an operator is only expanded when it is used.
-		{`x=1; i=0; : ${x:-$((i++))} "${x-$((i++))}" ${x:=$((i++))} ${x:?$((i++))} ${u:+$((i++))}; echo $i`, "5\n #IGNORE bash does not expand unused words"},
-		{`i=0; a=(); : "${a[@]#$((i++))}" ${u/x/$((i++))} "${u[@]^^$((i++))}"; echo $i`, "2\n #IGNORE bash does not expand unused words"},
+		{`x=1; i=0; : ${x:-$((i++))} "${x-$((i++))}" ${x:=$((i++))} ${x:?$((i++))} ${u:+$((i++))}; echo $i`, "0\n"},
+		{`i=0; a=(); : "${a[@]#$((i++))}" ${u/x/$((i++))} "${u[@]^^$((i++))}"; echo $i`, "0\n"},
 
 		// Unquoted backslashes are removed from assignment values and
 		// other words which do not undergo field splitting.

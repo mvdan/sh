@@ -266,10 +266,6 @@ func (e *expander) ifsSep() string {
 	return e.ifs[:size]
 }
 
-func (e *expander) ifsJoin(strs []string) (string, error) {
-	return joinLimited(strs, e.ifsSep())
-}
-
 func (e *expander) strBuilder() *strings.Builder {
 	b := &e.bufferAlloc
 	b.Reset()
@@ -1079,33 +1075,23 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 						}
 						continue
 					}
-					elems, star, err := e.quotedElemFields(pe, p)
+					elems, isList, err := e.paramElems(pe, p, true, star(pe, p))
 					if err != nil {
 						return err
 					}
-					if elems != nil {
-						if !star {
-							list = true
-							if operand && len(elems) == 0 {
-								elems = []string{""} // like in Bash, this starts a field
-							}
+					if isList {
+						list = true
+						if operand && len(elems) == 0 {
+							elems = []string{""} // like in Bash, this starts a field
 						}
-						for k, elem := range elems {
-							if k > 0 && !flush() {
-								return errTooManyFields
-							}
-							if !star || elem != "" {
-								curField = append(curField, fieldPart{quoted: true, val: elem})
-							}
+					}
+					for k, elem := range elems {
+						if k > 0 && !flush() {
+							return errTooManyFields
 						}
-						continue
-					}
-					val, err := e.paramExpResolved(pe, p, true)
-					if err != nil {
-						return err
-					}
-					if val != "" {
-						curField = append(curField, fieldPart{quoted: true, val: val})
+						if isList || elem != "" {
+							curField = append(curField, fieldPart{quoted: true, val: elem})
+						}
 					}
 				}
 				return nil
@@ -1122,37 +1108,29 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 			if err != nil {
 				return nil, err
 			}
-			if elems, ok, err := e.unquotedElemFields(wp, p); err != nil {
-				return nil, err
-			} else if ok {
-				// Unquoted "*" or "@" expansions split their elements
-				// as if joined by the first character of IFS.
-				// When IFS is empty, each element is its own field.
-				sep := e.ifsSep()
-				for j, elem := range elems {
-					if j > 0 {
-						ok := false
-						if sep == "" {
-							ok = flush()
-						} else {
-							ok = splitAdd(sep)
-						}
-						if !ok {
-							return nil, errTooManyFields
-						}
-					}
-					if !splitAdd(elem) {
-						return nil, errTooManyFields
-					}
-				}
-				continue
-			}
-			val, err := e.paramExpResolved(wp, p, false)
+			elems, _, err := e.paramElems(wp, p, false, e.ifs == "" && joinsNullIFS(wp, p))
 			if err != nil {
 				return nil, err
 			}
-			if !splitAdd(val) {
-				return nil, errTooManyFields
+			// Unquoted "*" or "@" expansions split their elements
+			// as if joined by the first character of IFS.
+			// When IFS is empty, each element is its own field.
+			sep := e.ifsSep()
+			for j, elem := range elems {
+				if j > 0 {
+					ok := false
+					if sep == "" {
+						ok = flush()
+					} else {
+						ok = splitAdd(sep)
+					}
+					if !ok {
+						return nil, errTooManyFields
+					}
+				}
+				if !splitAdd(elem) {
+					return nil, errTooManyFields
+				}
 			}
 		case *syntax.CmdSubst:
 			val, err := e.cmdSubst(wp)
@@ -1215,29 +1193,25 @@ func appendUnescaped(parts []fieldPart, s string) ([]fieldPart, string) {
 }
 
 // listElems returns the elements of a "*" or "@" expansion of a list, like
-// $@ or ${arr[*]}, with star set for the "*" forms which join into a single
-// field when quoted. ok is false for any other parameter expansion.
-func (e *expander) listElems(pe *syntax.ParamExp, p param) (elems []string, star, ok bool, err error) {
-	switch p.name {
-	case "*", "@":
-		elems, err = e.sliceElems(pe, p.vr.List, nil, true)
-		return elems, p.name == "*", true, err
+// $@ or ${arr[*]}. ok is false for any other parameter expansion.
+func (e *expander) listElems(pe *syntax.ParamExp, p param) (elems []string, ok bool, err error) {
+	if !listIndex(p.index) {
+		return nil, false, nil
 	}
-	switch lit := nodeLit(p.index); lit {
-	case "@", "*":
-		switch vr := p.vr; vr.Kind {
-		case Indexed:
-			elems, err = e.sliceElems(pe, vr.List, vr.Indexes, false)
-			return elems, lit == "*", true, err
-		case Associative:
-			// We do not slice associative arrays, but still evaluate
-			// the offset and length like Bash.
-			elems = vr.assocVals()
-			_, err = e.sliceElems(pe, elems, nil, false)
-			return elems, lit == "*", true, err
-		}
+	switch vr := p.vr; {
+	case p.name == "*", p.name == "@":
+		elems, err = e.sliceElems(pe, vr.List, nil, true)
+	case vr.Kind == Indexed:
+		elems, err = e.sliceElems(pe, vr.List, vr.Indexes, false)
+	case vr.Kind == Associative:
+		// We do not slice associative arrays, but still evaluate
+		// the offset and length like Bash.
+		elems = vr.assocVals()
+		_, err = e.sliceElems(pe, elems, nil, false)
+	case vr.IsSet():
+		return nil, false, nil // ${x[@]} is like $x
 	}
-	return nil, false, false, nil
+	return elems, true, err
 }
 
 // colonTilde returns the index of the first tilde in an unquoted literal
@@ -1273,86 +1247,19 @@ func (e *expander) appendDblQuoted(field []fieldPart, wps []syntax.WordPart, ope
 	return field, nil
 }
 
-// unquotedElemFields returns the elements of an unquoted "*" or "@" list
-// expansion like $* or ${foo[@]}, given its resolved parameter;
-// ok is false for any other expansion.
-func (e *expander) unquotedElemFields(pe *syntax.ParamExp, p param) (elems []string, ok bool, err error) {
-	if !mayExpandList(pe) || namesExp(pe) || pe.Length || pe.Repl != nil || pe.Exp != nil {
-		return nil, false, nil
+// joinsNullIFS reports whether an unquoted list expansion joins its elements
+// when IFS is null. Bash does so for ${!prefix*} and for removing a pattern
+// from the elements of an array; also for ${!a[*]}, which we don't follow.
+func joinsNullIFS(pe *syntax.ParamExp, p param) bool {
+	if pe.Exp == nil {
+		return pe.Names == syntax.NamesPrefix
 	}
-	elems, _, ok, err = e.listElems(pe, p)
-	return elems, ok, err
-}
-
-// quotedElemFields returns the list of elements resulting from a quoted
-// parameter expansion that should be treated especially, like "${foo[@]}",
-// given its resolved parameter. The result is nil for any other parameter
-// expansion. The "*" forms like "${foo[*]}" join the elements into a single
-// one and report star.
-func (e *expander) quotedElemFields(pe *syntax.ParamExp, p param) (elems []string, star bool, err error) {
-	if !mayExpandList(pe) || pe.Length {
-		return nil, false, nil
+	switch pe.Exp.Op {
+	case syntax.RemSmallPrefix, syntax.RemLargePrefix,
+		syntax.RemSmallSuffix, syntax.RemLargeSuffix:
+		return p.name != "@" && p.name != "*"
 	}
-	if namesExp(pe) {
-		switch pe.Names {
-		case syntax.NamesPrefixWords: // "${!prefix@}"
-			return e.namesByPrefix(pe.Param.Value), false, nil
-		case syntax.NamesPrefix: // "${!prefix*}"
-			return nil, false, nil
-		}
-		switch nodeLit(pe.Index) {
-		case "@": // "${!name[@]}"
-			switch vr := p.vr; vr.Kind {
-			case Indexed:
-				return vr.indexedKeys(), false, nil
-			case Associative:
-				return vr.assocKeys(), false, nil
-			}
-		}
-		return nil, false, nil
-	}
-	elems, star, ok, err := e.listElems(pe, p)
-	if err != nil {
-		return nil, false, err
-	}
-	if !ok {
-		if nodeLit(p.index) == "@" && !overridingUnset(pe) && !p.vr.IsSet() {
-			// An unset "${name[@]}" produces zero fields, like an empty array.
-			return []string{}, false, nil
-		}
-		return nil, false, nil
-	}
-	if elems == nil {
-		elems = []string{} // an empty list still produces zero fields
-	}
-	var arg string
-	if pe.Exp != nil {
-		if arg, err = e.expArg(pe.Exp, true); err != nil {
-			return nil, false, err
-		}
-		switch op := pe.Exp.Op; op {
-		case syntax.ErrorUnset, syntax.ErrorUnsetOrNull:
-			// Like in [expander.operandWord], the list is tested as a whole.
-			null := op == syntax.ErrorUnsetOrNull && e.joinsNull(elems, star)
-			if testParamOp(op, len(elems) > 0, null) == testFail {
-				return nil, false, UnsetParameterError{Node: pe, Message: arg}
-			}
-		case syntax.OtherParamOps:
-			if elems, err = e.listParamOp(arg, p, elems, star); err != nil {
-				return nil, false, err
-			}
-		}
-	}
-	// Operators like "${foo[@]#prefix}" apply to each element.
-	elems, err = e.perElemOps(pe, arg, elems)
-	if err != nil {
-		return nil, false, err
-	}
-	if star {
-		joined, err := e.ifsJoin(elems)
-		return []string{joined}, true, err
-	}
-	return elems, false, nil
+	return false
 }
 
 // slicePos clamps a slice offset or length n to a sequence of the given size,
