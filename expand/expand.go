@@ -1167,7 +1167,9 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 			if err != nil {
 				return nil, err
 			}
-			curField = append(curField, fieldPart{val: val})
+			if !splitAdd(val) {
+				return nil, errTooManyFields
+			}
 		case *syntax.ProcSubst:
 			path, err := e.procSubst(wp)
 			if err != nil {
