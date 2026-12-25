@@ -1041,11 +1041,10 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 			// produces an empty field unless it holds such a list and
 			// expands to nothing, so that "$@$x" produces no fields when
 			// there are no parameters and x is empty.
-			start := len(curField)
-			list, listElems := false, false
+			// Thus, only list elements are added when empty.
+			list := false
 			// A word used by an operator, as in "${x-word}", continues
-			// the string, and any list in it splits fields just the same,
-			// but it does not allow the string to produce no fields.
+			// the string, and any list in it splits fields just the same.
 			var appendParts func(parts []syntax.WordPart, operand bool) error
 			appendParts = func(parts []syntax.WordPart, operand bool) error {
 				for j, part := range parts {
@@ -1085,18 +1084,19 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 						return err
 					}
 					if elems != nil {
-						if !star && !operand {
+						if !star {
 							list = true
-							listElems = listElems || len(elems) > 0
+							if operand && len(elems) == 0 {
+								elems = []string{""} // like in Bash, this starts a field
+							}
 						}
 						for k, elem := range elems {
 							if k > 0 && !flush() {
 								return errTooManyFields
 							}
-							curField = append(curField, fieldPart{
-								quoted: true,
-								val:    elem,
-							})
+							if !star || elem != "" {
+								curField = append(curField, fieldPart{quoted: true, val: elem})
+							}
 						}
 						continue
 					}
@@ -1104,16 +1104,16 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 					if err != nil {
 						return err
 					}
-					curField = append(curField, fieldPart{quoted: true, val: val})
+					if val != "" {
+						curField = append(curField, fieldPart{quoted: true, val: val})
+					}
 				}
 				return nil
 			}
 			if err := appendParts(wp.Parts, false); err != nil {
 				return nil, err
 			}
-			if list && !listElems && !slices.ContainsFunc(curField[start:], func(part fieldPart) bool { return part.val != "" }) {
-				curField = curField[:start] // the empty parts produce no field
-			} else if len(curField) == 0 {
+			if !list && len(curField) == 0 {
 				// Mark the field as started, even if empty.
 				curField = append(curField, fieldPart{quoted: true})
 			}
@@ -1252,7 +1252,7 @@ func colonTilde(s string) int {
 	return -1
 }
 
-// appendDblQuoted appends the field parts of a double-quoted string,
+// appendDblQuoted appends the non-empty field parts of a double-quoted string,
 // within a parameter expansion's operand word if operand is set.
 func (e *expander) appendDblQuoted(field []fieldPart, wps []syntax.WordPart, operand bool) ([]fieldPart, error) {
 	ql := quoteDouble
@@ -1264,8 +1264,9 @@ func (e *expander) appendDblQuoted(field []fieldPart, wps []syntax.WordPart, ope
 		return nil, err
 	}
 	for _, part := range wfield {
-		part.quoted = true
-		field = append(field, part)
+		if part.val != "" {
+			field = append(field, fieldPart{quoted: true, val: part.val})
+		}
 	}
 	return field, nil
 }

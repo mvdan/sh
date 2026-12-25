@@ -4659,6 +4659,11 @@ done <<< 2`,
 		// no field when it expands to nothing.
 		{`a=(); x=; set --; set -- "${a[@]}${a[@]}" "$@$x" "${a[*]}$@" "$@$(true)"; echo $#`, "0\n"},
 		{`a=(); e=(''); x=; set --; set -- """$@" "$@"'' "${e[@]}$x" "${a[*]}$x" "$@x"; echo $#`, "5\n"},
+		// A list from an operator's word can split a string which began with an empty list.
+		{`a=(); set -- 1 2; printf "<%s>" a\ "${a[@]}${u-"$@"}" x$1"${a[@]}${u:-$@}"; echo`, "<a 1><2><x11><2>\n"},
+		{`a=(); set -- b ""; printf "<%s>" "${a[@]}${u-"$@"}"; echo`, "<b><>\n"},
+		// Such a string expands to an empty field if the list in the word is empty too.
+		{`a=(); set -- "$@${u-}"; echo $#; set -- "$@${u-$@}"; echo $#; set -- "${a[@]}${u-"${a[@]}"}"; echo $#`, "0\n1\n1\n"},
 
 		// operators testing a list as a whole
 		{`a=(); printf "<%s>" "${a[@]:+alt}"; echo; printf "<%s>" "${a[@]-d}"; echo; set --; printf "<%s>" "${@-d}"; echo`, "<>\n<d>\n<d>\n"},
