@@ -894,6 +894,10 @@ var runTests = []runTestGroup{
 			"aaabccc\n",
 		},
 		{
+			`x=$'a.\nb.c\n'; printf "<%s>" "${x%.*}" "${x%%.*}" "${x%$'\n'}"; echo`,
+			"<a><a><a.\nb.c>\n #IGNORE bash gives the shortest match across newlines",
+		},
+		{
 			"a='àÉñ bAr'; echo ${a^}; echo ${a^^}",
 			"ÀÉñ bAr\nÀÉÑ BAR\n",
 		},
