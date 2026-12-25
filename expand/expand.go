@@ -1004,169 +1004,175 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 		}
 		return true
 	}
-	for i, wp := range wps {
-		switch wp := wp.(type) {
-		case *syntax.Lit:
-			s := wp.Value
-			// The parser keeps an extended glob holding quotes or expansions
-			// as literal text around them, rather than as [syntax.ExtGlob].
-			if !e.ExtGlob && hasExtGlobOp(s) {
-				return nil, errExtGlob
-			}
-			if i == 0 {
-				prefix, rest := e.expandUser(s, len(wps) > 1, false)
-				curField = append(curField, fieldPart{
-					quoted: true,
-					val:    prefix,
-				})
-				s = rest
-			}
-			curField, s = appendUnescaped(curField, s)
-			curField = append(curField, fieldPart{val: s})
-		case *syntax.SglQuoted:
-			fp := fieldPart{quoted: true, val: wp.Value}
-			if wp.Dollar {
-				fp.val = e.ansiCQuoted(fp.val)
-			}
-			curField = append(curField, fp)
-		case *syntax.DblQuoted:
-			// A list expansion like "${a[@]}" produces one field per
-			// element, and zero fields when the list is empty.
-			// Within a longer string like "x${a[@]}y", the other parts
-			// join the first and last elements. Like in Bash, the string
-			// produces an empty field unless it holds such a list and
-			// expands to nothing, so that "$@$x" produces no fields when
-			// there are no parameters and x is empty.
-			// Thus, only list elements are added when empty.
-			list := false
-			// A word used by an operator, as in "${x-word}", continues
-			// the string, and any list in it splits fields just the same.
-			var appendParts func(parts []syntax.WordPart, operand bool) error
-			appendParts = func(parts []syntax.WordPart, operand bool) error {
-				for j, part := range parts {
-					if dq, ok := part.(*syntax.DblQuoted); ok && operand {
-						if err := appendParts(dq.Parts, true); err != nil {
+	// list reports whether the current double-quoted string holds any list
+	// expansion; it is not used outside of one.
+	var list bool
+	// addParts adds the expansion of wps, which are within double quotes if
+	// quoted is set. A word used by an operator, as in ${x-word}, continues the
+	// current field with its quoting kept, although its unquoted text is split
+	// too, and any list in it splits fields just the same.
+	var addParts func(wps []syntax.WordPart, quoted, operand bool) error
+	addParts = func(wps []syntax.WordPart, quoted, operand bool) error {
+		for i, wp := range wps {
+			if pe, ok := wp.(*syntax.ParamExp); ok {
+				p, err := e.resolveParam(pe)
+				if err != nil {
+					return err
+				}
+				if word, ok, err := e.operandWord(pe, &p); err != nil {
+					return err
+				} else if ok {
+					if word != nil {
+						e.depth++
+						err := addParts(word.Parts, quoted, true)
+						e.depth--
+						if err != nil {
 							return err
 						}
-						continue
 					}
-					pe, ok := part.(*syntax.ParamExp)
-					if !ok {
-						var err error
-						if curField, err = e.appendDblQuoted(curField, parts[j:j+1], operand); err != nil {
-							return err
-						}
-						continue
-					}
-					p, err := e.resolveParam(pe)
-					if err != nil {
-						return err
-					}
-					if word, ok, err := e.operandWord(pe, &p); err != nil {
-						return err
-					} else if ok {
-						if word != nil {
-							e.depth++
-							err := appendParts(word.Parts, true)
-							e.depth--
-							if err != nil {
-								return err
-							}
-						}
-						continue
-					}
-					elems, isList, err := e.paramElems(pe, p, true, star(pe, p))
-					if err != nil {
-						return err
-					}
-					if isList {
-						list = true
-						if operand && len(elems) == 0 {
-							elems = []string{""} // like in Bash, this starts a field
-						}
-					}
-					for k, elem := range elems {
-						if k > 0 && !flush() {
-							return errTooManyFields
-						}
-						if isList || elem != "" {
-							curField = append(curField, fieldPart{quoted: true, val: elem})
-						}
+					continue
+				}
+				join := star(pe, p)
+				if !quoted && e.ifs == "" {
+					join = joinsNullIFS(pe, p)
+				} else if !quoted {
+					join = operand // like in Bash, "@" lists here join with spaces
+				}
+				elems, isList, err := e.paramElems(pe, p, quoted, join)
+				if err != nil {
+					return err
+				}
+				if isList {
+					list = true
+					if operand && len(elems) == 0 {
+						elems = []string{""} // like in Bash, a quoted one starts a field
 					}
 				}
-				return nil
-			}
-			if err := appendParts(wp.Parts, false); err != nil {
-				return nil, err
-			}
-			if !list && len(curField) == 0 {
-				// Mark the field as started, even if empty.
-				curField = append(curField, fieldPart{quoted: true})
-			}
-		case *syntax.ParamExp:
-			p, err := e.resolveParam(wp)
-			if err != nil {
-				return nil, err
-			}
-			elems, _, err := e.paramElems(wp, p, false, e.ifs == "" && joinsNullIFS(wp, p))
-			if err != nil {
-				return nil, err
-			}
-			// Unquoted "*" or "@" expansions split their elements
-			// as if joined by the first character of IFS.
-			// When IFS is empty, each element is its own field.
-			sep := e.ifsSep()
-			for j, elem := range elems {
-				if j > 0 {
-					ok := false
-					if sep == "" {
+				// Each element is its own field, except that unquoted elements
+				// split as if joined by the first character of IFS, if any.
+				for j, elem := range elems {
+					ok := true
+					switch {
+					case j == 0:
+					case quoted || e.ifs == "":
 						ok = flush()
-					} else {
-						ok = splitAdd(sep)
+					default:
+						ok = splitAdd(e.ifsSep())
+					}
+					if !quoted {
+						ok = ok && splitAdd(elem)
+					} else if isList || elem != "" {
+						curField = append(curField, fieldPart{quoted: true, val: elem})
 					}
 					if !ok {
-						return nil, errTooManyFields
+						return errTooManyFields
 					}
 				}
-				if !splitAdd(elem) {
-					return nil, errTooManyFields
+				continue
+			}
+			if quoted {
+				var err error
+				if dq, ok := wp.(*syntax.DblQuoted); ok && operand {
+					err = addParts(dq.Parts, true, true)
+				} else {
+					curField, err = e.appendDblQuoted(curField, wps[i:i+1], operand)
 				}
+				if err != nil {
+					return err
+				}
+				continue
 			}
-		case *syntax.CmdSubst:
-			val, err := e.cmdSubst(wp)
-			if err != nil {
-				return nil, err
+			switch wp := wp.(type) {
+			case *syntax.Lit:
+				s := wp.Value
+				// The parser keeps an extended glob holding quotes or expansions
+				// as literal text around them, rather than as [syntax.ExtGlob].
+				// Like in Bash, an operator's word may hold it without the option.
+				if !operand && !e.ExtGlob && hasExtGlobOp(s) {
+					return errExtGlob
+				}
+				if i == 0 {
+					if prefix, rest := e.expandUser(s, len(wps) > 1, false); rest != s {
+						curField = append(curField, fieldPart{quoted: true, val: prefix})
+						s = rest
+					}
+				}
+				if !operand {
+					curField, s = appendUnescaped(curField, s)
+					curField = append(curField, fieldPart{val: s})
+					continue
+				}
+				parts, s := appendUnescaped(nil, s)
+				for _, part := range append(parts, fieldPart{val: s}) {
+					if part.quoted {
+						curField = append(curField, part)
+					} else if !splitAdd(part.val) {
+						return errTooManyFields
+					}
+				}
+			case *syntax.SglQuoted:
+				fp := fieldPart{quoted: true, val: wp.Value}
+				if wp.Dollar {
+					fp.val = e.ansiCQuoted(fp.val)
+				}
+				curField = append(curField, fp)
+			case *syntax.DblQuoted:
+				// A list expansion like "${a[@]}" produces one field per
+				// element, and zero fields when the list is empty.
+				// Within a longer string like "x${a[@]}y", the other parts
+				// join the first and last elements. Like in Bash, the string
+				// produces an empty field unless it holds such a list and
+				// expands to nothing, so that "$@$x" produces no fields when
+				// there are no parameters and x is empty.
+				// Thus, only list elements are added when empty.
+				list = false
+				if err := addParts(wp.Parts, true, false); err != nil {
+					return err
+				}
+				if !list && len(curField) == 0 {
+					// Mark the field as started, even if empty.
+					curField = append(curField, fieldPart{quoted: true})
+				}
+			case *syntax.CmdSubst:
+				val, err := e.cmdSubst(wp)
+				if err != nil {
+					return err
+				}
+				if !splitAdd(val) {
+					return errTooManyFields
+				}
+			case *syntax.ArithmExp:
+				val, err := e.arithmExpansion(wp)
+				if err != nil {
+					return err
+				}
+				if !splitAdd(val) {
+					return errTooManyFields
+				}
+			case *syntax.ProcSubst:
+				path, err := e.procSubst(wp)
+				if err != nil {
+					return err
+				}
+				if !splitAdd(path) {
+					return errTooManyFields
+				}
+			case *syntax.ExtGlob:
+				if !operand && !e.ExtGlob {
+					return errExtGlob
+				}
+				// We don't translate or interpret the pattern here in any way;
+				// that's done later when globbing takes place via [pattern.Regexp].
+				// Here, all we do is keep the extended globbing expression in string form.
+				curField = append(curField, fieldPart{val: wp.Op.String() + wp.Pattern.Value + ")"})
+			default:
+				panic(fmt.Sprintf("unhandled word part: %T", wp))
 			}
-			if !splitAdd(val) {
-				return nil, errTooManyFields
-			}
-		case *syntax.ArithmExp:
-			val, err := e.arithmExpansion(wp)
-			if err != nil {
-				return nil, err
-			}
-			if !splitAdd(val) {
-				return nil, errTooManyFields
-			}
-		case *syntax.ProcSubst:
-			path, err := e.procSubst(wp)
-			if err != nil {
-				return nil, err
-			}
-			if !splitAdd(path) {
-				return nil, errTooManyFields
-			}
-		case *syntax.ExtGlob:
-			if !e.ExtGlob {
-				return nil, errExtGlob
-			}
-			// We don't translate or interpret the pattern here in any way;
-			// that's done later when globbing takes place via [pattern.Regexp].
-			// Here, all we do is keep the extended globbing expression in string form.
-			curField = append(curField, fieldPart{val: wp.Op.String() + wp.Pattern.Value + ")"})
-		default:
-			panic(fmt.Sprintf("unhandled word part: %T", wp))
 		}
+		return nil
+	}
+	if err := addParts(wps, false, false); err != nil {
+		return nil, err
 	}
 	if !flush() {
 		return nil, errTooManyFields
