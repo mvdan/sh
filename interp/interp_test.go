@@ -4196,6 +4196,7 @@ done <<< 2`,
 	{"ifs", []runTest{
 		{`echo -n "$IFS"`, " \t\n"},
 		{`a="x:y:z"; IFS=:; echo $a`, "x y z\n"},
+		{`IFS=0; printf "<%s>" $((100)) x$((101))y "$((100))"; echo`, "<100><x101y><100>\n #IGNORE bash splits arithmetic expansions"},
 		{`a=(x y z); IFS=-; echo ${a[*]}`, "x y z\n"},
 		{`a=(x y z); IFS=-; echo ${a[@]}`, "x y z\n"},
 		{`a=(x y z); IFS=-; echo "${a[*]}"`, "x-y-z\n"},
