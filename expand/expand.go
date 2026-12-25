@@ -885,24 +885,12 @@ func (e *expander) wordField(wps []syntax.WordPart, ql quoteLevel, assign bool) 
 				return nil, err
 			}
 			field = append(field, fieldPart{val: val})
-		case *syntax.CmdSubst:
-			val, err := e.cmdSubst(wp)
+		case *syntax.CmdSubst, *syntax.ArithmExp, *syntax.ProcSubst:
+			val, err := e.substitution(wp)
 			if err != nil {
 				return nil, err
 			}
 			field = append(field, fieldPart{val: val})
-		case *syntax.ArithmExp:
-			val, err := e.arithmExpansion(wp)
-			if err != nil {
-				return nil, err
-			}
-			field = append(field, fieldPart{val: val})
-		case *syntax.ProcSubst:
-			path, err := e.procSubst(wp)
-			if err != nil {
-				return nil, err
-			}
-			field = append(field, fieldPart{val: path})
 		case *syntax.ExtGlob:
 			// Like how [expander.wordFields] deals with [syntax.ExtGlob],
 			// except that we allow these through even when [Config.ExtGlob]
@@ -913,6 +901,19 @@ func (e *expander) wordField(wps []syntax.WordPart, ql quoteLevel, assign bool) 
 		}
 	}
 	return field, nil
+}
+
+// substitution expands a command, arithmetic, or process substitution.
+func (e *expander) substitution(wp syntax.WordPart) (string, error) {
+	switch wp := wp.(type) {
+	case *syntax.CmdSubst:
+		return e.cmdSubst(wp)
+	case *syntax.ArithmExp:
+		return e.arithmExpansion(wp)
+	case *syntax.ProcSubst:
+		return e.procSubst(wp)
+	}
+	panic(fmt.Sprintf("unhandled substitution: %T", wp))
 }
 
 func (e *expander) procSubst(ps *syntax.ProcSubst) (string, error) {
@@ -1133,28 +1134,12 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 					// Mark the field as started, even if empty.
 					curField = append(curField, fieldPart{quoted: true})
 				}
-			case *syntax.CmdSubst:
-				val, err := e.cmdSubst(wp)
+			case *syntax.CmdSubst, *syntax.ArithmExp, *syntax.ProcSubst:
+				val, err := e.substitution(wp)
 				if err != nil {
 					return err
 				}
 				if !splitAdd(val) {
-					return errTooManyFields
-				}
-			case *syntax.ArithmExp:
-				val, err := e.arithmExpansion(wp)
-				if err != nil {
-					return err
-				}
-				if !splitAdd(val) {
-					return errTooManyFields
-				}
-			case *syntax.ProcSubst:
-				path, err := e.procSubst(wp)
-				if err != nil {
-					return err
-				}
-				if !splitAdd(path) {
 					return errTooManyFields
 				}
 			case *syntax.ExtGlob:
