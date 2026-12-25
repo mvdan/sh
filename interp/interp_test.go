@@ -4745,6 +4745,16 @@ done <<< 2`,
 		// The word of an operator is only expanded when it is used.
 		{`x=1; i=0; : ${x:-$((i++))} "${x-$((i++))}" ${x:=$((i++))} ${x:?$((i++))} ${u:+$((i++))}; echo $i`, "0\n"},
 		{`i=0; a=(); : "${a[@]#$((i++))}" ${u/x/$((i++))} "${u[@]^^$((i++))}"; echo $i`, "0\n"},
+		// The word keeps its quoting, and only its unquoted text is split.
+		{`set -- "a b" c; printf "<%s>" ${1+"$@"} x${2:+"$@"}y; echo`, "<a><b><c><xa><b><cy>\n #IGNORE bash keeps the quoting of the word"},
+		{`f="x y"; printf "<%s>" ${f:+--opt "$f"} ${u:-"a b"} ${u-a\ b c}; echo`, "<--opt><x><y><a><b><a><b><c>\n #IGNORE bash keeps the quoting of the word"},
+		{`printf "<%s>" ${u:-""} ${u-"$u"} ${u:- a }; echo`, "<a>\n #IGNORE bash keeps the quoting of the word"},
+		{`printf "<%s>" ${u:-${v:-"a b" c}} ${u:-"${v:-"a b" c}"}; echo`, "<a><b><c><a><b><c>\n #IGNORE bash keeps the quoting of the word"},
+		{`touch aa; echo ${u:-"*"} ${u:-\*} ${u:-a*}`, "aa aa aa\n #IGNORE bash keeps the quoting of the word"},
+		{`printf "<%s>" ${u:-a b@(c)} ${u-really?(y/n)}; echo`, "<a><b@(c)><really?(y/n)>\n"},
+		{`HOME="/h x"; printf "<%s>" ${u:-~} ${u:-~/y}; echo`, "</h><x></h><x/y>\n #IGNORE bash does not split the home directory"},
+		{`IFS=:; set -- "a b" c; printf "<%s>" ${1+"$@"} ${u:-a:b "c:d"}; echo`, "<a b c><a><b c><d>\n #IGNORE bash keeps the quoting of the word"},
+		{`IFS=:; set -- "a b" c; printf "<%s>" ${u:-$@}; echo`, "<a b c>\n"},
 
 		// Unquoted backslashes are removed from assignment values and
 		// other words which do not undergo field splitting.
