@@ -645,15 +645,10 @@ func (e *expander) escapedGlobField(ps internal.Paths, parts []fieldPart) (root 
 	if e.ReadDir2 == nil && e.ReadDir == nil {
 		return "", nil, false
 	}
-	candidate := false
-	for _, part := range parts {
-		if !part.quoted && (strings.ContainsAny(part.val, "*?[") ||
-			(e.ExtGlob && strings.Contains(part.val, "("))) {
-			candidate = true
-			break
-		}
-	}
-	if !candidate {
+	if !slices.ContainsFunc(parts, func(part fieldPart) bool {
+		return !part.quoted && (strings.ContainsAny(part.val, "*?[") ||
+			(e.ExtGlob && strings.Contains(part.val, "(")))
+	}) {
 		return "", nil, false
 	}
 	// Separate the elements with slashes before quoting,
