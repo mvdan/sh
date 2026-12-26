@@ -245,39 +245,33 @@ func ListEnviron(pairs ...string) Environ {
 // listEnviron_ implements [ListEnviron], but letting the tests specify
 // whether names are case-insensitive or not.
 func listEnviron_(caseInsensitive bool, pairs ...string) Environ {
-	list := slices.Clone(pairs)
 	env := listEnviron{caseInsensitive: caseInsensitive}
-	slices.SortStableFunc(list, func(a, b string) int {
-		// Compare the names including the "=", or an empty name if missing.
-		isep := strings.IndexByte(a, '=') + 1
-		jsep := strings.IndexByte(b, '=') + 1
-		return env.compare(a[:isep], b[:jsep])
+	pairs = slices.DeleteFunc(slices.Clone(pairs), func(pair string) bool {
+		return strings.IndexByte(pair, '=') <= 0 // no name or no "="
 	})
-
-	last := ""
-	for i := 0; i < len(list); {
-		name, _, ok := strings.Cut(list[i], "=")
-		if name == "" || !ok {
-			// invalid element; remove it
-			list = slices.Delete(list, i, i+1)
-			continue
-		}
-		if env.compare(last, name) == 0 {
-			// duplicate; the last one wins
-			list = slices.Delete(list, i-1, i)
-			continue
-		}
-		last = name
-		i++
-	}
-	env.pairs = list
+	slices.SortStableFunc(pairs, func(a, b string) int {
+		return env.compare(pairName(a), pairName(b))
+	})
+	// The last pair for each name wins, but compacting keeps the first.
+	slices.Reverse(pairs)
+	pairs = slices.CompactFunc(pairs, func(a, b string) bool {
+		return env.compare(pairName(a), pairName(b)) == 0
+	})
+	slices.Reverse(pairs)
+	env.pairs = pairs
 	return env
 }
 
-// listEnviron is a sorted list of "name=value" strings.
+// listEnviron is a list of "name=value" strings with unique names,
+// sorted by [pairName].
 type listEnviron struct {
 	caseInsensitive bool
 	pairs           []string
+}
+
+// pairName returns the name in a "name=value" string, including the "=".
+func pairName(pair string) string {
+	return pair[:strings.IndexByte(pair, '=')+1]
 }
 
 func (l listEnviron) compare(a, b string) int {
@@ -314,11 +308,7 @@ func (l listEnviron) Get(name string) Variable {
 
 func (l listEnviron) Each(fn func(name string, vr Variable) bool) {
 	for _, pair := range l.pairs {
-		name, value, ok := strings.Cut(pair, "=")
-		if !ok {
-			// should never happen; see listEnviron_
-			panic("expand.listEnviron: did not expect malformed name-value pair: " + pair)
-		}
+		name, value, _ := strings.Cut(pair, "=")
 		if !fn(name, Variable{Set: true, Exported: true, Kind: String, Str: value}) {
 			return
 		}
