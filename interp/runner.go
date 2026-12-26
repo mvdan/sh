@@ -29,17 +29,6 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-const (
-	// shellReplyPS3Var, or PS3, is a special variable in Bash used by the select command,
-	// while the shell is awaiting for input. the default value is [shellDefaultPS3]
-	shellReplyPS3Var = "PS3"
-	// shellDefaultPS3, or #?, is PS3's default value
-	shellDefaultPS3 = "#? "
-	// shellReplyVar, or REPLY, is a special variable in Bash that is used to store the result of
-	// the select command or of the read command, when no variable name is specified
-	shellReplyVar = "REPLY"
-)
-
 // cmdSubstWriter collects the output of a command substitution, which may
 // be written concurrently or after it is done, such as by background jobs.
 // Once a write fails, such as over the limits in [expand], every runner
@@ -955,7 +944,7 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 			}
 
 			if cm.Select {
-				ps3 := cmp.Or(r.envGet(shellReplyPS3Var), shellDefaultPS3)
+				ps3 := cmp.Or(r.envGet("PS3"), "#? ")
 
 				// Like Bash, never prompt without any words.
 				for menu := true; len(items) > 0; {
@@ -980,7 +969,7 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 					}
 
 					reply := string(line)
-					r.setVarString(shellReplyVar, reply)
+					r.setVarString("REPLY", reply)
 
 					value := ""
 					if c, _ := strconv.Atoi(reply); c > 0 && c <= len(items) {

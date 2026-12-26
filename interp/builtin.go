@@ -861,7 +861,7 @@ dispatch:
 		}
 		switch {
 		case readArray:
-			arrayName := shellReplyVar
+			arrayName := "REPLY"
 			if len(args) > 0 {
 				arrayName = args[0]
 			}
@@ -872,7 +872,7 @@ dispatch:
 				List: values,
 			}))
 		case len(args) == 0:
-			checkVar(r.setVarString(shellReplyVar, values[0]))
+			checkVar(r.setVarString("REPLY", values[0]))
 		default:
 			for i, name := range args {
 				val := ""
