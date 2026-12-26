@@ -5909,17 +5909,13 @@ var fileTestsHeredoc = []fileTestCase{
 	),
 	fileTest(
 		[]string{"<<\"a\nb\"\nbody\na\nb"},
-		langErr("1:1: unclosed here-document \"a\\nb\"", LangMirBSDKorn),
-		langFile(redirStmt(nil, heredoc(Hdoc, word(dblQuoted(lit("a\nb"))), litWord("body\na\nb"))), LangBash|LangPOSIX|LangZsh),
-		printsAs("<<\"a\nb\"\nbody\na\nb\na\nb"), // should be a parse error
-		flipConfirmUnclosedHeredoc,
+		langErr("1:3: heredoc words cannot contain newlines"),
+		flipConfirm(LangBash|LangZsh, "we are stricter"),
 	),
 	fileTest(
 		[]string{"<<-'\n'\nbody\n\n"},
-		langErr("1:1: unclosed here-document \"\\n\"", LangMirBSDKorn),
-		langFile(redirStmt(nil, heredoc(DashHdoc, word(sglQuoted("\n")), litWord("body\n\n"))), LangBash|LangPOSIX|LangZsh),
-		printsAs("<<-'\n'\n\tbody\n\n\n"), // should be a parse error
-		flipConfirmUnclosedHeredoc,
+		langErr("1:4: heredoc words cannot contain newlines"),
+		flipConfirm(LangBash|LangZsh, "we are stricter"),
 	),
 	// An escaped newline is not part of the closing word.
 	fileTest(

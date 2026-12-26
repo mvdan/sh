@@ -2418,6 +2418,7 @@ func (p *Parser) doRedirect(s *Stmt) {
 		p.quote, p.forbidNested = hdocWord, true
 		r.Word = p.followWordTok(token(r.Op), r.OpPos)
 		if r.Word != nil {
+			p.checkHdocWord(r)
 			// Only queue heredocs with a word, unlike a broken "<<" alone.
 			p.heredocs = append(p.heredocs, r)
 		}
@@ -2431,6 +2432,16 @@ func (p *Parser) doRedirect(s *Stmt) {
 		fallthrough
 	default:
 		r.Word = p.followWordTok(token(r.Op), r.OpPos)
+	}
+}
+
+// checkHdocWord rejects heredoc words which we cannot match with a closing line.
+func (p *Parser) checkHdocWord(r *Redirect) {
+	stop, _ := unquotedWordBytes(r.Word)
+	if bytes.ContainsRune(stop, '\n') {
+		// Like yash. Shells which allow these disagree on
+		// whether the closing word can span multiple lines.
+		p.posErr(r.Word.Pos(), "heredoc words cannot contain newlines")
 	}
 }
 
