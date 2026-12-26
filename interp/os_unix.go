@@ -8,8 +8,10 @@ package interp
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 	"mvdan.cc/sh/v3/syntax"
@@ -41,6 +43,14 @@ func (r *Runner) unTestOwnOrGrp(ctx context.Context, op syntax.UnTestOperator, x
 		return stat.Uid == uint32(os.Geteuid())
 	}
 	return stat.Gid == uint32(os.Getegid())
+}
+
+func getAtime(info fs.FileInfo) time.Time {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return info.ModTime()
+	}
+	return time.Unix(atimeUnix(stat))
 }
 
 type waitStatus = syscall.WaitStatus
