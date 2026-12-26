@@ -176,7 +176,6 @@ func TestMain(m *testing.M) {
 	defer testenv.TestMainSetup()()
 
 	os.Setenv("INTERP_GLOBAL", "value")
-	os.Setenv("MULTILINE_INTERP_GLOBAL", "\nwith\nnewlines\n\n")
 
 	// Double check that env vars on Windows are case insensitive.
 	if runtime.GOOS == "windows" {
@@ -7622,30 +7621,16 @@ var testBuiltinsMap = map[string]func(interp.HandlerContext, []string) error{
 		return os.Link(oldname, newname)
 	},
 	"touch": func(hc interp.HandlerContext, args []string) error {
-		filenames := args // create all arguments as filenames
-
 		newTime := time.Now()
 		if args[0] == "-t" {
-			if len(args) < 3 {
-				return fmt.Errorf("usage: touch [-t [[CC]YY]MMDDhhmm[.SS]] file")
-			}
-			filenames = args[2:] // treat the rest of the args as filenames
-
-			arg := args[1]
-			if len(arg) > 15 {
-				return fmt.Errorf("usage: touch [-t [[CC]YY]MMDDhhmm[.SS]] file")
-			}
-			s, err := time.Parse("200601021504.05", arg)
+			var err error
+			newTime, err = time.Parse("200601021504.05", args[1])
 			if err != nil {
 				return err
 			}
-			newTime = s
+			args = args[2:]
 		}
-
-		for _, arg := range filenames {
-			if strings.HasPrefix(arg, "-") {
-				return fmt.Errorf("usage: touch [-t [[CC]YY]MMDDhhmm[.SS]] file")
-			}
+		for _, arg := range args {
 			path := absPath(hc.Dir, arg)
 			// create the file if it does not exist
 			f, err := os.OpenFile(path, os.O_CREATE, 0o666)
