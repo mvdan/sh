@@ -45,9 +45,7 @@ func TestRunnerTerminalStdIO(t *testing.T) {
 		}, "end\n"},
 		{"Pseudo", func(t *testing.T) (io.Writer, io.Reader) {
 			primary, secondary, err := pty.Open()
-			if err != nil {
-				t.Fatal(err)
-			}
+			qt.Assert(t, qt.IsNil(err))
 			return secondary, primary
 		}, "012end\r\n"},
 	}
@@ -69,22 +67,14 @@ func TestRunnerTerminalStdIO(t *testing.T) {
 			go func() { errc <- r.Run(runCtx(t), file) }()
 
 			got, err := bufio.NewReader(primary).ReadString('\n')
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got != test.want {
-				t.Fatalf("\nwant: %q\ngot:  %q", test.want, got)
-			}
+			qt.Assert(t, qt.IsNil(err))
+			qt.Assert(t, qt.Equals(got, test.want))
 			qt.Assert(t, qt.IsNil(<-errc))
 			if closer, ok := secondary.(io.Closer); ok {
-				if err := closer.Close(); err != nil {
-					t.Fatal(err)
-				}
+				qt.Assert(t, qt.IsNil(closer.Close()))
 			}
 			if closer, ok := primary.(io.Closer); ok {
-				if err := closer.Close(); err != nil {
-					t.Fatal(err)
-				}
+				qt.Assert(t, qt.IsNil(closer.Close()))
 			}
 		})
 	}
@@ -98,20 +88,14 @@ func TestRunnerTerminalExec(t *testing.T) {
 		want  string
 	}{
 		{"Nil", func(t *testing.T, cmd *exec.Cmd) io.Reader {
-			if err := cmd.Start(); err != nil {
-				t.Fatal(err)
-			}
+			qt.Assert(t, qt.IsNil(cmd.Start()))
 			return strings.NewReader("\n")
 		}, "\n"},
 		{"Pipe", func(t *testing.T, cmd *exec.Cmd) io.Reader {
 			out, err := cmd.StdoutPipe()
-			if err != nil {
-				t.Fatal(err)
-			}
+			qt.Assert(t, qt.IsNil(err))
 			cmd.Stderr = cmd.Stdout
-			if err := cmd.Start(); err != nil {
-				t.Fatal(err)
-			}
+			qt.Assert(t, qt.IsNil(cmd.Start()))
 			return out
 		}, "end\n"},
 		{"Pseudo", func(t *testing.T, cmd *exec.Cmd) io.Reader {
@@ -120,15 +104,11 @@ func TestRunnerTerminalExec(t *testing.T) {
 			// possibly before the command has finished.
 			// That can lead to "signal: hangup" flakes.
 			primary, secondary, err := pty.Open()
-			if err != nil {
-				t.Fatal(err)
-			}
+			qt.Assert(t, qt.IsNil(err))
 			cmd.Stdin = secondary
 			cmd.Stdout = secondary
 			cmd.Stderr = secondary
-			if err := cmd.Start(); err != nil {
-				t.Fatal(err)
-			}
+			qt.Assert(t, qt.IsNil(cmd.Start()))
 			return primary
 		}, "012end\r\n"},
 	}
@@ -141,20 +121,12 @@ func TestRunnerTerminalExec(t *testing.T) {
 			primary := test.start(t, cmd)
 
 			got, err := bufio.NewReader(primary).ReadString('\n')
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got != test.want {
-				t.Fatalf("\nwant: %q\ngot:  %q", test.want, got)
-			}
+			qt.Assert(t, qt.IsNil(err))
+			qt.Assert(t, qt.Equals(got, test.want))
 			if closer, ok := primary.(io.Closer); ok {
-				if err := closer.Close(); err != nil {
-					t.Fatal(err)
-				}
+				qt.Assert(t, qt.IsNil(closer.Close()))
 			}
-			if err := cmd.Wait(); err != nil {
-				t.Fatal(err)
-			}
+			qt.Assert(t, qt.IsNil(cmd.Wait()))
 		})
 	}
 }
@@ -164,29 +136,20 @@ func TestExecETXTBSY(t *testing.T) {
 
 	path := filepath.Join(t.TempDir(), "script.sh")
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.WriteString("#!/bin/sh\necho foo\n"); err != nil {
-		t.Fatal(err)
-	}
+	qt.Assert(t, qt.IsNil(err))
+	_, err = f.WriteString("#!/bin/sh\necho foo\n")
+	qt.Assert(t, qt.IsNil(err))
 	// Hand the write fd to a child process which outlives our close below,
 	// mimicking a concurrent fork inheriting the fd before its exec;
 	// see https://go.dev/issue/22315. Executing the script fails with ETXTBSY
 	// until the child exits, which happens once we close its stdin.
 	holder := testenv.Command(runCtx(t), "cat")
 	holderStdin, err := holder.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	qt.Assert(t, qt.IsNil(err))
 	holder.ExtraFiles = []*os.File{f}
-	if err := holder.Start(); err != nil {
-		t.Fatal(err)
-	}
+	qt.Assert(t, qt.IsNil(holder.Start()))
 	defer holder.Wait()
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
-	}
+	qt.Assert(t, qt.IsNil(f.Close()))
 
 	time.AfterFunc(100*time.Millisecond, func() { holderStdin.Close() })
 	qt.Assert(t, qt.Equals(runOutput(t, parse(t, nil, path)), "foo\n"))
@@ -200,15 +163,9 @@ func TestRunnerCommandProcSubst(t *testing.T) {
 	ctx := runCtx(t)
 	// Nothing opens the process substitution, so wait would block on it
 	// if running a bare command did not stop waiting on it once done.
-	if err := r.Run(ctx, parse(t, nil, "test -e <(:)").Stmts[0].Cmd); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.Run(ctx, parse(t, nil, "wait")); err != nil {
-		t.Fatal(err)
-	}
-	if err := ctx.Err(); err != nil {
-		t.Fatal(err)
-	}
+	qt.Assert(t, qt.IsNil(r.Run(ctx, parse(t, nil, "test -e <(:)").Stmts[0].Cmd)))
+	qt.Assert(t, qt.IsNil(r.Run(ctx, parse(t, nil, "wait"))))
+	qt.Assert(t, qt.IsNil(ctx.Err()))
 }
 
 // TestWaitBackgroundProcSubstCleanup checks that the FIFO of a process
@@ -421,9 +378,7 @@ func TestBackgroundRealPID(t *testing.T) {
 	if n, err := fmt.Sscanf(got, "child=%d\nshell=%d\n", &child, &shell); n != 2 || err != nil {
 		t.Fatalf("unexpected output: %q", got)
 	}
-	if child != shell {
-		t.Fatalf("child PID %d does not match $! %d", child, shell)
-	}
+	qt.Assert(t, qt.Equals(shell, child))
 }
 
 // A background statement with a redirection must not delay the parent shell:

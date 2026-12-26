@@ -200,29 +200,20 @@ func TestMain(m *testing.M) {
 // concBuffer wraps a [bytes.Buffer] in a mutex so that concurrent writes
 // to it don't upset the race detector.
 type concBuffer struct {
+	mu  sync.Mutex
 	buf bytes.Buffer
-	sync.Mutex
 }
 
 func (c *concBuffer) Write(p []byte) (int, error) {
-	c.Lock()
-	n, err := c.buf.Write(p)
-	c.Unlock()
-	return n, err
-}
-
-func (c *concBuffer) WriteString(s string) (int, error) {
-	c.Lock()
-	n, err := c.buf.WriteString(s)
-	c.Unlock()
-	return n, err
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.buf.Write(p)
 }
 
 func (c *concBuffer) String() string {
-	c.Lock()
-	s := c.buf.String()
-	c.Unlock()
-	return s
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.buf.String()
 }
 
 type runTest struct {
@@ -7312,24 +7303,13 @@ func TestRunnerRun(t *testing.T) {
 				t.Parallel()
 
 				tdir := t.TempDir()
-				var cb concBuffer
-				opts := []interp.RunnerOption{
-					interp.Dir(tdir), interp.StdIO(nil, &cb, &cb),
-				}
+				var opts []interp.RunnerOption
 				if !defaultExec {
 					opts = append(opts, interp.ExecHandlers(testExecHandler))
 				}
-				r, err := interp.New(opts...)
-				if err != nil {
-					t.Fatal(err)
-				}
-				ctx := runCtx(t)
-				if err := r.Run(ctx, file); err != nil {
-					cb.WriteString(err.Error())
-				}
-
+				got := runOutputIn(t, tdir, file, opts...)
 				want, marker, reason := parseWant(t, c.want, tdir)
-				if got := cb.String(); got != want {
+				if got != want {
 					// Cut very long output, such as from hitting an expansion limit,
 					// to its start and end.
 					const maxLen = 4 << 10
@@ -7418,15 +7398,21 @@ func TestRunnerUnsupported(t *testing.T) {
 // followed by any error from [interp.Runner.Run].
 func runOutput(t *testing.T, node syntax.Node, opts ...interp.RunnerOption) string {
 	t.Helper()
+	return runOutputIn(t, t.TempDir(), node, opts...)
+}
+
+// runOutputIn is like [runOutput], but in the given directory.
+func runOutputIn(t *testing.T, dir string, node syntax.Node, opts ...interp.RunnerOption) string {
+	t.Helper()
 	var cb concBuffer
 	r, err := interp.New(slices.Concat(
-		[]interp.RunnerOption{interp.Dir(t.TempDir())},
+		[]interp.RunnerOption{interp.Dir(dir)},
 		opts,
 		[]interp.RunnerOption{interp.StdIO(nil, &cb, &cb)},
 	)...)
 	qt.Assert(t, qt.IsNil(err))
 	if err := r.Run(runCtx(t), node); err != nil {
-		cb.WriteString(err.Error())
+		fmt.Fprint(&cb, err)
 	}
 	return cb.String()
 }
@@ -7871,23 +7857,12 @@ func TestRunnerBashOpts(t *testing.T) {
 	file := parse(t, nil, "echo no-match-*")
 	var b bytes.Buffer
 	r, err := interp.New(interp.StdIO(nil, &b, &b))
-	if err != nil {
-		t.Fatal(err)
-	}
+	qt.Assert(t, qt.IsNil(err))
 	ctx := runCtx(t)
-	if err := r.Run(ctx, file); err != nil {
-		t.Fatal(err)
-	}
-	if err := interp.BashOpts("-s", "nullglob")(r); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.Run(ctx, file); err != nil {
-		t.Fatal(err)
-	}
-	want := "no-match-*\n\n"
-	if got := b.String(); got != want {
-		t.Fatalf("\nwant: %q\ngot:  %q", want, got)
-	}
+	qt.Assert(t, qt.IsNil(r.Run(ctx, file)))
+	qt.Assert(t, qt.IsNil(interp.BashOpts("-s", "nullglob")(r)))
+	qt.Assert(t, qt.IsNil(r.Run(ctx, file)))
+	qt.Assert(t, qt.Equals(b.String(), "no-match-*\n\n"))
 }
 
 func TestRunnerBashOptsErr(t *testing.T) {
@@ -7908,12 +7883,7 @@ func TestRunnerBashOptsErr(t *testing.T) {
 	for _, test := range tests {
 		t.Run(strings.Join(test.args, " "), func(t *testing.T) {
 			_, err := interp.New(interp.BashOpts(test.args...))
-			if err == nil {
-				t.Fatalf("BashOpts(%q) did not error", test.args)
-			}
-			if got := err.Error(); got != test.want {
-				t.Fatalf("BashOpts(%q):\nwant: %q\ngot:  %q", test.args, test.want, got)
-			}
+			qt.Assert(t, qt.ErrorMatches(err, regexp.QuoteMeta(test.want)))
 		})
 	}
 }
@@ -7991,92 +7961,61 @@ func TestRunnerDir(t *testing.T) {
 	t.Parallel()
 
 	wd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
+	qt.Assert(t, qt.IsNil(err))
+	for _, test := range []struct{ name, dir string }{
+		{"Missing", "missing"},
+		{"NotDir", "interp_test.go"},
+		{"NotDirAbs", filepath.Join(wd, "interp_test.go")},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := interp.New(interp.Dir(test.dir))
+			qt.Assert(t, qt.IsNotNil(err))
+		})
 	}
-	t.Run("Missing", func(t *testing.T) {
-		_, err := interp.New(interp.Dir("missing"))
-		if err == nil {
-			t.Fatal("expected New to error when Dir is missing")
-		}
-	})
-	t.Run("NotDir", func(t *testing.T) {
-		_, err := interp.New(interp.Dir("interp_test.go"))
-		if err == nil {
-			t.Fatal("expected New to error when Dir is not a dir")
-		}
-	})
-	t.Run("NotDirAbs", func(t *testing.T) {
-		_, err := interp.New(interp.Dir(filepath.Join(wd, "interp_test.go")))
-		if err == nil {
-			t.Fatal("expected New to error when Dir is not a dir")
-		}
-	})
 	t.Run("Relative", func(t *testing.T) {
 		// On Windows, it's impossible to make a relative path from one
 		// drive to another. Use the parent directory, as that's for
 		// sure in the same drive as the current directory.
 		rel := ".." + string(filepath.Separator)
 		r, err := interp.New(interp.Dir(rel))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !filepath.IsAbs(r.Dir) {
-			t.Errorf("Runner.Dir is not absolute")
-		}
+		qt.Assert(t, qt.IsNil(err))
+		qt.Assert(t, qt.IsTrue(filepath.IsAbs(r.Dir)), qt.Commentf("%q", r.Dir))
 	})
 }
 
 func TestRunnerIncremental(t *testing.T) {
 	t.Parallel()
 
-	file := parse(t, nil, "echo foo; false; echo bar; exit 0; echo baz")
-	want := "foo\nbar\n"
-	var b bytes.Buffer
-	r, err := interp.New(interp.StdIO(nil, &b, &b))
-	qt.Assert(t, qt.IsNil(err))
-	ctx := runCtx(t)
-	for _, stmt := range file.Stmts {
-		err := r.Run(ctx, stmt)
-		if _, ok := errors.AsType[interp.ExitStatus](err); !ok && err != nil {
-			// Keep track of unexpected errors.
-			b.WriteString(err.Error())
-		}
-		if r.Exited() {
-			break
-		}
+	tests := []struct {
+		name, src, want string
+		wantErr         error // from the last statement which ran
+	}{
+		{"Exit", "echo foo; false; echo bar; exit 0; echo baz", "foo\nbar\n", nil},
+		{
+			"ExitTrap", "trap 'echo bye' EXIT; echo a; echo b; exit 3; echo never",
+			"a\nb\nbye\n", interp.ExitStatus(3),
+		},
 	}
-	if got := b.String(); got != want {
-		t.Fatalf("\nwant: %q\ngot:  %q", want, got)
-	}
-}
-
-func TestRunnerIncrementalExitTrap(t *testing.T) {
-	t.Parallel()
-
-	file := parse(t, nil, "trap 'echo bye' EXIT\necho a\necho b\nexit 3\necho never")
-	want := "a\nb\nbye\n"
-	var b bytes.Buffer
-	r, err := interp.New(interp.StdIO(nil, &b, &b))
-	qt.Assert(t, qt.IsNil(err))
-	ctx := runCtx(t)
-	var exit interp.ExitStatus
-	for _, stmt := range file.Stmts {
-		err := r.Run(ctx, stmt)
-		if es, ok := errors.AsType[interp.ExitStatus](err); ok {
-			exit = es
-		} else if err != nil {
-			b.WriteString(err.Error())
-		}
-		if r.Exited() {
-			break
-		}
-	}
-	if exit != 3 {
-		t.Fatalf("want exit status 3, got %d", exit)
-	}
-	if got := b.String(); got != want {
-		t.Fatalf("\nwant: %q\ngot:  %q", want, got)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			file := parse(t, nil, test.src)
+			var b bytes.Buffer
+			r, err := interp.New(interp.StdIO(nil, &b, &b))
+			qt.Assert(t, qt.IsNil(err))
+			ctx := runCtx(t)
+			for _, stmt := range file.Stmts {
+				err = r.Run(ctx, stmt)
+				if _, ok := errors.AsType[interp.ExitStatus](err); !ok {
+					qt.Assert(t, qt.IsNil(err))
+				}
+				if r.Exited() {
+					break
+				}
+			}
+			qt.Assert(t, qt.Equals(err, test.wantErr))
+			qt.Assert(t, qt.Equals(b.String(), test.want))
+		})
 	}
 }
 
@@ -8155,9 +8094,7 @@ func TestRunnerResetFields(t *testing.T) {
 	tdir := t.TempDir()
 	logPath := filepath.Join(tdir, "log")
 	logFile, err := os.Create(logPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	qt.Assert(t, qt.IsNil(err))
 	defer logFile.Close()
 	r, err := interp.New(
 		interp.Params("-f", "--", "first", tdir, logPath),
@@ -8195,9 +8132,7 @@ export GLOBAL=
 `)
 	ctx := runCtx(t)
 	for i := range 3 {
-		if err := r.Run(ctx, file); err != nil {
-			t.Fatalf("run number %d: %v: %s", i, err, &stderr)
-		}
+		qt.Assert(t, qt.IsNil(r.Run(ctx, file)), qt.Commentf("run number %d: %s", i, &stderr))
 		r.Reset()
 		// empty the log file too
 		qt.Assert(t, qt.IsNil(logFile.Truncate(0)))
@@ -8236,16 +8171,9 @@ func TestRunnerEnvNoModify(t *testing.T) {
 	ctx := runCtx(t)
 	for range 3 {
 		r.Reset()
-		err := r.Run(ctx, file)
-		if err != nil {
-			t.Fatal(err)
-		}
+		qt.Assert(t, qt.IsNil(r.Run(ctx, file)))
 	}
-
-	want := "1 2; 1 2; 1 2; "
-	if got := b.String(); got != want {
-		t.Fatalf("\nwant: %q\ngot:  %q", want, got)
-	}
+	qt.Assert(t, qt.Equals(b.String(), "1 2; 1 2; 1 2; "))
 }
 
 func TestRunnerASTNoModify(t *testing.T) {
@@ -8261,84 +8189,44 @@ func TestRunnerASTNoModify(t *testing.T) {
 
 	sb.Reset()
 	printer.Print(&sb, file)
-	after := sb.String()
-	if after != before {
-		t.Fatalf("Run modified the AST:\nbefore: %q\nafter:  %q", before, after)
-	}
+	qt.Assert(t, qt.Equals(sb.String(), before))
 }
 
 func TestReadShouldNotPanicWithNilStdin(t *testing.T) {
 	t.Parallel()
 
-	r, err := interp.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	f := parse(t, nil, "read foobar")
-	ctx := runCtx(t)
-	if err := r.Run(ctx, f); err == nil {
-		t.Fatal("it should have returned an error")
-	}
+	qt.Assert(t, qt.Equals(runOutput(t, parse(t, nil, "read foobar")), "exit status 1"))
 }
 
 func TestRunnerVars(t *testing.T) {
 	t.Parallel()
 
 	r, err := interp.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	f := parse(t, nil, "foo=updated; BAR=new")
-	ctx := runCtx(t)
-	if err := r.Run(ctx, f); err != nil {
-		t.Fatal(err)
-	}
-
-	if want, got := "updated", r.Vars["foo"].String(); got != want {
-		t.Fatalf("wrong output:\nwant: %q\ngot:  %q", want, got)
-	}
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.IsNil(r.Run(runCtx(t), parse(t, nil, "foo=updated; BAR=new"))))
+	qt.Assert(t, qt.Equals(r.Vars["foo"].String(), "updated"))
 }
 
 func TestRunnerSubshell(t *testing.T) {
 	t.Parallel()
 
-	r1, err := interp.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	r2 := r1.Subshell()
-	f1 := parse(t, nil, "PARENT=foo")
-	f2 := parse(t, nil, "CHILD=bar")
-
 	ctx := runCtx(t)
-	if err := r1.Run(ctx, f1); err != nil {
-		t.Fatal(err)
+	run := func(r *interp.Runner, src string) {
+		t.Helper()
+		qt.Assert(t, qt.IsNil(r.Run(ctx, parse(t, nil, src))))
 	}
-	if err := r2.Run(ctx, f2); err != nil {
-		t.Fatal(err)
-	}
-
-	if want, got := "foo", r1.Vars["PARENT"].String(); got != want {
-		t.Fatalf("wrong output:\nwant: %q\ngot:  %q", want, got)
-	}
-	if want, got := "bar", r2.Vars["CHILD"].String(); got != want {
-		t.Fatalf("wrong output:\nwant: %q\ngot:  %q", want, got)
-	}
+	r1, err := interp.New()
+	qt.Assert(t, qt.IsNil(err))
+	r2 := r1.Subshell()
+	run(r1, "PARENT=foo")
+	run(r2, "CHILD=bar")
+	qt.Assert(t, qt.Equals(r1.Vars["PARENT"].String(), "foo"))
+	qt.Assert(t, qt.Equals(r2.Vars["CHILD"].String(), "bar"))
 
 	r3 := r2.Subshell()
-	f3 := parse(t, nil, "CHILD=modified")
-	if err := r3.Run(ctx, f3); err != nil {
-		t.Fatal(err)
-	}
-	if want, got := "bar", r2.Vars["CHILD"].String(); got != want {
-		t.Fatalf("wrong output:\nwant: %q\ngot:  %q", want, got)
-	}
-	if want, got := "modified", r3.Vars["CHILD"].String(); got != want {
-		t.Fatalf("wrong output:\nwant: %q\ngot:  %q", want, got)
-	}
+	run(r3, "CHILD=modified")
+	qt.Assert(t, qt.Equals(r2.Vars["CHILD"].String(), "bar"))
+	qt.Assert(t, qt.Equals(r3.Vars["CHILD"].String(), "modified"))
 
 	// A copy starts with the variables of the original.
 	r4 := r1.Subshell()
@@ -8458,13 +8346,7 @@ func TestRunnerNonFileStdin(t *testing.T) {
 
 	var cb concBuffer
 	r, err := interp.New(interp.StdIO(strings.NewReader("a\nb\nc\n"), &cb, &cb))
-	if err != nil {
-		t.Fatal(err)
-	}
-	file := parse(t, nil, src)
-	ctx := runCtx(t)
-	if err := r.Run(ctx, file); err != nil {
-		cb.WriteString(err.Error())
-	}
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.IsNil(r.Run(runCtx(t), parse(t, nil, src))))
 	qt.Assert(t, qt.Equals(cb.String(), "a\nexec ok\nb\nexec ok\nc\nexec ok\n"))
 }
