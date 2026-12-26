@@ -126,32 +126,24 @@ func arrValues(words ...*Word) *ArrayExpr {
 }
 
 func fullProg(v any) *File {
-	f := &File{}
 	switch v := v.(type) {
 	case *File:
 		return v
 	case []*Stmt:
-		f.Stmts = v
-		return f
+		return &File{Stmts: v}
 	case *Stmt:
-		f.Stmts = append(f.Stmts, v)
-		return f
+		return &File{Stmts: []*Stmt{v}}
 	case []Command:
-		for _, cmd := range v {
-			f.Stmts = append(f.Stmts, stmt(cmd))
-		}
-		return f
+		return &File{Stmts: stmts(v...)}
 	case *Word:
 		return fullProg(call(v))
 	case WordPart:
 		return fullProg(word(v))
 	case Command:
 		return fullProg(stmt(v))
-	case nil:
 	default:
 		panic(reflect.TypeOf(v))
 	}
-	return nil
 }
 
 type fileTestCase struct {
