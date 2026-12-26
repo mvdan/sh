@@ -5917,6 +5917,20 @@ var fileTestsHeredoc = []fileTestCase{
 		langErr("1:4: heredoc words cannot contain newlines"),
 		flipConfirm(LangBash|LangZsh, "we are stricter"),
 	),
+	fileTest(
+		[]string{"<<-'\tE'\nbody\n\tE\nfoo"},
+		langErr("1:1: unclosed here-document `\tE`", LangMirBSDKorn),
+		langFile(redirStmt(nil, heredoc(DashHdoc, word(sglQuoted("\tE")), litWord("body\n\tE\nfoo"))), LangBash|LangPOSIX|LangZsh),
+		printsAs("<<-'\tE'\n\tbody\n\t\tE\n\tfoo\n\tE"), // should be a parse error
+		flipConfirmUnclosedHeredoc,
+	),
+	fileTest(
+		[]string{"<<'E\r'\nbody\nE\r\nfoo"},
+		langErr("1:1: unclosed here-document \"E\\r\"", LangMirBSDKorn),
+		langFile(redirStmt(nil, heredoc(Hdoc, word(sglQuoted("E\r")), litWord("body\nE\nfoo"))), LangBash|LangPOSIX|LangZsh),
+		printsAs("<<'E\r'\nbody\nE\nfoo\nE\r"), // should be a parse error
+		flipConfirm(LangMirBSDKorn, "mksh does not ignore carriage returns"),
+	),
 	// An escaped newline is not part of the closing word.
 	fileTest(
 		[]string{"<<\"a\\\nb\"\nbody\nab\nfoo"},

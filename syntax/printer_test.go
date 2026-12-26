@@ -2296,6 +2296,14 @@ func TestPrintRoundTrip(t *testing.T) {
 // Inputs are looked up without surrounding newlines.
 var printDivergences = map[langInput]string{
 	{LangMirBSDKorn, "while\ndo exit\ndone"}: "the printer ends empty lists with `;`, which mksh rejects",
+	{LangBash, "<<-'\tE'\nbody\n\tE\nfoo"}:   "the closing word is added again each time",
+	{LangPOSIX, "<<-'\tE'\nbody\n\tE\nfoo"}:  "the closing word is added again each time",
+	{LangBats, "<<-'\tE'\nbody\n\tE\nfoo"}:   "the closing word is added again each time",
+	{LangZsh, "<<-'\tE'\nbody\n\tE\nfoo"}:    "the closing word is added again each time",
+	{LangBash, "<<'E\r'\nbody\nE\r\nfoo"}:    "the closing word is added again each time",
+	{LangPOSIX, "<<'E\r'\nbody\nE\r\nfoo"}:   "the closing word is added again each time",
+	{LangBats, "<<'E\r'\nbody\nE\r\nfoo"}:    "the closing word is added again each time",
+	{LangZsh, "<<'E\r'\nbody\nE\r\nfoo"}:     "the closing word is added again each time",
 }
 
 type langInput struct {
