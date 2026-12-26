@@ -6,7 +6,7 @@ import "slices"
 func (p *Parser) arithmExpr(compact bool) ArithmExpr {
 	p.enterNode()
 	defer p.leaveNode()
-	return p.arithmExprBinary(compact, p.arithmExprAssign, Comma)
+	return p.arithmExprBinary(compact, 0)
 }
 
 // These function names are inspired by Bash's expr.c
@@ -45,7 +45,7 @@ func (p *Parser) arithmExprAssign(compact bool) ArithmExpr {
 }
 
 func (p *Parser) arithmExprTernary(compact bool) ArithmExpr {
-	value := p.arithmExprLor(compact)
+	value := p.arithmExprBinary(compact, 1) // all but commas
 	if BinAritOperator(p.tok) != TernQuest || (compact && p.spaced) {
 		return value
 	}
@@ -84,46 +84,6 @@ func (p *Parser) arithmExprTernary(compact bool) ArithmExpr {
 			Y:     falseExpr,
 		},
 	}
-}
-
-func (p *Parser) arithmExprLor(compact bool) ArithmExpr {
-	return p.arithmExprBinary(compact, p.arithmExprLand, OrArit, XorBool)
-}
-
-func (p *Parser) arithmExprLand(compact bool) ArithmExpr {
-	return p.arithmExprBinary(compact, p.arithmExprBor, AndArit)
-}
-
-func (p *Parser) arithmExprBor(compact bool) ArithmExpr {
-	return p.arithmExprBinary(compact, p.arithmExprBxor, Or)
-}
-
-func (p *Parser) arithmExprBxor(compact bool) ArithmExpr {
-	return p.arithmExprBinary(compact, p.arithmExprBand, Xor)
-}
-
-func (p *Parser) arithmExprBand(compact bool) ArithmExpr {
-	return p.arithmExprBinary(compact, p.arithmExprEquality, And)
-}
-
-func (p *Parser) arithmExprEquality(compact bool) ArithmExpr {
-	return p.arithmExprBinary(compact, p.arithmExprComparison, Eql, Neq)
-}
-
-func (p *Parser) arithmExprComparison(compact bool) ArithmExpr {
-	return p.arithmExprBinary(compact, p.arithmExprShift, Lss, Gtr, Leq, Geq)
-}
-
-func (p *Parser) arithmExprShift(compact bool) ArithmExpr {
-	return p.arithmExprBinary(compact, p.arithmExprAddition, Shl, Shr)
-}
-
-func (p *Parser) arithmExprAddition(compact bool) ArithmExpr {
-	return p.arithmExprBinary(compact, p.arithmExprMultiplication, Add, Sub)
-}
-
-func (p *Parser) arithmExprMultiplication(compact bool) ArithmExpr {
-	return p.arithmExprBinary(compact, p.arithmExprPower, Mul, Quo, Rem)
 }
 
 func (p *Parser) arithmExprPower(compact bool) ArithmExpr {
@@ -292,13 +252,30 @@ func (p *Parser) nextArithOp(compact bool) {
 	}
 }
 
-// arithmExprBinary is used for all left-associative binary operators
-func (p *Parser) arithmExprBinary(compact bool, nextOp func(bool) ArithmExpr, operators ...BinAritOperator) ArithmExpr {
+// arithmBinaryOps lists the left-associative binary operators by precedence,
+// from loosest to tightest.
+var arithmBinaryOps = [...][]BinAritOperator{
+	{Comma}, // assignments and ternaries bind tighter than this level only
+	{OrArit, XorBool},
+	{AndArit},
+	{Or},
+	{Xor},
+	{And},
+	{Eql, Neq},
+	{Lss, Gtr, Leq, Geq},
+	{Shl, Shr},
+	{Add, Sub},
+	{Mul, Quo, Rem},
+}
+
+// arithmExprBinary parses an expression whose left-associative binary operators
+// bind at least as tightly as level, an index into [arithmBinaryOps].
+func (p *Parser) arithmExprBinary(compact bool, level int) ArithmExpr {
 	openNodes := p.openNodes
-	value := nextOp(compact)
+	value := p.arithmExprOperand(compact, level)
 	for {
 		foundOp := BinAritOperator(p.tok)
-		if !slices.Contains(operators, foundOp) || (compact && p.spaced) {
+		if !slices.Contains(arithmBinaryOps[level], foundOp) || (compact && p.spaced) {
 			p.openNodes = openNodes
 			return value
 		}
@@ -311,7 +288,7 @@ func (p *Parser) arithmExprBinary(compact bool, nextOp func(bool) ArithmExpr, op
 
 		pos := p.pos
 		p.nextArithOp(compact)
-		y := nextOp(compact)
+		y := p.arithmExprOperand(compact, level)
 		if y == nil {
 			p.followErrExp(pos, foundOp)
 		}
@@ -323,6 +300,17 @@ func (p *Parser) arithmExprBinary(compact bool, nextOp func(bool) ArithmExpr, op
 			Y:     y,
 		}
 	}
+}
+
+// arithmExprOperand parses an operand of the binary operators at level.
+func (p *Parser) arithmExprOperand(compact bool, level int) ArithmExpr {
+	switch level {
+	case 0:
+		return p.arithmExprAssign(compact)
+	case len(arithmBinaryOps) - 1:
+		return p.arithmExprPower(compact)
+	}
+	return p.arithmExprBinary(compact, level+1)
 }
 
 func isArithName(left ArithmExpr) bool {
