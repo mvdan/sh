@@ -298,6 +298,9 @@ var extGlobRe = regexp.MustCompile(`[@?*+!]\(`)
 // including zsh's for `=cmd`, which it expands even with -n.
 var notFoundRe = regexp.MustCompile("command not found|: (inaccessible or )?not found$|^zsh: \\S+ not found$|^yash: no such command `")
 
+// unclosedHdocRe matches a bash warning, which spans lines if the closing word does.
+var unclosedHdocRe = regexp.MustCompile(`(?s)warning: here-document .*?'\)`)
+
 func confirmParse(in string, external externalShell, wantErr bool) func(*testing.T) {
 	return func(t *testing.T) {
 		t.Helper()
@@ -343,7 +346,8 @@ func confirmParse(in string, external externalShell, wantErr bool) func(*testing
 		// without -n, it may come from running the commands,
 		// and zsh -n exits with 1 on a lone `!`.
 		// Note that we do not treat warnings as errors.
-		stderrLines := strings.Split(stderrBuf.String(), "\n")
+		stderrStr := unclosedHdocRe.ReplaceAllString(stderrBuf.String(), "warning:")
+		stderrLines := strings.Split(stderrStr, "\n")
 		for i, line := range stderrLines {
 			stderrLines[i] = strings.TrimSpace(line)
 		}

@@ -5908,6 +5908,28 @@ var fileTestsHeredoc = []fileTestCase{
 		flipConfirm(langResolvedVariants, "we are stricter"),
 	),
 	fileTest(
+		[]string{"<<\"a\nb\"\nbody\na\nb"},
+		langErr("1:1: unclosed here-document \"a\\nb\"", LangMirBSDKorn),
+		langFile(redirStmt(nil, heredoc(Hdoc, word(dblQuoted(lit("a\nb"))), litWord("body\na\nb"))), LangBash|LangPOSIX|LangZsh),
+		printsAs("<<\"a\nb\"\nbody\na\nb\na\nb"), // should be a parse error
+		flipConfirmUnclosedHeredoc,
+	),
+	fileTest(
+		[]string{"<<-'\n'\nbody\n\n"},
+		langErr("1:1: unclosed here-document \"\\n\"", LangMirBSDKorn),
+		langFile(redirStmt(nil, heredoc(DashHdoc, word(sglQuoted("\n")), litWord("body\n\n"))), LangBash|LangPOSIX|LangZsh),
+		printsAs("<<-'\n'\n\tbody\n\n\n"), // should be a parse error
+		flipConfirmUnclosedHeredoc,
+	),
+	// An escaped newline is not part of the closing word.
+	fileTest(
+		[]string{"<<\"a\\\nb\"\nbody\nab\nfoo"},
+		langFile([]*Stmt{
+			redirStmt(nil, heredoc(Hdoc, word(dblQuoted(lit("a"), lit("b"))), litWord("body\n"))),
+			litStmt("foo"),
+		}),
+	),
+	fileTest(
 		[]string{"<<a <<0\n$(<<$<<"},
 		langErr("2:6: `<<` must be followed by a word"),
 	),
