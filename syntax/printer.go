@@ -114,10 +114,7 @@ func BlockNextLine(enabled bool) PrinterOption {
 
 // NewPrinter allocates a new Printer and applies any number of options.
 func NewPrinter(opts ...PrinterOption) *Printer {
-	p := &Printer{
-		tabWriter: new(tabwriter.Writer),
-	}
-	p.cols.lineBuffer = &p.buf
+	p := &Printer{tabWriter: new(tabwriter.Writer)}
 	for _, opt := range opts {
 		opt(p)
 	}
@@ -143,10 +140,8 @@ func (p *Printer) Print(w io.Writer, node Node) error {
 	// TODO: consider adding a raw mode to skip the tab writer, much like in
 	// go/printer.
 	p.tabWriter.Init(w, 0, 0, 1, ' ', tabwriter.StripEscape)
-	w = p.tabWriter
-
+	p.cols.reset(p.tabWriter)
 	p.w = &p.cols
-	p.w.Reset(w)
 	switch node := node.(type) {
 	case *File:
 		p.stmtList(node.Stmts, node.Last)
@@ -171,7 +166,7 @@ func (p *Printer) Print(w io.Writer, node Node) error {
 	p.flushComments()
 
 	// flush the writers
-	if err := p.w.Flush(); err != nil {
+	if err := p.cols.flush(); err != nil {
 		return err
 	}
 	return p.tabWriter.Flush()
@@ -181,17 +176,30 @@ type bufWriter interface {
 	Write([]byte) (int, error)
 	WriteString(string) (int, error)
 	WriteByte(byte) error
-	Reset(io.Writer)
-	Flush() error
 	lineBreaks() int
 }
 
+// colCounter buffers the printer's output like a [bufio.Writer], keeping track
+// of the current column. It writes whole lines to the underlying writer,
+// so that [colCounter.width] can measure the current line.
 type colCounter struct {
-	*lineBuffer
+	buf []byte
+	w   io.Writer
+	err error
+
 	column    int
 	lineStart bool
 	escaped   bool // within a tabwriter escape sequence
 	breaks    int
+}
+
+// lineBufferSize is how many bytes [colCounter] holds before writing them.
+// It keeps the current line, or its last half as many bytes if it is longer,
+// so that [colCounter.width] knows a line's width up to that length.
+const lineBufferSize = 4096
+
+func (c *colCounter) reset(w io.Writer) {
+	*c = colCounter{buf: c.buf[:0], w: w, column: 1, lineStart: true}
 }
 
 // lineBreaks returns the number of line breaks printed so far.
@@ -218,103 +226,61 @@ func (c *colCounter) addByte(b byte) {
 
 func (c *colCounter) WriteByte(b byte) error {
 	c.addByte(b)
-	return c.lineBuffer.WriteByte(b)
+	c.buf = append(c.buf, b)
+	if len(c.buf) >= lineBufferSize {
+		c.flushLines()
+	}
+	return nil
 }
 
 func (c *colCounter) Write(b []byte) (int, error) {
 	for _, x := range b {
 		c.addByte(x)
 	}
-	return c.lineBuffer.Write(b)
+	c.buf = append(c.buf, b...)
+	if len(c.buf) >= lineBufferSize {
+		c.flushLines()
+	}
+	return len(b), nil
 }
 
 func (c *colCounter) WriteString(s string) (int, error) {
 	for _, b := range []byte(s) {
 		c.addByte(b)
 	}
-	return c.lineBuffer.WriteString(s)
-}
-
-func (c *colCounter) Reset(w io.Writer) {
-	c.column = 1
-	c.lineStart = true
-	c.escaped = false
-	c.breaks = 0
-	c.lineBuffer.Reset(w)
-}
-
-// lineBuffer buffers the printer's output like a [bufio.Writer], but it
-// writes whole lines to the underlying writer, so that [lineBuffer.width]
-// can measure the current line.
-type lineBuffer struct {
-	buf []byte
-	w   io.Writer
-	err error
-}
-
-// lineBufferSize is how many bytes [lineBuffer] holds before writing them.
-// It keeps the current line, or its last half as many bytes if it is longer,
-// so that [lineBuffer.width] knows a line's width up to that length.
-const lineBufferSize = 4096
-
-func (b *lineBuffer) Reset(w io.Writer) {
-	b.buf = b.buf[:0]
-	b.w = w
-	b.err = nil
-}
-
-func (b *lineBuffer) WriteByte(c byte) error {
-	b.buf = append(b.buf, c)
-	if len(b.buf) >= lineBufferSize {
-		b.flushLines()
-	}
-	return nil
-}
-
-func (b *lineBuffer) Write(p []byte) (int, error) {
-	b.buf = append(b.buf, p...)
-	if len(b.buf) >= lineBufferSize {
-		b.flushLines()
-	}
-	return len(p), nil
-}
-
-func (b *lineBuffer) WriteString(s string) (int, error) {
-	b.buf = append(b.buf, s...)
-	if len(b.buf) >= lineBufferSize {
-		b.flushLines()
+	c.buf = append(c.buf, s...)
+	if len(c.buf) >= lineBufferSize {
+		c.flushLines()
 	}
 	return len(s), nil
 }
 
 // flushLines writes all whole lines, and the start of the current one too
 // if it is long.
-func (b *lineBuffer) flushLines() {
-	i := bytes.LastIndexAny(b.buf, "\n\f") + 1
-	i = max(i, len(b.buf)-lineBufferSize/2)
-	b.write(b.buf[:i])
-	b.buf = b.buf[:copy(b.buf, b.buf[i:])]
+func (c *colCounter) flushLines() {
+	i := bytes.LastIndexAny(c.buf, "\n\f") + 1
+	i = max(i, len(c.buf)-lineBufferSize/2)
+	c.write(c.buf[:i])
+	c.buf = c.buf[:copy(c.buf, c.buf[i:])]
 }
 
-func (b *lineBuffer) Flush() error {
-	if len(b.buf) > 0 {
-		b.write(b.buf)
-		b.buf = b.buf[:0]
-	}
-	return b.err
+func (c *colCounter) flush() error {
+	c.write(c.buf)
+	c.buf = c.buf[:0]
+	return c.err
 }
 
-func (b *lineBuffer) write(p []byte) {
-	if b.err == nil {
-		_, b.err = b.w.Write(p)
+func (c *colCounter) write(p []byte) {
+	if c.err == nil {
+		_, c.err = c.w.Write(p)
 	}
 }
 
 // width returns the number of characters in the current line, or 0 if it
 // is too long to keep or holds a tab or another character of unknown width.
 // An escaped formfeed, from a literal, is taken as a line break.
-func (b *lineBuffer) width() int {
-	line := b.buf
+func (c *colCounter) width() int {
+	line := c.buf
 	if i := bytes.LastIndexAny(line, "\n\f"); i >= 0 {
 		line = line[i+1:]
 	}
@@ -342,7 +308,6 @@ type printerOptions struct {
 type Printer struct {
 	w         bufWriter
 	tabWriter *tabwriter.Writer
-	buf       lineBuffer
 	cols      colCounter
 
 	printerOptions
@@ -1736,7 +1701,7 @@ func (p *Printer) elemJoin(elems []*ArrayElem, last []Comment) {
 	// KeepPadding keeps the padding from the source instead.
 	alignCol := 0
 	if p.indentSpaces > 0 && !p.keepPadding && len(elems) > 0 && elems[0].Pos().Line() <= p.line {
-		alignCol = p.buf.width()
+		alignCol = p.cols.width()
 	}
 	outerOffset := p.alignOffset
 	// align sets the offset for the next line from the current level,
