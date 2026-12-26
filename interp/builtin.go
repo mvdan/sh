@@ -1319,21 +1319,17 @@ func (r *Runner) setDir(path string) {
 	r.setVarString("PWD", path)
 }
 
-func absPath(dir, path string) string {
+func (r *Runner) absPath(path string) string {
 	if path == "" {
 		return ""
 	}
-	ps := internal.PathsFor(dir)
+	ps := internal.PathsFor(r.Dir)
 	if !ps.IsAbs(path) {
-		path = ps.Join(dir, path)
+		path = ps.Join(r.Dir, path)
 	}
 	// Note that [filepath.Join] cleans its result, but an already absolute
 	// path needs cleaning too, such as turning "/a/../b" into "/b".
 	return ps.Clean(path)
-}
-
-func (r *Runner) absPath(path string) string {
-	return absPath(r.Dir, path)
 }
 
 // flagParser is used to parse builtin flags.

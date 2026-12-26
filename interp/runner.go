@@ -2008,16 +2008,13 @@ func (readNopCloser) Write([]byte) (int, error) { return 0, os.ErrInvalid }
 func (readNopCloser) Close() error              { return nil }
 
 func (r *Runner) stat(ctx context.Context, name string) (fs.FileInfo, error) {
-	path := absPath(r.Dir, name)
-	return r.statHandler(r.handlerCtx(ctx, handlerKindStat, todoPos), path, true)
+	return r.statHandler(r.handlerCtx(ctx, handlerKindStat, todoPos), r.absPath(name), true)
 }
 
 func (r *Runner) lstat(ctx context.Context, name string) (fs.FileInfo, error) {
-	path := absPath(r.Dir, name)
-	return r.statHandler(r.handlerCtx(ctx, handlerKindStat, todoPos), path, false)
+	return r.statHandler(r.handlerCtx(ctx, handlerKindStat, todoPos), r.absPath(name), false)
 }
 
 func (r *Runner) access(ctx context.Context, name string, mode AccessMode) error {
-	path := absPath(r.Dir, name)
-	return r.accessHandler(r.handlerCtx(ctx, handlerKindAccess, todoPos), path, mode)
+	return r.accessHandler(r.handlerCtx(ctx, handlerKindAccess, todoPos), r.absPath(name), mode)
 }
