@@ -254,11 +254,17 @@ func (p *Parser) Parse(r io.Reader, name string) (*File, error) {
 //
 // Deprecated: use [Parser.StmtsSeq].
 func (p *Parser) Stmts(r io.Reader, fn func(*Stmt) bool) error {
-	for stmt, err := range p.StmtsSeq(r) {
+	return eachUntilError(p.StmtsSeq(r), fn)
+}
+
+// eachUntilError implements the pre-iterator APIs by calling fn with each value
+// from seq until fn returns false, or until the first error, which is returned.
+func eachUntilError[T any](seq iter.Seq2[T, error], fn func(T) bool) error {
+	for v, err := range seq {
 		if err != nil {
 			return err
 		}
-		if !fn(stmt) {
+		if !fn(v) {
 			break
 		}
 	}
@@ -337,15 +343,7 @@ func (w *wrappedReader) Read(p []byte) (n int, err error) {
 //
 // Deprecated: use [Parser.InteractiveSeq].
 func (p *Parser) Interactive(r io.Reader, fn func([]*Stmt) bool) error {
-	for stmts, err := range p.InteractiveSeq(r) {
-		if err != nil {
-			return err
-		}
-		if !fn(stmts) {
-			break
-		}
-	}
-	return nil
+	return eachUntilError(p.InteractiveSeq(r), fn)
 }
 
 // InteractiveSeq parses statements as needed by an interactive shell,
@@ -408,15 +406,7 @@ func (p *Parser) InteractiveSeq(r io.Reader) iter.Seq2[[]*Stmt, error] {
 //
 // Deprecated: use [Parser.WordsSeq].
 func (p *Parser) Words(r io.Reader, fn func(*Word) bool) error {
-	for w, err := range p.WordsSeq(r) {
-		if err != nil {
-			return err
-		}
-		if !fn(w) {
-			break
-		}
-	}
-	return nil
+	return eachUntilError(p.WordsSeq(r), fn)
 }
 
 // WordsSeq reads and parses a sequence of words alongside any error encountered.
