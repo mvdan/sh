@@ -169,20 +169,11 @@ func (r *Runner) binTest(ctx context.Context, op syntax.BinTestOperator, x, y st
 		}
 		// True if the first operand exists and the second does not,
 		// or if both exist and the first is newer.
-		if err1 != nil {
-			return false
-		}
-		if err2 != nil {
-			return true
-		}
-		return info1.ModTime().After(info2.ModTime())
+		return err1 == nil && (err2 != nil || info1.ModTime().After(info2.ModTime()))
 	case syntax.TsDevIno:
 		info1, err1 := r.stat(ctx, x)
 		info2, err2 := r.stat(ctx, y)
-		if err1 != nil || err2 != nil {
-			return false
-		}
-		return os.SameFile(info1, info2)
+		return err1 == nil && err2 == nil && os.SameFile(info1, info2)
 	case syntax.TsBefore:
 		return x < y
 	case syntax.TsAfter:
@@ -229,10 +220,7 @@ func (r *Runner) unTest(ctx context.Context, op syntax.UnTestOperator, x string)
 		return r.statMode(ctx, x, os.ModeSetgid)
 	case syntax.TsModif:
 		info, err := r.stat(ctx, x)
-		if err != nil {
-			return false
-		}
-		return info.ModTime().After(getAtime(info))
+		return err == nil && info.ModTime().After(getAtime(info))
 	case syntax.TsRead:
 		return r.access(ctx, x, AccessRead) == nil
 	case syntax.TsWrite:
@@ -243,9 +231,8 @@ func (r *Runner) unTest(ctx context.Context, op syntax.UnTestOperator, x string)
 		info, err := r.stat(ctx, x)
 		return err == nil && info.Size() > 0
 	case syntax.TsFdTerm:
-		fd := atoi(x)
 		var f any
-		switch fd {
+		switch atoi(x) {
 		case 0:
 			f = r.stdin
 		case 1:
@@ -253,20 +240,16 @@ func (r *Runner) unTest(ctx context.Context, op syntax.UnTestOperator, x string)
 		case 2:
 			f = r.stderr
 		}
-		if f, ok := f.(interface{ Fd() uintptr }); ok {
-			// Support [os.File.Fd] methods such as the one on [*os.File].
-			return term.IsTerminal(int(f.Fd()))
-		}
-		return false
+		// Support [os.File.Fd] methods such as the one on [*os.File].
+		file, ok := f.(interface{ Fd() uintptr })
+		return ok && term.IsTerminal(int(file.Fd()))
 	case syntax.TsEmpStr:
 		return x == ""
 	case syntax.TsNempStr:
 		return x != ""
 	case syntax.TsOptSet:
-		if opt := r.posixOptByName(x); opt != nil {
-			return *opt
-		}
-		return false
+		opt := r.posixOptByName(x)
+		return opt != nil && *opt
 	case syntax.TsVarSet:
 		return r.lookupVar(x).IsSet()
 	case syntax.TsRefVar:
