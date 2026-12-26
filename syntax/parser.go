@@ -2438,10 +2438,18 @@ func (p *Parser) doRedirect(s *Stmt) {
 // checkHdocWord rejects heredoc words which we cannot match with a closing line.
 func (p *Parser) checkHdocWord(r *Redirect) {
 	stop, _ := unquotedWordBytes(r.Word)
-	if bytes.ContainsRune(stop, '\n') {
+	switch {
+	case bytes.ContainsRune(stop, '\n'):
 		// Like yash. Shells which allow these disagree on
 		// whether the closing word can span multiple lines.
 		p.posErr(r.Word.Pos(), "heredoc words cannot contain newlines")
+	case bytes.HasSuffix(stop, []byte("\r")):
+		// The lexer reads "\r\n" as "\n".
+		p.posErr(r.Word.Pos(), "heredoc words cannot end with a carriage return")
+	case r.Op == DashHdoc && bytes.HasPrefix(stop, []byte("\t")):
+		// We match lines without their leading tabs.
+		// Shells disagree on how many tabs the closing line can have.
+		p.posErr(r.Word.Pos(), "%#q heredoc words cannot start with a tab", r.Op)
 	}
 }
 
