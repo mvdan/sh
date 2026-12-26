@@ -446,9 +446,7 @@ func TestRegexpConfirm(t *testing.T) {
 	if testing.Short() {
 		t.Skip("calling bash is slow")
 	}
-	if !testenv.HasBash53() {
-		testenv.SkipExternal(t, "bash 5.3 required to run")
-	}
+	testenv.RequireBash53(t)
 	t.Parallel()
 	// The pattern and strings go on stdin, as bash on Windows
 	// splits its arguments on newlines and expands globs in them.

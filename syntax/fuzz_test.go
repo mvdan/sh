@@ -4,7 +4,6 @@
 package syntax
 
 import (
-	"os/exec"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -13,10 +12,6 @@ import (
 )
 
 func FuzzQuote(f *testing.F) {
-	if _, err := exec.LookPath("bash"); err != nil {
-		f.Skipf("requires bash to verify quoted strings")
-	}
-
 	seen := make(map[string]bool)
 	for _, test := range quoteTests {
 		if seen[test.str] {

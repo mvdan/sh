@@ -59,35 +59,32 @@ func TestMainSetup() (cleanup func()) {
 	return func() { os.RemoveAll(pathDir) }
 }
 
-// RequireShells can be set to make sure that no external shell tests
+// requireShells can be set to make sure that no external shell tests
 // are being skipped due to a misalignment in installed versions.
-var RequireShells = os.Getenv("REQUIRE_SHELLS") == "1"
+var requireShells = os.Getenv("REQUIRE_SHELLS") == "1"
 
-// SkipExternal skips a test which needs an external shell that is missing,
-// or fails it if [RequireShells] is set.
-func SkipExternal(tb testing.TB, message string) {
-	tb.Helper()
-	if RequireShells {
-		tb.Fatal(message)
-	} else {
+// RequireBash53 skips a test unless bash 5.3 is installed; see [RequireShell].
+var RequireBash53 = RequireShell("bash 5.3", "version 5.3", "bash", "--version")
+
+// RequireShell returns a func which skips a test unless the shell described by
+// name is installed, or fails it if REQUIRE_SHELLS=1 is set. The given command
+// is run up to once, and its output must contain substr.
+func RequireShell(name, substr, cmd string, args ...string) func(testing.TB) {
+	installed := sync.OnceValue(func() bool {
+		out, _ := exec.Command(cmd, args...).CombinedOutput()
+		return strings.Contains(string(out), substr)
+	})
+	return func(tb testing.TB) {
+		tb.Helper()
+		if installed() {
+			return
+		}
+		message := name + " required to run"
+		if requireShells {
+			tb.Fatal(message)
+		}
 		tb.Skip(message)
 	}
-}
-
-// HasBash53 reports whether bash 5.3 is installed.
-var HasBash53 = sync.OnceValue(func() bool {
-	return CmdContains("version 5.3", "bash", "--version")
-})
-
-// CmdContains reports whether the combined output of a command,
-// along with any error, contains substr.
-func CmdContains(substr, cmd string, args ...string) bool {
-	out, err := exec.Command(cmd, args...).CombinedOutput()
-	got := string(out)
-	if err != nil {
-		got += "\n" + err.Error()
-	}
-	return strings.Contains(got, substr)
 }
 
 // Command is like [exec.CommandContext], but it also kills any children

@@ -17,7 +17,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"testing/iotest"
 	"time"
@@ -62,9 +61,7 @@ func TestParseConfirm(t *testing.T) {
 			if !ok {
 				t.Skip("no external shell to check against")
 			}
-			if external.require != nil {
-				external.require(t)
-			}
+			external.require(t)
 			for i, c := range fileTests {
 				want := c.byLangIndex[lang.index()]
 				if want == nil {
@@ -234,21 +231,6 @@ func TestMain(m *testing.M) {
 	m.Run()
 }
 
-var (
-	onceHasYash261 = sync.OnceValue(func() bool {
-		return testenv.CmdContains("Yet another shell, version 2.61\n", "yash", "--version")
-	})
-
-	onceHasMksh59c = sync.OnceValue(func() bool {
-		// Debian patches its R59c and changes its date, so we skip it.
-		return testenv.CmdContains(" R59 2020/10/31", "mksh", "-c", "echo $KSH_VERSION")
-	})
-
-	onceHasZsh592 = sync.OnceValue(func() bool {
-		return testenv.CmdContains("zsh 5.9.2 ", "zsh", "--version")
-	})
-)
-
 type externalShell struct {
 	cmd     string
 	args    []string // before any others
@@ -267,29 +249,25 @@ func (e externalShell) command(ctx context.Context, args ...string) *exec.Cmd {
 // because [LangVariant.index] is not a constant expression.
 // This seems fine; this table is only for the sake of testing.
 var externalShells = map[LangVariant]externalShell{
-	LangBash: {cmd: "bash", require: func(tb testing.TB) {
-		if !testenv.HasBash53() {
-			testenv.SkipExternal(tb, "bash 5.3 required to run")
-		}
-	}},
+	LangBash: {cmd: "bash", require: testenv.RequireBash53},
 	// With --posix, yash follows POSIX more strictly than other shells.
 	// LC_ALL=C makes it read bytes, like the other shells,
 	// rather than failing on input which is not valid UTF-8.
-	LangPOSIX: {cmd: "yash", args: []string{"--posix"}, env: []string{"LC_ALL=C"}, require: func(tb testing.TB) {
-		if !onceHasYash261() {
-			testenv.SkipExternal(tb, "yash 2.61 required to run")
-		}
-	}},
-	LangMirBSDKorn: {cmd: "mksh", require: func(tb testing.TB) {
-		if !onceHasMksh59c() {
-			testenv.SkipExternal(tb, "mksh R59c required to run")
-		}
-	}},
-	LangZsh: {cmd: "zsh", require: func(tb testing.TB) {
-		if !onceHasZsh592() {
-			testenv.SkipExternal(tb, "zsh 5.9.2 required to run")
-		}
-	}},
+	LangPOSIX: {
+		cmd:     "yash",
+		args:    []string{"--posix"},
+		env:     []string{"LC_ALL=C"},
+		require: testenv.RequireShell("yash 2.61", "Yet another shell, version 2.61\n", "yash", "--version"),
+	},
+	LangMirBSDKorn: {
+		cmd: "mksh",
+		// Debian patches its R59c and changes its date, so we skip it.
+		require: testenv.RequireShell("mksh R59c", " R59 2020/10/31", "mksh", "-c", "echo $KSH_VERSION"),
+	},
+	LangZsh: {
+		cmd:     "zsh",
+		require: testenv.RequireShell("zsh 5.9.2", "zsh 5.9.2 ", "zsh", "--version"),
+	},
 }
 
 var extGlobRe = regexp.MustCompile(`[@?*+!]\(`)

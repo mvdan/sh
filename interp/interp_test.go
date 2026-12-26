@@ -7713,9 +7713,7 @@ func TestRunnerRunConfirm(t *testing.T) {
 	if testing.Short() {
 		t.Skip("calling bash is slow")
 	}
-	if !testenv.HasBash53() {
-		testenv.SkipExternal(t, "bash 5.3 required to run")
-	}
+	testenv.RequireBash53(t)
 	t.Parallel()
 
 	if runtime.GOOS == "windows" {
