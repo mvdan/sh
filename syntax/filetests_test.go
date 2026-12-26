@@ -5945,11 +5945,8 @@ var fileTestsHeredoc = []fileTestCase{
 	),
 	fileTest(
 		[]string{"<<$'a\\tb'\nbody\na\tb\nfoo"},
-		langErr("1:1: unclosed here-document `a\\tb`", LangMirBSDKorn),
-		langFile(redirStmt(nil, heredoc(Hdoc, word(sglDQuoted(`a\tb`)), litWord("body\na\tb\nfoo"))), LangBash|LangPOSIX|LangZsh),
-		printsAs("<<$'a\\tb'\nbody\na\tb\nfoo\na\\tb"), // should be a parse error
-		flipConfirm(LangPOSIX, "yash does not support $'' in heredoc words"),
-		flipConfirm(LangMirBSDKorn, "we are stricter"),
+		langErr("1:3: $'' escapes not allowed in heredoc words"),
+		flipConfirm(LangBash|LangMirBSDKorn|LangZsh, "we are stricter"),
 	),
 	fileTest(
 		[]string{"<<a <<0\n$(<<$<<"},

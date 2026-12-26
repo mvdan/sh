@@ -2437,6 +2437,13 @@ func (p *Parser) doRedirect(s *Stmt) {
 
 // checkHdocWord rejects heredoc words which we cannot match with a closing line.
 func (p *Parser) checkHdocWord(r *Redirect) {
+	for _, wp := range r.Word.Parts {
+		if sq, ok := wp.(*SglQuoted); ok && sq.Dollar && strings.Contains(sq.Value, `\`) {
+			// Shells decode these. They are too rare to be worth supporting.
+			p.posErr(sq.Pos(), "$'' escapes not allowed in heredoc words")
+			return
+		}
+	}
 	stop, _ := unquotedWordBytes(r.Word)
 	switch {
 	case bytes.ContainsRune(stop, '\n'):
