@@ -324,7 +324,7 @@ var printTables = []printTable{
 		{"a=1\\\n\tb=2\\\n\tc=\"3\"\\\n\t;", "a=1 \\\n\tb=2 \\\n\tc=\"3\" \\\n\t;"},
 		{"a\\\n\tb\\\n\tc", "a \\\n\tb \\\n\tc"},
 		{"a $b\\\n\tc", "a $b \\\n\tc"},
-		{"if a\\\n\t; then b; fi", "if a \\\n\t; then b; fi"},
+		{"if a\\\n\t; then b; fi", "if a; then b; fi"},
 		// What follows a closing word split by escaped newlines
 		// is on the same line as its end.
 		{"if a; then b; f\\\ni >c", "if a; then b; fi >c"},
@@ -335,17 +335,17 @@ var printTables = []printTable{
 			"a=foo\nb=\"bar\"\nc='baz'",
 		},
 
-		// TODO: a terminator on its own line is only useful to end a list of lines.
-		samePrint("if a \\\n\t; then b; fi"),
-		{"if\n\ta \\\n\t; then\n\tb\nfi", "if\n\ta \\\n\t\t;\nthen\n\tb\nfi"},
-		{"a \\\n\t; b", "a \\\n\t;\nb"},
-		samePrint("a \\\n\t; # b"),
-		samePrint("{ a \\\n\t; }"),
-		samePrint("a <<EOF \\\n\t;\nb\nEOF"),
-		samePrint("{\n\ta\n} \\\n\t;"),
-		samePrint("a 'b\nc' \\\n\t;"),
-		{"a \\\n\t& b", "a \\\n\t&\nb"},
-		{"a \\\n\tb \\\n\\\n\t; # c", "a \\\n\tb \\\n\t; \\\n\t# c"},
+		// A terminator on its own line is only kept to end a list of lines.
+		{"if a \\\n\t; then b; fi", "if a; then b; fi"},
+		{"if\n\ta \\\n\t; then\n\tb\nfi", "if\n\ta\nthen\n\tb\nfi"},
+		{"a \\\n\t; b", "a\nb"},
+		{"a \\\n\t; # b", "a # b"},
+		{"{ a \\\n\t; }", "{ a; }"},
+		{"a <<EOF \\\n\t;\nb\nEOF", "a <<EOF\nb\nEOF"},
+		{"{\n\ta\n} \\\n\t;", "{\n\ta\n}"},
+		{"a 'b\nc' \\\n\t;", "a 'b\nc'"},
+		{"a \\\n\t& b", "a &\nb"},
+		{"a \\\n\tb \\\n\\\n\t; # c", "a \\\n\tb \\\n\t; # c"},
 		samePrint("a |\n\tb \\\n\t;"),
 		samePrint("a \\\n\tb \\\n\t&"),
 		samePrint("a > \\\n\tfoo"),
@@ -1609,7 +1609,7 @@ var printTables = []printTable{
 			"a |\nb | #c2\nc",
 			"a \\\n\t| b \\\n\t|\n\t#c2\n\tc",
 		},
-		samePrint("a \\\n\t&"),
+		{"a \\\n\t&", "a &"},
 		{
 			"[[ a\n\t|| b ]]",
 			"[[ a \\\n\t|| b ]]",
@@ -1924,10 +1924,10 @@ var printTables = []printTable{
 		},
 		{
 			"case a in a) foo & ;; b) bar \\\n; ;; c) baz \\\n; ;& d) ;; esac",
-			"case a in a)foo&;;b)bar \\\n; ;;c)baz \\\n; ;&d)esac",
+			"case a in a)foo&;;b)bar;;c)baz;&d)esac",
 		},
-		{"a 'b\nc' \\\n; d", "a 'b\nc' \\\n;\nd"},
-		{"a \\\n& b", "a \\\n&\nb"},
+		{"a 'b\nc' \\\n; d", "a 'b\nc'\nd"},
+		{"a \\\n& b", "a&\nb"},
 		{
 			"$(\n\ta\n)\n$(\n\tb\n\tc\n)",
 			"$(a)\n$(b\nc)",

@@ -1767,7 +1767,9 @@ func (p *Printer) stmt(s *Stmt) {
 			p.pendingHdocs = append(p.pendingHdocs, r)
 		}
 	}
-	sep := s.Semicolon.Line() > p.line && !p.singleLine
+	// A terminator on its own line is only useful to end a list of lines,
+	// so only keep it there if the statement ended on a continuation line.
+	sep := s.Semicolon.Line() > p.line && !p.singleLine && p.lastLevel >= p.level
 	if sep || s.Background || s.Coprocess || s.Disown {
 		if sep {
 			p.bslashNewl()
@@ -1786,6 +1788,7 @@ func (p *Printer) stmt(s *Stmt) {
 		p.wroteSemi = true
 		p.wantSpace = spaceRequired
 	}
+	p.advanceLine(s.Semicolon.Line())
 	p.decLevel()
 }
 

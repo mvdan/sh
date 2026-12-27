@@ -6033,6 +6033,7 @@ var fileTestsLists = []fileTestCase{
 	),
 	fileTest(
 		[]string{"foo \\\n\t|&"},
+		printsAs("foo |&"),
 		langFile(&Stmt{Cmd: litCall("foo"), Coprocess: true}, LangMirBSDKorn),
 		langErr("2:2: `|&` must be followed by a statement", LangBash|LangZsh),
 		langErr("2:2: `|` must be followed by a statement", LangPOSIX),
