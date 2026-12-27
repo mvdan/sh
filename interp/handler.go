@@ -6,16 +6,15 @@ package interp
 import (
 	"bytes"
 	"context"
+	cryptorand "crypto/rand"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
-	mathrand "math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -605,24 +604,10 @@ func DefaultProcSubstHandler() ProcSubstHandlerFunc {
 		}
 		r := HandlerCtx(ctx).runner
 
-		// We can't atomically create a random unused temporary FIFO.
-		// Similar to [os.CreateTemp],
-		// keep trying new random paths until one does not exist.
-		// We use a uint64 because a uint32 easily runs into retries.
-		var path string
-		try := 0
-		for {
-			path = filepath.Join(r.tempDir, fifoNamePrefix+strconv.FormatUint(mathrand.Uint64(), 16))
-			err := mkfifo(path, 0o666)
-			if err == nil {
-				break
-			}
-			if !os.IsExist(err) {
-				return nil, fmt.Errorf("cannot create fifo: %v", err)
-			}
-			if try++; try > 100 {
-				return nil, fmt.Errorf("giving up at creating fifo: %v", err)
-			}
+		// Random enough to not need retries like [os.CreateTemp].
+		path := filepath.Join(r.tempDir, fifoNamePrefix+cryptorand.Text())
+		if err := mkfifo(path, 0o666); err != nil {
+			return nil, fmt.Errorf("cannot create fifo: %v", err)
 		}
 		return &ProcSubstFile{
 			Path: path,
