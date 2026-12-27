@@ -2761,7 +2761,9 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 		return nil
 	}
 	if redirsStart > 0 && s.Cmd != nil {
-		if _, ok := s.Cmd.(*CallExpr); !ok {
+		switch s.Cmd.(type) {
+		case *CallExpr, *DeclClause, *LetClause: // simple commands
+		default:
 			p.checkLang(s.Pos(), LangZsh, "redirects before compound commands")
 		}
 	}

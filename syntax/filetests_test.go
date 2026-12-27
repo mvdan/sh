@@ -5093,9 +5093,7 @@ var fileTestsRedirects = []fileTestCase{
 		printsAs("export a=b >f"),
 		langFile(redirStmt(declClause("export", litAssigns("a=b")...),
 			redir(RdrOut, litWord("f")),
-		), LangZsh),
-		langErr("1:1: redirects before compound commands are a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
-		flipConfirm(LangBash|LangMirBSDKorn, "a builtin may follow a redirect"),
+		), LangBash|LangMirBSDKorn|LangZsh),
 		langFile(redirStmt(litCall("export", "a=b"), redir(RdrOut, litWord("f"))), LangPOSIX),
 	),
 	fileTest(
@@ -5103,9 +5101,7 @@ var fileTestsRedirects = []fileTestCase{
 		printsAs("let i++ >f"),
 		langFile(redirStmt(letClause(&UnaryArithm{Op: Inc, Post: true, X: litWord("i")}),
 			redir(RdrOut, litWord("f")),
-		), LangZsh),
-		langErr("1:1: redirects before compound commands are a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
-		flipConfirm(LangBash|LangMirBSDKorn, "a builtin may follow a redirect"),
+		), LangBash|LangMirBSDKorn|LangZsh),
 		langFile(redirStmt(litCall("let", "i++"), redir(RdrOut, litWord("f"))), LangPOSIX),
 	),
 	fileTest(
