@@ -28,21 +28,13 @@ import (
 	"mvdan.cc/sh/v3/syntax/typedjson"
 )
 
-type boolStringValue string
-
-func (b *boolStringValue) Set(val string) error {
-	*b = boolStringValue(val)
-	return nil
-}
-
-func (b *boolStringValue) String() string {
-	return string(*b)
-}
-func (*boolStringValue) IsBoolFlag() bool { return true }
-
+// boolStringVar defines a string flag whose value is optional, like a boolean's.
 func boolStringVar(p *string, name string, value string, usage string) {
 	*p = value
-	flag.Var((*boolStringValue)(p), name, usage)
+	flag.BoolFunc(name, usage, func(val string) error {
+		*p = val
+		return nil
+	})
 }
 
 func langVariantVar(p *syntax.LangVariant, name string, value syntax.LangVariant, usage string) {
