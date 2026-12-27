@@ -19,9 +19,13 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-var command = flag.String("c", "", "command to be executed")
+var command *string // nil if not set, as -c '' is a no-op
 
 func main() {
+	flag.Func("c", "`command` to be executed", func(s string) error {
+		command = &s
+		return nil
+	})
 	flag.Parse()
 	err := runAll()
 	if es, ok := errors.AsType[interp.ExitStatus](err); ok {
@@ -39,14 +43,7 @@ func runAll() error {
 		return err
 	}
 
-	// Note that -c '' is a no-op, so check whether the flag was set.
-	commandSet := false
-	flag.Visit(func(f *flag.Flag) {
-		if f.Name == "c" {
-			commandSet = true
-		}
-	})
-	if commandSet {
+	if command != nil {
 		return run(r, strings.NewReader(*command), "")
 	}
 	if flag.NArg() == 0 {
