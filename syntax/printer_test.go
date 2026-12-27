@@ -335,7 +335,19 @@ var printTables = []printTable{
 			"a=foo\nb=\"bar\"\nc='baz'",
 		},
 
+		// TODO: a terminator on its own line is only useful to end a list of lines.
 		samePrint("if a \\\n\t; then b; fi"),
+		{"if\n\ta \\\n\t; then\n\tb\nfi", "if\n\ta \\\n\t\t;\nthen\n\tb\nfi"},
+		{"a \\\n\t; b", "a \\\n\t;\nb"},
+		samePrint("a \\\n\t; # b"),
+		samePrint("{ a \\\n\t; }"),
+		samePrint("a <<EOF \\\n\t;\nb\nEOF"),
+		samePrint("{\n\ta\n} \\\n\t;"),
+		samePrint("a 'b\nc' \\\n\t;"),
+		{"a \\\n\t& b", "a \\\n\t&\nb"},
+		{"a \\\n\tb \\\n\\\n\t; # c", "a \\\n\tb \\\n\t; \\\n\t# c"},
+		samePrint("a |\n\tb \\\n\t;"),
+		samePrint("a \\\n\tb \\\n\t&"),
 		samePrint("a > \\\n\tfoo"),
 		samePrint("a <<< \\\n\t\"foo\""),
 		samePrint("\"\\\nfoo\""),
@@ -1914,6 +1926,8 @@ var printTables = []printTable{
 			"case a in a) foo & ;; b) bar \\\n; ;; c) baz \\\n; ;& d) ;; esac",
 			"case a in a)foo&;;b)bar \\\n; ;;c)baz \\\n; ;&d)esac",
 		},
+		{"a 'b\nc' \\\n; d", "a 'b\nc' \\\n;\nd"},
+		{"a \\\n& b", "a \\\n&\nb"},
 		{
 			"$(\n\ta\n)\n$(\n\tb\n\tc\n)",
 			"$(a)\n$(b\nc)",
