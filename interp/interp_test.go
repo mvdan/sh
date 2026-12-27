@@ -2212,6 +2212,23 @@ var runTests = []runTestGroup{
 			"alias: \"foo\" not found\nalias foo='echo'\nalias foo=''\n #JUSTERR",
 		},
 		{
+			"alias foo='echo   a  '; alias foo; shopt -s expand_aliases; type foo",
+			"alias foo='echo a '\nfoo is aliased to `echo a '\n #IGNORE should keep the spaces",
+		},
+		{
+			`alias foo="echo 'a  b'"; alias foo`,
+			`alias foo='echo 'a  b''` + "\n #IGNORE should escape the quotes",
+		},
+		{"alias foo='a\nb'; alias foo", "alias foo='a \\\n\tb'\n #IGNORE should keep the newline"},
+		{"alias a=1; alias -p c=3 a", "alias: \"-p\" not found\nalias a='1'\n #IGNORE should be a flag"},
+		{"alias -- -p=1; alias -- -p", "alias: \"--\" not found\nalias: \"--\" not found\nalias -p='1'\n #IGNORE should end the flags"},
+		{"alias a=1; alias foo a", "alias: \"foo\" not found\nalias a='1'\n #IGNORE should fail"},
+		{"alias -x", "alias: \"-x\" not found\n #IGNORE should fail"},
+		{"alias a=1 b=2; unalias foo a; echo $?; alias", "0\nalias b='2'\n #IGNORE should fail"},
+		{"alias a=1; (unalias -a; alias); alias", "alias a='1'\nalias a='1'\n #IGNORE should be a flag"},
+		{"unalias", " #IGNORE should fail"},
+		{"unalias -x", " #IGNORE should fail"},
+		{
 			"shopt -s expand_aliases; alias foo=echo\nfoo foo; foo bar",
 			"foo\nbar\n",
 		},
