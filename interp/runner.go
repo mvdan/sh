@@ -1690,17 +1690,14 @@ func (r *Runner) hdocString(rd *syntax.Redirect) string {
 			cur = append(cur, wp)
 			continue
 		}
-		first := true
-		for part := range strings.SplitSeq(lit.Value, "\n") {
-			if !first {
-				flushLine()
-				buf.WriteByte('\n')
-			}
-			first = false
+		for line := range strings.Lines(lit.Value) {
 			if len(cur) == 0 { // not after an expansion or escaped newline
-				part = strings.TrimLeft(part, "\t")
+				line = strings.TrimLeft(line, "\t")
 			}
-			cur = append(cur, &syntax.Lit{Value: part})
+			cur = append(cur, &syntax.Lit{Value: line})
+			if strings.HasSuffix(line, "\n") {
+				flushLine()
+			}
 		}
 	}
 	flushLine()
