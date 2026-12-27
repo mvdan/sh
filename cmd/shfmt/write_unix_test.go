@@ -37,6 +37,7 @@ func TestWriteOwnership(t *testing.T) {
 	if i < 0 {
 		t.Skip("cannot change the ownership of a file")
 	}
+	gid := groups[i]
 
 	out, err := exec.Command("shfmt", "-w", path).CombinedOutput()
 	qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", out))
@@ -48,7 +49,6 @@ func TestWriteOwnership(t *testing.T) {
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.Equals(info.Mode().Perm(), 0o640))
 	stat := info.Sys().(*syscall.Stat_t)
-	// TODO: these should be uid and gid, the original owner and group.
-	qt.Assert(t, qt.Equals(int(stat.Uid), os.Geteuid()))
-	qt.Assert(t, qt.Equals(int(stat.Gid), os.Getegid()))
+	qt.Assert(t, qt.Equals(int(stat.Uid), uid))
+	qt.Assert(t, qt.Equals(int(stat.Gid), gid))
 }

@@ -19,7 +19,6 @@ import (
 	"strings"
 	"sync"
 
-	maybeio "github.com/google/renameio/v2/maybe"
 	diffpkg "github.com/rogpeppe/go-internal/diff"
 	"golang.org/x/term"
 	"mvdan.cc/editorconfig"
@@ -682,9 +681,7 @@ func formatBytes(src []byte, path string, l syntax.LangVariant) error {
 			if !info.Mode().IsRegular() {
 				return fmt.Errorf("refusing to atomically replace %q with a regular file as it is not one already", path)
 			}
-			perm := info.Mode().Perm()
-			// TODO: support atomic writes on Windows?
-			if err := maybeio.WriteFile(path, res, perm); err != nil {
+			if err := writeFile(path, res, info); err != nil {
 				return err
 			}
 		}
