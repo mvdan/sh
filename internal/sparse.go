@@ -100,10 +100,9 @@ func denseIndexes(n, capacity int) []int {
 // CanonicalIndexes returns nil when indexes is simply 0, 1, 2, and so on,
 // as a dense array should leave the indexes nil.
 func CanonicalIndexes(indexes []int) []int {
-	for i, k := range indexes {
-		if k != i {
-			return indexes
-		}
+	// The indexes are sorted and unique, so checking the last is enough.
+	if last := len(indexes) - 1; last >= 0 && indexes[last] != last {
+		return indexes
 	}
 	return nil
 }
