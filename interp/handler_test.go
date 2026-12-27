@@ -18,6 +18,7 @@ import (
 	"testing/fstest"
 
 	"github.com/go-quicktest/qt"
+	"mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/interp"
 	"mvdan.cc/sh/v3/syntax"
 )
@@ -38,6 +39,24 @@ func TestWithHandlerContext(t *testing.T) {
 
 	qt.Assert(t, qt.PanicMatches(func() { interp.HandlerCtx(t.Context()) },
 		"interp.HandlerCtx: no HandlerContext in ctx"))
+}
+
+func TestHandlerContextEnvEach(t *testing.T) {
+	t.Parallel()
+	middleware := func(interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+		return func(ctx context.Context, args []string) error {
+			hc := interp.HandlerCtx(ctx)
+			// Both the parent environment and the shell hold variables.
+			for range hc.Env.Each {
+				fmt.Fprintln(hc.Stdout, "variable")
+				break
+			}
+			return nil
+		}
+	}
+	got := runOutput(t, parse(t, nil, "prog"),
+		interp.Env(expand.ListEnviron("foo=bar")), interp.ExecHandlers(middleware))
+	qt.Assert(t, qt.Equals(got, "variable\n"))
 }
 
 // execCaptureStdout runs the next handler with its standard output captured,

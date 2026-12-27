@@ -279,7 +279,11 @@ func (o *overlayEnviron) localInFunc(name string) bool {
 
 func (o *overlayEnviron) Each(f func(name string, vr expand.Variable) bool) {
 	if o.parent != nil {
-		o.parent.Each(f)
+		for name, vr := range o.parent.Each {
+			if !f(name, vr) {
+				return
+			}
+		}
 	}
 	for _, vr := range o.values {
 		if !f(vr.Name, vr.Variable) {
