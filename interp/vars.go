@@ -34,7 +34,7 @@ type overlayEnviron struct {
 	// parent is the enclosing scope, which is [Runner.Env] for the root.
 	parent expand.Environ
 
-	// values maps normalized variable names, per [overlayEnviron.normalize].
+	// values maps normalized variable names, per [normalizeName].
 	values map[string]namedVariable
 
 	// shared is set when values is shared with the scope of a parent shell,
@@ -69,7 +69,8 @@ type namedVariable struct {
 	expand.Variable
 }
 
-func (o *overlayEnviron) normalize(name string) string {
+// normalizeName returns the key for a variable name in [overlayEnviron.values].
+func normalizeName(name string) string {
 	if runtime.GOOS == "windows" {
 		return strings.ToUpper(name)
 	}
@@ -90,7 +91,7 @@ func (o *overlayEnviron) clone() *overlayEnviron {
 			c.values = make(map[string]namedVariable)
 		}
 		for name, vr := range parent.Each {
-			normalized := o.normalize(name)
+			normalized := normalizeName(name)
 			if _, ok := o.values[normalized]; !ok {
 				c.values[normalized] = namedVariable{name, vr}
 			}
@@ -131,7 +132,7 @@ func (o *overlayEnviron) unshare() {
 }
 
 func (o *overlayEnviron) Get(name string) expand.Variable {
-	normalized := o.normalize(name)
+	normalized := normalizeName(name)
 	if vr, ok := o.values[normalized]; ok {
 		return vr.Variable
 	}
@@ -147,14 +148,14 @@ func (o *overlayEnviron) own(name string) (expand.Variable, bool) {
 	if o == nil {
 		return expand.Variable{}, false
 	}
-	vr, ok := o.values[o.normalize(name)]
+	vr, ok := o.values[normalizeName(name)]
 	return vr.Variable, ok
 }
 
 // owner returns the scope which a plain assignment or unset of name applies
 // to: the innermost scope holding it, or else the innermost global scope.
 func (o *overlayEnviron) owner(name string) *overlayEnviron {
-	normalized := o.normalize(name)
+	normalized := normalizeName(name)
 	for {
 		if _, ok := o.values[normalized]; ok || o.kind == scopeGlobal {
 			return o
@@ -202,7 +203,7 @@ func (o *overlayEnviron) setLocal(name string, vr expand.Variable) error {
 // localScope returns the innermost temporary scope holding name, or else
 // the innermost scope which is not temporary; see [overlayEnviron.setLocal].
 func (o *overlayEnviron) localScope(name string) *overlayEnviron {
-	normalized := o.normalize(name)
+	normalized := normalizeName(name)
 	for o.kind == scopeTemp {
 		if _, ok := o.values[normalized]; ok {
 			break
@@ -221,7 +222,7 @@ func (o *overlayEnviron) setGlobal(name string, vr expand.Variable) error {
 // set writes a variable into this scope, where an unset variable hides any
 // outer variable of the same name.
 func (o *overlayEnviron) set(name string, vr expand.Variable) error {
-	normalized := o.normalize(name)
+	normalized := normalizeName(name)
 	prev, inScope := o.values[normalized]
 	if !inScope && o.parent != nil {
 		prev.Variable = o.parent.Get(name)
@@ -256,7 +257,7 @@ func (o *overlayEnviron) unset(name string) error {
 			return fmt.Errorf("%s: %w", name, errReadOnly)
 		}
 		scope.unshare()
-		delete(scope.values, scope.normalize(name))
+		delete(scope.values, normalizeName(name))
 		return nil
 	}
 	return scope.set(name, expand.Variable{})
@@ -265,7 +266,7 @@ func (o *overlayEnviron) unset(name string) error {
 // localInFunc reports whether name is a local variable of the current function,
 // including when it was declared outside of the current subshell.
 func (o *overlayEnviron) localInFunc(name string) bool {
-	normalized := o.normalize(name)
+	normalized := normalizeName(name)
 	for {
 		if vr, ok := o.values[normalized]; ok {
 			return vr.Local
@@ -277,48 +278,49 @@ func (o *overlayEnviron) localInFunc(name string) bool {
 	}
 }
 
+// Each yields every variable name once, with the innermost variable, including
+// those which are unset. Like in Bash, a local variable without a value does
+// not hide an outer one from programs or `${!prefix*}`, unlike with
+// [overlayEnviron.Get].
 func (o *overlayEnviron) Each(f func(name string, vr expand.Variable) bool) {
-	if o.parent != nil {
-		for name, vr := range o.parent.Each {
-			if !f(name, vr) {
-				return
-			}
-		}
-	}
-	for _, vr := range o.values {
+	visible := make(map[string]namedVariable)
+	o.collect(visible)
+	for _, vr := range visible {
 		if !f(vr.Name, vr.Variable) {
 			return
 		}
 	}
 }
 
-// execEnv lists the exported variables to run a program with, in the form
-// "name=value". [expand.Environ.Each] may yield a name more than once, with
-// the innermost variable last; like Bash, the innermost set variable wins,
-// except that a local variable without a value does not hide an outer one.
-func execEnv(env expand.Environ) []string {
-	list := make([]string, 0, 64)
-	index := make(map[string]int, 64)
-	for name, vr := range env.Each {
-		i, seen := index[name]
-		switch {
-		case vr.IsSet() && vr.Exported && vr.Kind == expand.String:
-			if seen {
-				list[i] = name + "=" + vr.String()
-			} else {
-				index[name] = len(list)
-				list = append(list, name+"="+vr.String())
-			}
-		case vr.IsSet() || !vr.Local:
-			// Hidden by a set variable which is not exported,
-			// or unset by the shell.
-			if seen {
-				list[i] = ""
-				delete(index, name)
-			}
+// collect adds the variables in a chain of scopes for [overlayEnviron.Each].
+func (o *overlayEnviron) collect(visible map[string]namedVariable) {
+	switch parent := o.parent.(type) {
+	case *overlayEnviron:
+		parent.collect(visible)
+	case nil:
+	default:
+		for name, vr := range parent.Each {
+			visible[normalizeName(name)] = namedVariable{name, vr}
 		}
 	}
-	return slices.DeleteFunc(list, func(s string) bool { return s == "" })
+	for name, vr := range o.values {
+		if _, ok := visible[name]; !ok || vr.IsSet() || !vr.Local {
+			visible[name] = vr
+		}
+	}
+}
+
+// execEnv lists the exported variables to run a program with, in the form
+// "name=value".
+func execEnv(env expand.Environ) []string {
+	list := []string{} // not nil, as [exec.Cmd] would use the environment of the process
+	for name, vr := range env.Each {
+		if vr.IsSet() && vr.Exported && vr.Kind == expand.String {
+			list = append(list, name+"="+vr.Str)
+		}
+	}
+	slices.Sort(list)
+	return list
 }
 
 func (r *Runner) lookupVar(name string) expand.Variable {

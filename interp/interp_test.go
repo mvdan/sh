@@ -7242,14 +7242,12 @@ var runTestsWindows = []runTest{
 	},
 	{
 		// No pipe, as a subshell flattens the environment.
-		// TODO: the program should not see the unset variable.
 		"unset MIXEDCASE_interp_global; $ENV_PROG >env; grep -i '^mixedcase_interp' <env",
-		"mixedCase_INTERP_GLOBAL=value\n",
+		"exit status 1",
 	},
 	{
-		// TODO: this should only list the inner variable.
 		"Zoo_x=1; f() { local ZOO_x=2; echo ${!Z*}; }; f",
-		"ZOO_x Zoo_x\n",
+		"ZOO_x\n",
 	},
 	{
 		// Quoted characters must stay literal, even though a backslash

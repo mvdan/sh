@@ -1169,13 +1169,14 @@ func (r *Runner) listDecls(local bool, modes []string, valType, declQuery string
 		// TODO: list variables and functions like Bash's `set` builtin.
 		return
 	}
-	names := make(map[string]string) // normalized to original names
+	var names []string
 	for name := range r.writeEnv.Each {
 		if syntax.ValidName(name) {
-			names[r.writeEnv.normalize(name)] = name
+			names = append(names, name)
 		}
 	}
-	for _, name := range slices.Sorted(maps.Values(names)) {
+	slices.Sort(names)
+	for _, name := range names {
 		if local && !r.writeEnv.localInFunc(name) {
 			continue
 		}
