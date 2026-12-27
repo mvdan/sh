@@ -5,6 +5,7 @@ package syntax
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"iter"
@@ -1103,7 +1104,7 @@ func (p *Parser) errPass(err error) {
 // extra input bytes. For example, if an [io.EOF] was encountered while there was
 // an unclosed quote or parenthesis.
 func IsIncomplete(err error) bool {
-	perr, ok := err.(ParseError)
+	perr, ok := errors.AsType[ParseError](err)
 	return ok && perr.Incomplete
 }
 

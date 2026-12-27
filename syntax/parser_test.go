@@ -847,8 +847,7 @@ func TestIsIncomplete(t *testing.T) {
 			t.Run(fmt.Sprintf("%s%02d", name, i), func(t *testing.T) {
 				err := parse(strings.NewReader(tc.in))
 				qt.Assert(t, qt.Equals(IsIncomplete(err), tc.want), qt.Commentf("input: %q", tc.in))
-				// TODO: wrapped errors should be reported too.
-				qt.Assert(t, qt.IsFalse(IsIncomplete(fmt.Errorf("wrapped: %w", err))), qt.Commentf("input: %q", tc.in))
+				qt.Assert(t, qt.Equals(IsIncomplete(fmt.Errorf("wrapped: %w", err)), tc.want), qt.Commentf("input: %q", tc.in))
 			})
 		}
 		check("Parse", func(r io.Reader) error {
