@@ -167,10 +167,7 @@ func (l LangVariant) in(l2 LangVariant) bool {
 func (l LangVariant) bits() iter.Seq[LangVariant] {
 	return func(yield func(LangVariant) bool) {
 		for n := LangVariant(1); n < langResolvedVariants; n <<= 1 {
-			if l&n == 0 {
-				continue
-			}
-			if !yield(n) {
+			if l&n != 0 && !yield(n) {
 				return
 			}
 		}
@@ -855,7 +852,7 @@ func unquotedWordPart(buf []byte, wp WordPart, quotes bool) (_ []byte, quoted bo
 			}
 		}
 	case *SglQuoted:
-		buf = append(buf, []byte(wp.Value)...)
+		buf = append(buf, wp.Value...)
 		quoted = true
 	case *DblQuoted:
 		for _, wp2 := range wp.Parts {
@@ -2262,14 +2259,12 @@ func (p *Parser) getAssign(needEqual bool) *Assign {
 func (p *Parser) assign(needEqual bool) *Assign {
 	as := &Assign{}
 	if p.eqlOffs > 0 { // foo=bar
-		nameEnd := p.eqlOffs
-		if p.val[nameEnd-1] == '+' { // a+=b, as checked by hasValidIdent
-			as.Append = true
-			nameEnd--
-		}
-		as.Name = p.lit(p.pos, p.val[:nameEnd])
+		// Either a=b or a+=b, as checked by hasValidIdent.
+		var name string
+		name, as.Append = strings.CutSuffix(p.val[:p.eqlOffs], "+")
+		as.Name = p.lit(p.pos, name)
 		// since we're not using the entire p.val
-		as.Name.ValueEnd = posAddCol(as.Name.ValuePos, nameEnd)
+		as.Name.ValueEnd = posAddCol(as.Name.ValuePos, len(name))
 		if val := p.val[p.eqlOffs+1:]; val != "" {
 			as.Value = p.wordOne(p.lit(posAddCol(p.pos, p.eqlOffs+1), val))
 		}
@@ -2302,9 +2297,7 @@ func (p *Parser) assign(needEqual bool) *Assign {
 			if !p.tok.isLit() {
 				p.val = "" // left over from the index
 			}
-			if len(p.val) > 0 && p.val[0] == '+' {
-				as.Append = true
-				p.val = p.val[1:]
+			if p.val, as.Append = strings.CutPrefix(p.val, "+"); as.Append {
 				p.pos = posAddCol(p.pos, 1)
 			}
 			if len(p.val) < 1 || p.val[0] != '=' {

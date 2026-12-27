@@ -716,14 +716,12 @@ func (p *Printer) holdPending(right Pos, f func()) {
 
 // hasUnclosedHdoc reports whether s has a heredoc without its closing word.
 func hasUnclosedHdoc(s *Stmt) bool {
-	found := false
-	Walk(s, func(node Node) bool {
+	for node := range Preorder(s) {
 		if r, ok := node.(*Redirect); ok && (r.Op == Hdoc || r.Op == DashHdoc) && !r.ClosePos.IsValid() {
-			found = true
+			return true
 		}
-		return !found
-	})
-	return found
+	}
+	return false
 }
 
 // hdocsEndBefore reports whether s is a simple command or pipeline, such as

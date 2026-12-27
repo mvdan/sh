@@ -205,7 +205,7 @@ func (r *Runner) parseAlias(c *aliasContext, from wordAliases) (*syntax.File, []
 	}
 
 	var inner []aliasStmt
-	syntax.Walk(file, func(node syntax.Node) bool {
+	for node := range syntax.Preorder(file) {
 		switch node := node.(type) {
 		case *syntax.Stmt:
 			inner = append(inner, newAliasStmt(node))
@@ -220,8 +220,7 @@ func (r *Runner) parseAlias(c *aliasContext, from wordAliases) (*syntax.File, []
 			c.placeholders += strings.Count(node.Value, aliasPlaceholder)
 		}
 		moveNode(node, pos)
-		return true
-	})
+	}
 	return file, inner, nil
 }
 
@@ -363,9 +362,8 @@ func wordAssign(word *syntax.Word) *syntax.Assign {
 	if decl == nil || len(decl.Args) != 1 {
 		return naked
 	}
-	syntax.Walk(decl, func(node syntax.Node) bool {
+	for node := range syntax.Preorder(decl) {
 		moveNode(node, word.Pos())
-		return true
-	})
+	}
 	return decl.Args[0]
 }
