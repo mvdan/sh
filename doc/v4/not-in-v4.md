@@ -14,7 +14,7 @@ in place, so they can follow in a later release. Each fits as an addition:
 | Bash's `-i`, `-l`, and `-u` attributes, which v3 does not implement | new `Variable` fields, as the interpreter computes the whole variable |
 | Reporting arithmetic which does not parse | a strict `shfmt` flag |
 | A counterpart of the `LineParser` for `Words`, fed its input rather than reading it, which nobody has asked for | a new API next to it |
-| Expanding aliases which hold more than simple words (#1338) | an options field, and perhaps a hook in the parser |
+| Expanding aliases which hold unfinished syntax, like `if true; then`, or as a script is read rather than run (#1338) | an options field, and perhaps a hook in the parser |
 | Wrapping long lines (#80) | an options field |
 
 ## Incremental reparsing

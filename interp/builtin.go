@@ -534,7 +534,7 @@ dispatch:
 			if !forcePath && syntax.IsKeyword(arg) {
 				found("keyword", "is a shell keyword")
 			} else if als, ok := r.alias[arg]; ok && !forcePath && r.opts[optExpandAliases] {
-				found("alias", fmt.Sprintf("is aliased to `%s'", als.src))
+				found("alias", fmt.Sprintf("is aliased to `%s'", als))
 			} else if _, ok := r.Funcs[arg]; ok && !forcePath {
 				found("function", "is a function")
 			} else if !forcePath && r.isBuiltin(arg) {
@@ -1007,7 +1007,7 @@ dispatch:
 			if strings.HasPrefix(name, "-") {
 				dashes = "-- "
 			}
-			src := strings.ReplaceAll(r.alias[name].src, "'", `'\''`)
+			src := strings.ReplaceAll(r.alias[name], "'", `'\''`)
 			r.outf("alias %s%s='%s'\n", dashes, name, src)
 		}
 
@@ -1029,35 +1029,23 @@ dispatch:
 			}
 			break
 		}
-	argsLoop:
 		for _, arg := range args {
 			name, src, ok := strings.Cut(arg, "=")
-			if !ok {
-				if _, ok := r.alias[name]; !ok {
+			if !ok || name == "" {
+				if _, ok := r.alias[arg]; !ok {
 					// Like Bash, still process the remaining ones.
-					exit = failf(1, "alias: %s: not found\n", name)
+					exit = failf(1, "alias: %s: not found\n", arg)
 					continue
 				}
-				show(name)
+				show(arg)
 				continue
-			}
-
-			// TODO: parse any CallExpr perhaps, or even any Stmt
-			parser := syntax.NewParser()
-			var words []*syntax.Word
-			for w, err := range parser.WordsSeq(strings.NewReader(src)) {
-				if err != nil {
-					r.errf("alias: could not parse %q: %v\n", src, err)
-					continue argsLoop
-				}
-				words = append(words, w)
 			}
 
 			r.unshareAlias()
 			if r.alias == nil {
-				r.alias = make(map[string]alias)
+				r.alias = make(map[string]string)
 			}
-			r.alias[name] = alias{src: src, args: words}
+			r.alias[name] = src
 		}
 	case "unalias":
 		all := false

@@ -425,6 +425,13 @@ func (r *Runner) stmt(ctx context.Context, st *syntax.Stmt) {
 	}
 	r.stmtDepth++
 	defer func() { r.stmtDepth-- }()
+	if stmts, ok := r.expandAlias(ctx, st); ok {
+		if len(stmts) != 1 {
+			r.stmts(ctx, stmts) // like Bash, an empty alias keeps the exit status
+			return
+		}
+		st = stmts[0]
+	}
 	r.exit = exitStatus{}
 	if st.Disown || st.Coprocess { // zsh's &| or &!, or mksh's |&
 		r.unsupported()
@@ -740,25 +747,8 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 		r2.exitSubshell()
 		r.exit = r2.exit
 	case *syntax.CallExpr:
-		// Build new slices, to not modify the caller's AST
-		// nor the slices in the alias map.
-		args := cm.Args
-		for i := 0; i < len(args); {
-			if !r.opts[optExpandAliases] {
-				break
-			}
-			als, ok := r.alias[args[i].Lit()]
-			if !ok {
-				break
-			}
-			args = slices.Concat(args[:i], als.args, args[i+1:])
-			if !als.blank() {
-				break
-			}
-			i += len(als.args)
-		}
 		r.lastExpandExit = exitStatus{}
-		fields := r.fields(args...)
+		fields := r.fields(cm.Args...)
 		if len(fields) == 0 {
 			for _, as := range cm.Assigns {
 				name := as.Name.Value
@@ -1271,6 +1261,9 @@ func (r *Runner) trapCallback(ctx context.Context, callback, name string) {
 func (r *Runner) pipeElem(ctx context.Context, st *syntax.Stmt, end io.Closer, handed []*stmtHold) {
 	n := len(r.holds)
 	h := r.hold(end, end)
+	if stmts, ok := r.expandAlias(ctx, st); ok {
+		st = joinStmts(stmts, st.Pos())
+	}
 	if pipeElemInLoop(st) {
 		r.execHolds = append(handed, h)
 	} else {

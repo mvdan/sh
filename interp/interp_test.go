@@ -2245,77 +2245,77 @@ var runTests = []runTestGroup{
 			"shopt -s expand_aliases; alias foo='echo '\nfoo foo; foo bar",
 			"echo\nbar\n",
 		},
-		{"alias =a; alias", "alias ='a'\n #IGNORE not supported yet"},
+		{"alias =a; alias", "alias: =a: not found\n"},
 
 		// An alias may hold any syntax which forms entire statements,
 		// once followed by the rest of the command.
-		{"shopt -s expand_aliases; alias a='echo b | cat'\na", "alias: could not parse \"echo b | cat\": 1:8: `|` is not a valid word\nNO_SUCH_COMMAND\nexit status 1 #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='echo b |'\na cat", "alias: could not parse \"echo b |\": 1:8: `|` is not a valid word\nNO_SUCH_COMMAND\nexit status 1 #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='echo 1; echo 2'\na 3", "alias: could not parse \"echo 1; echo 2\": 1:7: `;` is not a valid word\nNO_SUCH_COMMAND\nexit status 1 #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='echo 1\necho 2'\na 3", "1 echo 2 3\n #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='true && echo'\na x; ! a y; echo $?", "alias: could not parse \"true && echo\": 1:6: `&&` is not a valid word\nNO_SUCH_COMMAND\nNO_SUCH_COMMAND\n0\n #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='false; true'\n! a; echo $?", "alias: could not parse \"false; true\": 1:6: `;` is not a valid word\nNO_SUCH_COMMAND\n0\n #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='! '\na true; echo $?; ! a true; echo $?", "\"!\": executable file not found in $PATH\n127\n\"!\": executable file not found in $PATH\n0\n #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='echo x &'\na\nwait", "alias: could not parse \"echo x &\": 1:8: `&` is not a valid word\nNO_SUCH_COMMAND\n #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='echo x #'\na y", "x y\n #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='{ echo x; }' b='(echo y)'\na | cat; b", "alias: could not parse \"{ echo x; }\": 1:9: `;` is not a valid word\nalias: could not parse \"(echo y)\": 1:1: `(` is not a valid word\nNO_SUCH_COMMAND\nNO_SUCH_COMMAND\nexit status 1 #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='if true; then echo x; fi'\na >f; cat f", "alias: could not parse \"if true; then echo x; fi\": 1:8: `;` is not a valid word\nNO_SUCH_COMMAND\n #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='f() { echo \"x $1\"; }; f'\na 1; f 2", "alias: could not parse \"f() { echo \\\"x $1\\\"; }; f\": 1:2: `(` is not a valid word\nNO_SUCH_COMMAND\nNO_SUCH_COMMAND\nexit status 1 #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='[[ x == x ]]'\na && echo y", "\"[[\": executable file not found in $PATH\nexit status 127 #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='cat <<EOF\nx\nEOF\n'\na", "alias: could not parse \"cat <<EOF\\nx\\nEOF\\n\": 1:5: `<<` is not a valid word\nNO_SUCH_COMMAND\nexit status 1 #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a=''\nfalse\na\necho $?; a echo x", "0\nx\n #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='echo $LINENO'\n\na", "1\n #IGNORE not supported yet"},
+		{"shopt -s expand_aliases; alias a='echo b | cat'\na", "b\n"},
+		{"shopt -s expand_aliases; alias a='echo b |'\na cat", "b\n"},
+		{"shopt -s expand_aliases; alias a='echo 1; echo 2'\na 3", "1\n2 3\n"},
+		{"shopt -s expand_aliases; alias a='echo 1\necho 2'\na 3", "1\n2 3\n"},
+		{"shopt -s expand_aliases; alias a='true && echo'\na x; ! a y; echo $?", "x\n1\n"},
+		{"shopt -s expand_aliases; alias a='false; true'\n! a; echo $?", "0\n"},
+		{"shopt -s expand_aliases; alias a='! '\na true; echo $?; ! a true; echo $?", "1\n0\n"},
+		{"shopt -s expand_aliases; alias a='echo x &'\na\nwait", "x\n"},
+		{"shopt -s expand_aliases; alias a='echo x #'\na y", "x\n"},
+		{"shopt -s expand_aliases; alias a='{ echo x; }' b='(echo y)'\na | cat; b", "x\ny\n"},
+		{"shopt -s expand_aliases; alias a='if true; then echo x; fi'\na >f; cat f", "x\n"},
+		{"shopt -s expand_aliases; alias a='f() { echo \"x $1\"; }; f'\na 1; f 2", "x 1\nx 2\n"},
+		{"shopt -s expand_aliases; alias a='[[ x == x ]]'\na && echo y", "y\n"},
+		{"shopt -s expand_aliases; alias a='cat <<EOF\nx\nEOF\n'\na", "x\n"},
+		{"shopt -s expand_aliases; alias a=''\nfalse\na\necho $?; a echo x", "1\nx\n"},
+		{"shopt -s expand_aliases; alias a='echo $LINENO'\n\na", "3\n"},
 
 		// Assignments, redirections, and arguments around an alias.
-		{"shopt -s expand_aliases; alias a='x=1'\na eval 'echo $x'; a; echo $x", "\"x=1\": executable file not found in $PATH\n\"x=1\": executable file not found in $PATH\n\n #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='eval \"echo 1 \\$x\"; echo 2'\nx=y a", "alias: could not parse \"eval \\\"echo 1 \\\\$x\\\"; echo 2\": 1:18: `;` is not a valid word\nNO_SUCH_COMMAND\nexit status 1 #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='echo 1; echo 2'\na >f; echo; cat f; >f a; cat f", "alias: could not parse \"echo 1; echo 2\": 1:7: `;` is not a valid word\n\nNO_SUCH_COMMAND\nNO_SUCH_COMMAND\n #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='echo 1 >f' b='>f echo'\na 2; [[ -e f ]] && cat f; b 3; [[ -e f ]] && cat f", "alias: could not parse \"echo 1 >f\": 1:8: `>` is not a valid word\nalias: could not parse \">f echo\": 1:1: `>` is not a valid word\nNO_SUCH_COMMAND\nNO_SUCH_COMMAND\nexit status 1 #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='echo 1; cat'\na <<EOF\ny\nEOF", "alias: could not parse \"echo 1; cat\": 1:7: `;` is not a valid word\nNO_SUCH_COMMAND\nexit status 1 #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a=export\nv='1 2'; a x=$v y+=3 z; a 'w=4 5'; echo $x $y $w", "export: `2': not a valid identifier\nexport: `y+=3': not a valid identifier\n1 4 5\n #IGNORE not supported yet"},
+		{"shopt -s expand_aliases; alias a='x=1'\na eval 'echo $x'; a; echo $x", "1\n1\n"},
+		{"shopt -s expand_aliases; alias a='eval \"echo 1 \\$x\"; echo 2'\nx=y a", "1 y\n2\n"},
+		{"shopt -s expand_aliases; alias a='echo 1; echo 2'\na >f; echo; cat f; >f a; cat f", "1\n\n2\n2\n1\n"},
+		{"shopt -s expand_aliases; alias a='echo 1 >f' b='>f echo'\na 2; [[ -e f ]] && cat f; b 3; [[ -e f ]] && cat f", "1 2\n3\n"},
+		{"shopt -s expand_aliases; alias a='echo 1; cat'\na <<EOF\ny\nEOF", "1\ny\n"},
+		{"shopt -s expand_aliases; alias a=export\nv='1 2'; a x=$v y+=3 z; a 'w=4 5'; echo $x $y $w", "1 2 3 4 5\n"},
 		{"shopt -s expand_aliases; alias a='let x=1'\na y=x+1 'z = 3'; echo $x $y $z", "1 2 3\n"},
-		{"shopt -s expand_aliases; alias a='{ echo x; }'\na y", "alias: could not parse \"{ echo x; }\": 1:9: `;` is not a valid word\nNO_SUCH_COMMAND\nexit status 1 #IGNORE not supported yet"},
+		{"shopt -s expand_aliases; alias a='{ echo x; }'\na y", "alias a: 1:13: statements must be separated by &, ; or a newline\nexit status 2 #JUSTERR"},
 
-		{"shopt -s expand_aliases; alias a='declare -a'\ni=1; a x[i+1]=y; echo ${!x[@]} ${x[2]}", "declare: `x[i+1]=y': not a valid identifier\n\n #IGNORE not supported yet"},
+		{"shopt -s expand_aliases; alias a='declare -a'\ni=1; a x[i+1]=y; echo ${!x[@]} ${x[2]}", "2 y\n"},
 		{"shopt -s expand_aliases; alias a=\ntrue\n! a\necho $?", "1\n"},
 
 		// Aliases expand to other aliases, but never to themselves.
-		{"shopt -s expand_aliases; alias a=b b='echo x'\na y", "NO_SUCH_COMMAND\nexit status 1 #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='b; b' b='echo x'\na y", "alias: could not parse \"b; b\": 1:2: `;` is not a valid word\nNO_SUCH_COMMAND\nexit status 1 #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='echo x; { b; }' b='echo $(c)' c='echo y; echo z'\na", "alias: could not parse \"echo x; { b; }\": 1:7: `;` is not a valid word\nalias: could not parse \"echo y; echo z\": 1:7: `;` is not a valid word\nNO_SUCH_COMMAND\nexit status 1 #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias echo='echo 1; echo'\necho 2", "alias: could not parse \"echo 1; echo\": 1:7: `;` is not a valid word\n2\n #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; a() { echo func; }; alias a=b b=a\na", "NO_SUCH_COMMAND\nexit status 1 #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='echo x |' b='cat'\na b", "alias: could not parse \"echo x |\": 1:8: `|` is not a valid word\nNO_SUCH_COMMAND\nexit status 1 #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='echo x' b='a '\nb y; b a", "NO_SUCH_COMMAND\nNO_SUCH_COMMAND\nexit status 1 #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='eval ' b='echo x;'\na b b", "alias: could not parse \"echo x;\": 1:7: `;` is not a valid word\nNO_SUCH_COMMAND\nexit status 1 #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='echo ' b='a '\nb a b", "NO_SUCH_COMMAND\nexit status 1 #IGNORE not supported yet"},
+		{"shopt -s expand_aliases; alias a=b b='echo x'\na y", "x y\n"},
+		{"shopt -s expand_aliases; alias a='b; b' b='echo x'\na y", "x\nx y\n"},
+		{"shopt -s expand_aliases; alias a='echo x; { b; }' b='echo $(c)' c='echo y; echo z'\na", "x\ny z\n"},
+		{"shopt -s expand_aliases; alias echo='echo 1; echo'\necho 2", "1\n2\n"},
+		{"shopt -s expand_aliases; a() { echo func; }; alias a=b b=a\na", "func\n"},
+		{"shopt -s expand_aliases; alias a='echo x |' b='cat'\na b", "x\n"},
+		{"shopt -s expand_aliases; alias a='echo x' b='a '\nb y; b a", "x y\nx echo x\n"},
+		{"shopt -s expand_aliases; alias a='eval ' b='echo x;'\na b b", "x\nx\n"},
+		{"shopt -s expand_aliases; alias a='echo ' b='a '\nb a b", "echo a\n #IGNORE words after the first are only expanded once"},
 
-		{"shopt -s expand_aliases; alias a='echo ' b='a b -c'\nb", "NO_SUCH_COMMAND\nexit status 1 #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='eval ' b='a echo; echo x'\nb; a b", "alias: could not parse \"a echo; echo x\": 1:7: `;` is not a valid word\nNO_SUCH_COMMAND\nNO_SUCH_COMMAND\nexit status 1 #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='echo 1; echo 2' b='a >f'\nb; >>f; cat f", "alias: could not parse \"echo 1; echo 2\": 1:7: `;` is not a valid word\nalias: could not parse \"a >f\": 1:3: `>` is not a valid word\nNO_SUCH_COMMAND\n #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='echo 1; echo 2' b='>f a'\nb; >>f; cat f", "alias: could not parse \"echo 1; echo 2\": 1:7: `;` is not a valid word\nalias: could not parse \">f a\": 1:1: `>` is not a valid word\nNO_SUCH_COMMAND\n #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='echo x >&2' b='a 2>/dev/null'\nb", "alias: could not parse \"echo x >&2\": 1:8: `>&` is not a valid word\nalias: could not parse \"a 2>/dev/null\": 1:4: `>` is not a valid word\nNO_SUCH_COMMAND\nexit status 1 #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='echo x' b='a >f' c='b >g'\nc; >>f; >>g; cat f; echo; cat g", "alias: could not parse \"a >f\": 1:3: `>` is not a valid word\nalias: could not parse \"b >g\": 1:3: `>` is not a valid word\nNO_SUCH_COMMAND\n\n #IGNORE not supported yet"},
+		{"shopt -s expand_aliases; alias a='echo ' b='a b -c'\nb", "b -c\n"},
+		{"shopt -s expand_aliases; alias a='eval ' b='a echo; echo x'\nb; a b", "\nx\n\nx\n"},
+		{"shopt -s expand_aliases; alias a='echo 1; echo 2' b='a >f'\nb; >>f; cat f", "1\n2\n"},
+		{"shopt -s expand_aliases; alias a='echo 1; echo 2' b='>f a'\nb; >>f; cat f", "2\n1\n"},
+		{"shopt -s expand_aliases; alias a='echo x >&2' b='a 2>/dev/null'\nb", "x\n"},
+		{"shopt -s expand_aliases; alias a='echo x' b='a >f' c='b >g'\nc; >>f; >>g; cat f; echo; cat g", "\nx\n"},
 
-		{"shopt -s expand_aliases; alias a=b b='false; true'\n! a; echo $?", "alias: could not parse \"false; true\": 1:6: `;` is not a valid word\nNO_SUCH_COMMAND\n0\n #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='echo x; b' b='y=1; true'\na & wait; echo $y", "alias: could not parse \"echo x; b\": 1:7: `;` is not a valid word\nalias: could not parse \"y=1; true\": 1:4: `;` is not a valid word\nNO_SUCH_COMMAND\n\n #IGNORE not supported yet"},
+		{"shopt -s expand_aliases; alias a=b b='false; true'\n! a; echo $?", "0\n"},
+		{"shopt -s expand_aliases; alias a='echo x; b' b='y=1; true'\na & wait; echo $y", "x\n1\n"},
 
 		// The nodes from an alias behave like any others.
-		{"shopt -s expand_aliases; alias a='x[1]=5; echo $((x[1] + 1))'\na", "alias: could not parse \"x[1]=5; echo $((x[1] + 1))\": 1:7: `;` is not a valid word\nNO_SUCH_COMMAND\nexit status 1 #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='declare -a'; i[1]=2\na x[i[1]]=y; echo ${!x[@]}", "declare: `x[i[1]]=y': not a valid identifier\n\n #IGNORE not supported yet"},
+		{"shopt -s expand_aliases; alias a='x[1]=5; echo $((x[1] + 1))'\na", "6\n"},
+		{"shopt -s expand_aliases; alias a='declare -a'; i[1]=2\na x[i[1]]=y; echo ${!x[@]}", "2\n"},
 		{"shopt -s expand_aliases; alias a=export b=let\n>f a x=1; >g b y=2; echo $x $y; cat f g", "1 2\n"},
 		{"shopt -s expand_aliases; alias sleep='sleep 0.01'\nsleep & wait %sleep; echo $?", "0\n"},
-		{"shopt -s expand_aliases; alias a='f() { b; }'\na\nb() { echo func; }\nalias b='echo alias'\nf", "alias: could not parse \"f() { b; }\": 1:2: `(` is not a valid word\nNO_SUCH_COMMAND\nNO_SUCH_COMMAND\nexit status 1 #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a=export b='echo 1; echo 2'\na x=$(b >f); echo $x; cat f", "alias: could not parse \"echo 1; echo 2\": 1:7: `;` is not a valid word\n\nNO_SUCH_COMMAND\n #IGNORE not supported yet"},
+		{"shopt -s expand_aliases; alias a='f() { b; }'\na\nb() { echo func; }\nalias b='echo alias'\nf", "func\n"},
+		{"shopt -s expand_aliases; alias a=export b='echo 1; echo 2'\na x=$(b >f); echo $x; cat f", "1\n2\n"},
 		{"shopt -s expand_aliases; alias a='{echo,x}' b='ech[o]'\necho >echo; a; b y", "x\ny\n"},
 
 		// Bash expands aliases before parsing.
-		{"shopt -s expand_aliases; alias a='echo 1; echo 2'\nfalse && a", "alias: could not parse \"echo 1; echo 2\": 1:7: `;` is not a valid word\nexit status 1 #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='echo 1; echo 2'\na | { read x; echo \"x$x\"; cat; }", "alias: could not parse \"echo 1; echo 2\": 1:7: `;` is not a valid word\nxNO_SUCH_COMMAND\n #IGNORE not supported yet"},
+		{"shopt -s expand_aliases; alias a='echo 1; echo 2'\nfalse && a", "exit status 1 #IGNORE only the first command is part of the list in bash"},
+		{"shopt -s expand_aliases; alias a='echo 1; echo 2'\na | { read x; echo \"x$x\"; cat; }", "x1\n2\n #IGNORE only the last command is piped in bash"},
 		{"shopt -s expand_aliases; alias a='echo x'\nf() { a; }; unalias a; a() { echo func; }; f", "func\n #IGNORE expanded once f is declared in bash"},
 		{"shopt -s expand_aliases; alias a='echo x'; a", "x\n #IGNORE only applies from the next line in bash"},
-		{"shopt -s expand_aliases; alias a='if true; then'\na echo x", "alias: could not parse \"if true; then\": 1:8: `;` is not a valid word\nNO_SUCH_COMMAND\nexit status 1 #IGNORE not supported yet"},
-		{"shopt -s expand_aliases; alias a='(' b='echo x'\na; b\nb", "alias: could not parse \"(\": 1:1: `(` is not a valid word\nNO_SUCH_COMMAND\nx\nx\n #IGNORE not supported yet"},
+		{"shopt -s expand_aliases; alias a='if true; then'\na echo x", "alias a: 1:1: `if` statement must end with `fi`\nexit status 2 #JUSTERR"},
+		{"shopt -s expand_aliases; alias a='(' b='echo x'\na; b\nb", "alias a: 1:1: `(` must be followed by a statement list\nx\n #IGNORE bash stops at a syntax error"},
 	}},
 	{"case", []runTest{
 		{
@@ -8254,17 +8254,79 @@ func TestRunnerEnvNoModify(t *testing.T) {
 func TestRunnerASTNoModify(t *testing.T) {
 	t.Parallel()
 
-	file := parse(t, nil, "shopt -s expand_aliases; alias foo=echo\nfoo bar")
+	file := parse(t, nil, "shopt -s expand_aliases; alias foo='echo x; echo' foo2='eval '\n! foo2 foo $(foo $(foo bar)) </dev/null &\nwait; foo bar")
 	printer := syntax.NewPrinter()
 	var sb strings.Builder
 	printer.Print(&sb, file)
 	before := sb.String()
 
-	qt.Assert(t, qt.Equals(runOutput(t, file), "bar\n"))
+	qt.Assert(t, qt.Equals(runOutput(t, file), "x\nx x bar\nx\nbar\n"))
 
 	sb.Reset()
 	printer.Print(&sb, file)
 	qt.Assert(t, qt.Equals(sb.String(), before))
+}
+
+func TestRunnerAliasCommand(t *testing.T) {
+	t.Parallel()
+
+	var b bytes.Buffer
+	r, err := interp.New(interp.Interactive(true), interp.StdIO(nil, &b, &b))
+	qt.Assert(t, qt.IsNil(err))
+	for _, src := range []string{"alias a='echo x; echo'", "a y"} {
+		// Run a bare command rather than a statement.
+		qt.Assert(t, qt.IsNil(r.Run(runCtx(t), parse(t, nil, src).Stmts[0].Cmd)))
+	}
+	qt.Assert(t, qt.Equals(b.String(), "x\ny\n"))
+
+	// Like without an alias, errexit does not apply to the command itself.
+	for _, src := range []string{"set -e", "alias a=false"} {
+		qt.Assert(t, qt.IsNil(r.Run(runCtx(t), parse(t, nil, src).Stmts[0].Cmd)))
+	}
+	qt.Assert(t, qt.ErrorIs(r.Run(runCtx(t), parse(t, nil, "a").Stmts[0].Cmd), error(interp.ExitStatus(1))))
+	qt.Assert(t, qt.IsFalse(r.Exited()))
+
+	for _, src := range []string{"f() { false; echo reached; }", "alias a=f"} {
+		qt.Assert(t, qt.IsNil(r.Run(runCtx(t), parse(t, nil, src).Stmts[0].Cmd)))
+	}
+	b.Reset()
+	qt.Assert(t, qt.ErrorIs(r.Run(runCtx(t), parse(t, nil, "a").Stmts[0].Cmd), error(interp.ExitStatus(1))))
+	qt.Assert(t, qt.IsTrue(r.Exited()))
+	qt.Assert(t, qt.Equals(b.String(), ""))
+
+	// An empty command does nothing.
+	qt.Assert(t, qt.IsNil(r.Run(runCtx(t), &syntax.CallExpr{})))
+}
+
+// checkLimitCtx is cancelled once it is checked a number of times. Unlike a
+// deadline, it does not need a busy js/wasm to run a timer.
+type checkLimitCtx struct {
+	context.Context
+	left *atomic.Int64
+}
+
+func (c checkLimitCtx) Err() error {
+	if c.left.Add(-1) < 0 {
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestRunnerAliasCancel(t *testing.T) {
+	t.Parallel()
+
+	// Each alias doubles the number of statements.
+	var src strings.Builder
+	for i := range 60 {
+		fmt.Fprintf(&src, "alias a%d='a%d; a%d'\n", i, i+1, i+1)
+	}
+	src.WriteString("a0")
+	r, err := interp.New(interp.Interactive(true))
+	qt.Assert(t, qt.IsNil(err))
+	ctx := checkLimitCtx{t.Context(), new(atomic.Int64)}
+	ctx.left.Store(5000)
+	err = r.Run(ctx, parse(t, nil, src.String()))
+	qt.Assert(t, qt.ErrorIs(err, context.Canceled))
 }
 
 func TestReadShouldNotPanicWithNilStdin(t *testing.T) {

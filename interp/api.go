@@ -42,7 +42,6 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -95,7 +94,7 @@ type Runner struct {
 	Vars  map[string]expand.Variable
 	Funcs map[string]*syntax.Stmt
 
-	alias map[string]alias
+	alias map[string]string // the text of each alias by name
 
 	// sharedFuncs and sharedAlias are set when Funcs and alias are shared
 	// with a parent shell; see [Runner.subshell].
@@ -446,16 +445,6 @@ func (r *Runner) lookupBgProc(arg string) *bgProc {
 		}
 	}
 	return nil
-}
-
-type alias struct {
-	src  string // as given to the alias builtin
-	args []*syntax.Word
-}
-
-// blank reports whether the word after the alias is also expanded.
-func (a alias) blank() bool {
-	return strings.HasSuffix(a.src, " ") || strings.HasSuffix(a.src, "\t")
 }
 
 // New creates a new Runner, applying a number of options. If applying any of
@@ -1239,6 +1228,12 @@ func (r *Runner) Run(ctx context.Context, node syntax.Node) error {
 		r.endDiscard()
 	case syntax.Command:
 		n := len(r.holds)
+		if stmts, ok := r.expandAlias(ctx, &syntax.Stmt{Cmd: node}); ok {
+			node = &syntax.Block{Stmts: stmts}
+			if len(stmts) == 1 && len(stmts[0].Redirs) == 0 && !stmts[0].Negated && !stmts[0].Background {
+				node = stmts[0].Cmd // still a bare Command
+			}
+		}
 		r.cmd(ctx, node)
 		r.releaseHolds(n) // a bare Command bypasses stmt
 		r.endDiscard()
