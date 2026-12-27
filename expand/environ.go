@@ -4,7 +4,6 @@
 package expand
 
 import (
-	"cmp"
 	"maps"
 	"runtime"
 	"slices"
@@ -249,16 +248,14 @@ func listEnviron_(caseInsensitive bool, pairs ...string) Environ {
 	pairs = slices.DeleteFunc(slices.Clone(pairs), func(pair string) bool {
 		return strings.IndexByte(pair, '=') <= 0 // no name or no "="
 	})
+	// The last pair for each name wins, but compacting keeps the first.
+	slices.Reverse(pairs)
 	slices.SortStableFunc(pairs, func(a, b string) int {
 		return env.compare(pairName(a), pairName(b))
 	})
-	// The last pair for each name wins, but compacting keeps the first.
-	slices.Reverse(pairs)
-	pairs = slices.CompactFunc(pairs, func(a, b string) bool {
+	env.pairs = slices.CompactFunc(pairs, func(a, b string) bool {
 		return env.compare(pairName(a), pairName(b)) == 0
 	})
-	slices.Reverse(pairs)
-	env.pairs = pairs
 	return env
 }
 
@@ -269,9 +266,9 @@ type listEnviron struct {
 	pairs           []string
 }
 
-// pairName returns the name in a "name=value" string, including the "=".
+// pairName returns the name in a "name=value" string.
 func pairName(pair string) string {
-	return pair[:strings.IndexByte(pair, '=')+1]
+	return pair[:strings.IndexByte(pair, '=')]
 }
 
 func (l listEnviron) compare(a, b string) int {
@@ -285,25 +282,14 @@ func (l listEnviron) compare(a, b string) int {
 }
 
 func (l listEnviron) Get(name string) Variable {
-	eqpos := len(name)
-	endpos := len(name) + 1
 	i, ok := slices.BinarySearchFunc(l.pairs, name, func(pair, name string) int {
-		if len(pair) < endpos {
-			// Too short; see if we are before or after the name.
-			return l.compare(pair, name)
-		}
-		// Compare the name prefix, then the equal character.
-		c := l.compare(pair[:eqpos], name)
-		eq := pair[eqpos]
-		if c == 0 {
-			return cmp.Compare(eq, '=')
-		}
-		return c
+		return l.compare(pairName(pair), name)
 	})
-	if ok {
-		return Variable{Set: true, Exported: true, Kind: String, Str: l.pairs[i][endpos:]}
+	if !ok {
+		return Variable{}
 	}
-	return Variable{}
+	_, value, _ := strings.Cut(l.pairs[i], "=")
+	return Variable{Set: true, Exported: true, Kind: String, Str: value}
 }
 
 func (l listEnviron) Each(fn func(name string, vr Variable) bool) {
