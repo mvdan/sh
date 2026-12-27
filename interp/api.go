@@ -449,20 +449,13 @@ func (r *Runner) lookupBgProc(arg string) *bgProc {
 }
 
 type alias struct {
-	args  []*syntax.Word
-	blank bool
+	src  string // as given to the alias builtin
+	args []*syntax.Word
 }
 
-// String returns the alias value as printed by `alias` and `type`.
-func (a alias) String() string {
-	var sb strings.Builder
-	if len(a.args) > 0 {
-		syntax.NewPrinter().Print(&sb, &syntax.CallExpr{Args: a.args})
-	}
-	if a.blank {
-		sb.WriteByte(' ')
-	}
-	return sb.String()
+// blank reports whether the word after the alias is also expanded.
+func (a alias) blank() bool {
+	return strings.HasSuffix(a.src, " ") || strings.HasSuffix(a.src, "\t")
 }
 
 // New creates a new Runner, applying a number of options. If applying any of

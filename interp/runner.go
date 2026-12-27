@@ -752,7 +752,7 @@ func (r *Runner) cmd(ctx context.Context, cm syntax.Command) {
 				break
 			}
 			args = slices.Concat(args[:i], als.args, args[i+1:])
-			if !als.blank {
+			if !als.blank() {
 				break
 			}
 			i += len(als.args)

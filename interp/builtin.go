@@ -534,7 +534,7 @@ dispatch:
 			if !forcePath && syntax.IsKeyword(arg) {
 				found("keyword", "is a shell keyword")
 			} else if als, ok := r.alias[arg]; ok && !forcePath && r.opts[optExpandAliases] {
-				found("alias", fmt.Sprintf("is aliased to `%s'", als))
+				found("alias", fmt.Sprintf("is aliased to `%s'", als.src))
 			} else if _, ok := r.Funcs[arg]; ok && !forcePath {
 				found("function", "is a function")
 			} else if !forcePath && r.isBuiltin(arg) {
@@ -1001,25 +1001,44 @@ dispatch:
 		r.updateExpandOpts()
 
 	case "alias":
-		show := func(name string, als alias) {
-			r.outf("alias %s='%s'\n", name, als)
+		show := func(name string) {
+			// Like Bash, print a command which can be used as input.
+			dashes := ""
+			if strings.HasPrefix(name, "-") {
+				dashes = "-- "
+			}
+			src := strings.ReplaceAll(r.alias[name].src, "'", `'\''`)
+			r.outf("alias %s%s='%s'\n", dashes, name, src)
 		}
 
-		if len(args) == 0 {
-			for name, als := range r.alias {
-				show(name, als)
+		printAll := false
+		fp := flagParser{remaining: args}
+		for fp.more() {
+			switch flag := fp.flag(); flag {
+			case "-p":
+				printAll = true
+			default:
+				return failf(2, "alias: %s: invalid option\n", flag)
 			}
+		}
+		args := fp.args()
+		if printAll || len(args) == 0 {
+			// Like Bash, -p ignores any arguments.
+			for _, name := range slices.Sorted(maps.Keys(r.alias)) {
+				show(name)
+			}
+			break
 		}
 	argsLoop:
 		for _, arg := range args {
 			name, src, ok := strings.Cut(arg, "=")
 			if !ok {
-				als, ok := r.alias[name]
-				if !ok {
-					r.errf("alias: %q not found\n", name)
+				if _, ok := r.alias[name]; !ok {
+					// Like Bash, still process the remaining ones.
+					exit = failf(1, "alias: %s: not found\n", name)
 					continue
 				}
-				show(name, als)
+				show(name)
 				continue
 			}
 
@@ -1038,14 +1057,33 @@ dispatch:
 			if r.alias == nil {
 				r.alias = make(map[string]alias)
 			}
-			r.alias[name] = alias{
-				args:  words,
-				blank: strings.TrimRight(src, " \t") != src,
-			}
+			r.alias[name] = alias{src: src, args: words}
 		}
 	case "unalias":
+		all := false
+		fp := flagParser{remaining: args}
+		for fp.more() {
+			switch flag := fp.flag(); flag {
+			case "-a":
+				all = true
+			default:
+				return failf(2, "unalias: %s: invalid option\n", flag)
+			}
+		}
+		if all {
+			r.alias, r.sharedAlias = nil, false
+			break
+		}
+		args := fp.args()
+		if len(args) == 0 {
+			return failf(2, "unalias: usage: %s\n", helpTable["unalias"].synopsis)
+		}
 		r.unshareAlias()
 		for _, name := range args {
+			if _, ok := r.alias[name]; !ok {
+				exit = failf(1, "unalias: %s: not found\n", name)
+				continue
+			}
 			delete(r.alias, name)
 		}
 
