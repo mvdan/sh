@@ -3504,6 +3504,29 @@ var fileTestsArithmetic = []fileTestCase{
 		langFile(litStmt("let", "i++"), LangPOSIX),
 	),
 	fileTest(
+		[]string{`let $1=$1+1`},
+		langFile(letClause(binArithm(Assgn,
+			word(litParamExp("1")),
+			binArithm(Add, word(litParamExp("1")), litWord("1")),
+		)), LangBash|LangMirBSDKorn|LangZsh),
+		langFile(call(litWord("let"), word(litParamExp("1"), lit("="), litParamExp("1"), lit("+1"))), LangPOSIX),
+	),
+	fileTest(
+		[]string{`let ${1}=${1}+1`},
+		langFile(letClause(binArithm(Assgn,
+			word(&ParamExp{Param: lit("1")}),
+			binArithm(Add, word(&ParamExp{Param: lit("1")}), litWord("1")),
+		)), LangBash|LangMirBSDKorn|LangZsh),
+		langFile(call(litWord("let"), word(&ParamExp{Param: lit("1")}, lit("="), &ParamExp{Param: lit("1")}, lit("+1"))), LangPOSIX),
+	),
+	fileTest(
+		[]string{`let $1++`},
+		langFile(letClause(
+			&UnaryArithm{Op: Inc, Post: true, X: word(litParamExp("1"))},
+		), LangBash|LangMirBSDKorn|LangZsh),
+		langFile(call(litWord("let"), word(litParamExp("1"), lit("++"))), LangPOSIX),
+	),
+	fileTest(
 		[]string{`let a++ b++ c +d`},
 		langFile(letClause(
 			&UnaryArithm{Op: Inc, Post: true, X: litWord("a")},
@@ -3925,9 +3948,10 @@ var fileTestsArithmetic = []fileTestCase{
 	),
 	fileTest(
 		[]string{"let $0++"},
-		langErr("1:7: `++` must follow a name", LangBash|LangMirBSDKorn|LangZsh),
+		langFile(letClause(
+			&UnaryArithm{Op: Inc, Post: true, X: word(litParamExp("0"))},
+		), LangBash|LangMirBSDKorn|LangZsh),
 		langFile(call(litWord("let"), word(litParamExp("0"), lit("++"))), LangPOSIX),
-		flipConfirm(LangBash|LangMirBSDKorn|LangZsh, "`$0` expands to a name at run time"),
 	),
 	fileTest(
 		[]string{"let --(a)"},

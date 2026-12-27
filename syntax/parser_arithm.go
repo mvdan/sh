@@ -22,7 +22,7 @@ func (p *Parser) arithmExprAssign(compact bool) ArithmExpr {
 		if compact && p.spaced {
 			return value
 		}
-		if !isArithName(value) {
+		if !p.isArithAssignTarget(value) {
 			p.posErr(p.pos, "%#q must follow a name", p.tok)
 		}
 		pos := p.pos
@@ -191,7 +191,7 @@ func (p *Parser) arithmExprValue(compact bool) ArithmExpr {
 	// we want real nil, not (*Word)(nil) as that
 	// sets the type to non-nil and then x != nil
 	if p.tok == addAdd || p.tok == subSub {
-		if !isArithName(x) {
+		if !p.isArithAssignTarget(x) {
 			p.curErr("%#q must follow a name", p.tok)
 		}
 		u := &UnaryArithm{
@@ -311,6 +311,30 @@ func (p *Parser) arithmExprOperand(compact bool, level int) ArithmExpr {
 		return p.arithmExprPower(compact)
 	}
 	return p.arithmExprBinary(compact, level+1)
+}
+
+// isArithAssignTarget reports whether left can be assigned to in an
+// arithmetic expression, as in "x=1" or "x++".
+func (p *Parser) isArithAssignTarget(left ArithmExpr) bool {
+	if isArithName(left) {
+		return true
+	}
+	if p.quote != arithmExprLet {
+		return false
+	}
+	// The arguments to let are words which are expanded before the
+	// arithmetic is evaluated, so an expansion can supply the name
+	// being assigned to, as in "let $1=$1+1".
+	w, ok := left.(*Word)
+	if !ok {
+		return false
+	}
+	for _, part := range w.Parts {
+		if _, isLit := part.(*Lit); !isLit {
+			return true
+		}
+	}
+	return false
 }
 
 func isArithName(left ArithmExpr) bool {
