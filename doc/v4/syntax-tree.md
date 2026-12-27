@@ -711,7 +711,9 @@ type BadSubst struct { // a WordPart
 - **Here-document delimiters.** A delimiter is literal text even where it
   looks like an expansion, as in `cat <<$x` or `cat <<${x:-a b}`, which
   Bash accepts and v3 rejects. Keep `Word` able to hold such a delimiter
-  as literal parts, so that accepting it needs no node changes.
+  as literal parts, so that accepting it needs no node changes. The same
+  goes for `cat <<$'a\tb'`, which every shell ends at a line with a tab,
+  and which v3 rejects rather than decode.
 
 ### `TryClause`
 

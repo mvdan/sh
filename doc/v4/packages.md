@@ -15,7 +15,7 @@ replaces the functions of `expand`.
 | Constants such as `LangBash` and `LangZsh`. | `Bash`, `POSIX`, `MirBSDKorn`, `Bats`, and `Zsh`. |
 | An `int`, although it is used as a bitset internally. | An unsigned bitset, `uint32`. |
 | The zero value is an alias for Bash, with a `langBashLegacy` special case. | The zero value is unset, and the special case is gone. |
-| `LangAuto`, which is not a dialect: the `Variant` option panics on it, and only `shfmt` uses it. | Removed. `shfmt` keeps accepting `auto` via its own flag type. |
+| `LangAuto`, which is not a dialect: the `Variant` option panics on it, and only `shfmt` uses it. | Removed. `shfmt` keeps accepting `auto`, as a flag and as an EditorConfig property, via its own type. |
 | An invalid dialect is a panic when building the options. | The parser reports it as an error. |
 | `LangError`, whose `Langs` is a slice, and its `LangUsed`. | `DialectError`, whose `Dialects` is a single bitset, and its `Used`. |
 | `IsKeyword` only knows about POSIX and Bash. | It takes a dialect, which folds in the internal `isKeyword`, and `Keywords` yields the same words. |

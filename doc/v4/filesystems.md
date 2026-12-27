@@ -358,7 +358,9 @@ whose `go.mod` requires Go 1.26.8:
   [confirmed before the first alpha](../plan-v4.md#to-confirm-with-users-first).
 - **[Known limitations](#known-limitations):** where programs are looked
   up with a confined or virtual filesystem: on the OS, or nowhere, so that
-  such a `Runner` runs no programs unless a middleware does.
+  such a `Runner` runs no programs unless a middleware does. v3 already
+  has the mismatch: `command -v` finds a program via the `StatHandler`,
+  which `DefaultExecHandler` then starts from the OS (#1503).
 - **[Known limitations](#known-limitations):** how the exported `LookPath`,
   which takes no filesystem in v3, is given one: as a parameter, or by
   becoming a method of `HandlerContext`.

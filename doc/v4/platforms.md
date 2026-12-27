@@ -117,6 +117,11 @@ without an OS better than v3's handlers do.
   whether go-task accepts the path model and case-sensitive variables,
   which is
   [confirmed before the first alpha](../plan-v4.md#to-confirm-with-users-first).
+- **[One path model](#one-path-model):** how `PATH` is searched on Windows.
+  A colon cannot separate its elements, as `C:/foo` holds one. For a
+  virtual filesystem with Unix paths, v3 splits on colons and checks the
+  executable bits rather than `PATHEXT` (#1503), which relies on the
+  detection that goes away.
 - **[Platforms without processes](#platforms-without-processes):** whether
   a hook which runs between commands is part of v4.0. It would let a host
   return to its event loop within a loop which runs no commands, such as

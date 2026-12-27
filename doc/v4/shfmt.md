@@ -138,8 +138,7 @@ flag changes.
   reformat code which v3 leaves alone:
   - not printing a multi-line command inline (#720);
   - aligning single-line `case` items (#693), which covers the main
-    remaining use of `KeepPadding`;
-  - removing a needless backslash and newline before `;` (#959).
+    remaining use of `KeepPadding`.
 - **[Flags](#shfmt-flags-and-editorconfig):** whether `--detect=exec` and
   `--detect=all` also read the shebangs of hidden files, which v3 skips.
 - **[Flags](#shfmt-flags-and-editorconfig):** whether to prefix our

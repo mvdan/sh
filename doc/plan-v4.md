@@ -1,10 +1,11 @@
 # Plan for v4
 
 This is the plan for the breaking changes we want to make in the next major
-version of `mvdan.cc/sh`, and for how to get there. It collects the open
-issues titled `v4:`, the ideas left in other issues, and the `Deprecated:`
-symbols accumulated since v3.0.0 (December 2019), together with changes
-which make sense now that the module requires Go 1.26.
+version of `mvdan.cc/sh`, and for how to get there. It collects the issues
+titled `v4:`, most of which are now closed in its favor, the ideas left in
+other issues, and the `Deprecated:` symbols accumulated since v3.0.0
+(December 2019), together with changes which make sense now that the
+module requires Go 1.26.
 
 The v3 API is frozen. Everything here is a proposal to discuss, not a
 commitment.
@@ -116,8 +117,8 @@ headline.
 - **Don't use new language features for their own sake.** Iterators earn
   their place because they replace worse designs. Generics mostly do not:
   the AST is an interface hierarchy and stays one, and internally they serve
-  small helpers in the lexer, which is about the right scale. Do not add
-  generic option or node types.
+  small helpers, such as those shared by the operator types, which is about
+  the right scale. Do not add generic option or node types.
 - **Room for additions.** The features wanted by open issues fit the new
   API without another break; see [Not in v4](v4/not-in-v4.md#not-in-v4).
 
