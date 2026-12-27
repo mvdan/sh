@@ -119,13 +119,9 @@ coproc foo
 		parser := syntax.NewParser(syntax.Variant(test.lang), syntax.KeepComments(true))
 		file, err := parser.Parse(strings.NewReader(test.src), "")
 		qt.Assert(t, qt.IsNil(err))
-		syntax.Walk(file, func(node syntax.Node) bool {
-			if node == nil {
-				return false
-			}
+		for node := range syntax.Preorder(file) {
 			roundtrip(node)
-			return true
-		})
+		}
 	}
 
 	// The parser never produces a BraceExp, so cover it on its own.

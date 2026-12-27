@@ -8029,15 +8029,14 @@ func TestRunnerLoopsWithoutPositions(t *testing.T) {
 
 	// Programs built by hand may not set the positions of `do` and `done`.
 	file := parse(t, nil, "for i in a b; do echo $i; done; while true; do echo c; break; done")
-	syntax.Walk(file, func(node syntax.Node) bool {
+	for node := range syntax.Preorder(file) {
 		switch node := node.(type) {
 		case *syntax.ForClause:
 			node.DoPos, node.DonePos = syntax.Pos{}, syntax.Pos{}
 		case *syntax.WhileClause:
 			node.DoPos, node.DonePos = syntax.Pos{}, syntax.Pos{}
 		}
-		return true
-	})
+	}
 	qt.Assert(t, qt.Equals(runOutput(t, file), "a\nb\nc\n"))
 }
 

@@ -6,7 +6,6 @@ package shell_test
 import (
 	"io/fs"
 	"os"
-	"path/filepath"
 	"testing"
 	"testing/fstest"
 
@@ -16,18 +15,12 @@ import (
 
 func TestGlob(t *testing.T) {
 	t.Parallel()
-	files := []string{
-		"a.go", "b.go", ".hidden.go", "with space.txt",
-		"sub/c.go", "sub/deep/d.go", "sub/.dot/e.go",
+	mapFS := fstest.MapFS{
+		"a.go": {}, "b.go": {}, ".hidden.go": {}, "with space.txt": {},
+		"sub/c.go": {}, "sub/deep/d.go": {}, "sub/.dot/e.go": {},
 	}
 	dir := t.TempDir()
-	mapFS := fstest.MapFS{}
-	for _, name := range files {
-		path := filepath.Join(dir, filepath.FromSlash(name))
-		qt.Assert(t, qt.IsNil(os.MkdirAll(filepath.Dir(path), 0o777)))
-		qt.Assert(t, qt.IsNil(os.WriteFile(path, nil, 0o666)))
-		mapFS[name] = &fstest.MapFile{}
-	}
+	qt.Assert(t, qt.IsNil(os.CopyFS(dir, mapFS)))
 
 	tests := []struct {
 		in   string

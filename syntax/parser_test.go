@@ -906,12 +906,11 @@ func TestPosEdgeCases(t *testing.T) {
 	} {
 		f, err := NewParser().Parse(strings.NewReader(tc.in), "")
 		qt.Assert(t, qt.IsNil(err))
-		Walk(f, func(node Node) bool {
+		for node := range Preorder(f) {
 			if rd, ok := node.(*Redirect); ok {
 				qt.Check(t, qt.Equals(rd.Hdoc.End().String(), tc.end), qt.Commentf("%q", tc.in))
 			}
-			return true
-		})
+		}
 	}
 }
 
@@ -954,12 +953,12 @@ func TestLitEndEscapedNewline(t *testing.T) {
 				qt.Assert(t, qt.IsNil(err))
 				Walk(f, sanityChecker{tb: t, src: tc.in, file: f, lang: tc.lang}.visit)
 				var lit *Lit
-				Walk(f, func(node Node) bool {
+				for node := range Preorder(f) {
 					if l, ok := node.(*Lit); ok && l.Value == tc.lit {
 						lit = l
+						break
 					}
-					return lit == nil
-				})
+				}
 				qt.Assert(t, qt.IsNotNil(lit))
 				qt.Check(t, qt.Equals(lit.End().String(), tc.want))
 				qt.Check(t, qt.Equals(lit.End().Offset(), tc.wantOffs))
@@ -1127,12 +1126,12 @@ func TestNodeEnd(t *testing.T) {
 				f, err := NewParser(Variant(tc.lang), KeepComments(true), RecoverErrors(1)).Parse(r, "")
 				qt.Assert(t, qt.IsNil(err))
 				var found Node
-				Walk(f, func(node Node) bool {
-					if node != nil && found == nil && reflect.TypeOf(node).Elem().Name() == tc.node {
+				for node := range Preorder(f) {
+					if reflect.TypeOf(node).Elem().Name() == tc.node {
 						found = node
+						break
 					}
-					return found == nil
-				})
+				}
 				qt.Assert(t, qt.IsNotNil(found))
 				end := found.End()
 				got := end.String()
@@ -1215,10 +1214,7 @@ func TestParseRecoverErrors(t *testing.T) {
 
 			// Check that walking or printing the syntax tree still appears to work
 			// even when the input source was incomplete.
-			Walk(f, func(node Node) bool {
-				if node == nil {
-					return true
-				}
+			for node := range Preorder(f) {
 				// Each position should either be valid, pointing to an offset within the input,
 				// or invalid, which could be due to the position being recovered.
 				for _, pos := range []Pos{node.Pos(), node.End()} {
@@ -1229,8 +1225,7 @@ func TestParseRecoverErrors(t *testing.T) {
 						qt.Assert(t, qt.Equals(pos.Col(), 0), qt.Commentf("invalid positions have no column"))
 					}
 				}
-				return true
-			})
+			}
 			// Note that we don't particularly care about good formatting here.
 			printer.Print(io.Discard, f)
 		})

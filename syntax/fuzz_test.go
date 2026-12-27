@@ -50,14 +50,13 @@ func FuzzQuote(f *testing.F) {
 		qt.Assert(t, qt.Equals(len(call.Args), 3), qt.Commentf("in: %q, quoted: %s", s, quoted))
 
 		// Also check that the single word only uses literals or quoted strings.
-		Walk(call.Args[2], func(node Node) bool {
+		for node := range Preorder(call.Args[2]) {
 			switch node.(type) {
-			case nil, *Word, *Lit, *SglQuoted, *DblQuoted:
+			case *Word, *Lit, *SglQuoted, *DblQuoted:
 			default:
 				t.Fatalf("unexpected node type: %T", node)
 			}
-			return true
-		})
+		}
 
 		if external.cmd == "yash" && !utf8.ValidString(s) {
 			// yash fails to print a byte like $'\xff' in the C locale,
