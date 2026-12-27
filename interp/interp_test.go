@@ -7241,6 +7241,17 @@ var runTestsWindows = []runTest{
 		"MIXEDCASE_interp_global=replaced\n",
 	},
 	{
+		// No pipe, as a subshell flattens the environment.
+		// TODO: the program should not see the unset variable.
+		"unset MIXEDCASE_interp_global; $ENV_PROG >env; grep -i '^mixedcase_interp' <env",
+		"mixedCase_INTERP_GLOBAL=value\n",
+	},
+	{
+		// TODO: this should only list the inner variable.
+		"Zoo_x=1; f() { local ZOO_x=2; echo ${!Z*}; }; f",
+		"ZOO_x Zoo_x\n",
+	},
+	{
 		// Quoted characters must stay literal, even though a backslash
 		// is also a path separator on Windows.
 		"shopt -s extglob\ntouch a b; p='(a)' l='@(a' r='b)'; echo $l\"|\"$r \"@\"$p \"+\"$p \"!\"$p",
