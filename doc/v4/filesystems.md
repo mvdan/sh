@@ -145,8 +145,7 @@ func (l logOpens) OpenFile(
   streams, like Bash does where the OS lacks those files. It also serves
   `/dev/null` itself, as Windows and virtual filesystems lack one: the
   null device of the OS, which a program can inherit, or one in memory
-  where there is none. v3 does all but the last, so `>/dev/null` fails in
-  a browser.
+  where no program can be started. v3 already does all of this.
 - **In v3 first.** The option needs no breaking change, so it
   [lands in v3](../plan-v4.md#changes-to-land-in-v3) next to the handlers.
   When set, it is used in place of all five, which are deprecated in its

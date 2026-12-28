@@ -178,8 +178,8 @@ Each is described in its design, which says so. Fixes to what v3 does:
 - [keeping any shebang](v4/packages.md#script) when minifying, so that the
   printer no longer imports `fileutil`;
 - [working without processes](v4/platforms.md#platforms-without-processes):
-  pipes and a null device in memory, programs which fail rather than halt
-  the shell, and loops which can be cancelled.
+  pipes whose reads can be cancelled, programs which fail rather than halt
+  the shell, and process substitutions in memory.
 
 Additions, each deprecating what it replaces:
 
@@ -193,6 +193,9 @@ Additions, each deprecating what it replaces:
   handler to fail a command;
 - the option to
   [align continuation backslashes](v4/shfmt.md#printer-options);
+- the option to
+  [wait for the JavaScript event loop](v4/platforms.md#platforms-without-processes)
+  in loops;
 - [`IsValid` methods](v4/node-values.md#values-rather-than-pointers) on
   `*Word` and `*Lit` which report false for nil, shortly before the last v3
   release, so that nil checks can move to them ahead of value fields, if

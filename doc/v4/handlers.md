@@ -200,8 +200,8 @@ program and `f` a function:
 ## Standard input
 
 **Today.** v3 turns standard input into an `*os.File` wherever it can, but
-exposes it to handlers as an `io.Reader`, and has a separate reader type on
-js/wasm. A file is wanted for three reasons:
+exposes it to handlers as an `io.Reader`, and uses any reader directly on
+js/wasm and wasip1. A file is wanted for three reasons:
 
 - a program inherits it, rather than having a goroutine copy input which
   it may never read;

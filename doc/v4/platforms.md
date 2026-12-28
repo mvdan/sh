@@ -76,28 +76,28 @@ busybox-w32 upper-cases every name.
 
 ## Platforms without processes
 
-**Today.** v3 supports js/wasm, and builds for wasip1. What a `Runner`
-does there with an in-memory filesystem behind its file handlers, and no
-filesystem from its host, run under Node:
+**Today.** v3 supports js/wasm and wasip1. What a `Runner` does there with
+an in-memory filesystem behind its file handlers, and no filesystem from
+its host:
 
-| | js/wasm | wasip1 |
-| --- | --- | --- |
-| Redirecting output, globbing, `cd`, `source` | work | work |
-| `$(cmd)`, subshells, background jobs, traps | work | work |
-| Pipelines, here-documents, here-strings | work | fail, as `os.Pipe` does not exist |
-| `read x </f` | works | fails the same way |
-| A `Stdin` option which is not an `*os.File` | works | `New` fails the same way |
-| `>/dev/null` | fails, as the null device is opened from the OS | fails |
-| Process substitution | fails, as there are no FIFOs | fails |
-| A program which is not found | status 127 | status 127 |
-| A program which is found but cannot start | halts `Run` | not tried |
-| Cancelling a handler which watches its context | works | works |
-| Cancelling a blocked `read` | never returns | no input can be set |
-| Cancelling `while true; do :; done` | never stops | never stops |
+| | js/wasm and wasip1 |
+| --- | --- |
+| Redirecting output, globbing, `cd`, `source` | work |
+| `$(cmd)`, subshells, background jobs, traps | work |
+| Pipelines, here-documents, here-strings | work, through `io.Pipe` |
+| `>/dev/null` | works, served from memory |
+| Process substitution | fails, as there are no FIFOs |
+| A program which is not found | status 127 |
+| A program which is found but cannot start | halts `Run` on js/wasm; not tried on wasip1 |
+| Cancelling a handler which watches its context | works |
+| Cancelling a blocked `read` | works if the reader given as `Stdin` has read deadlines |
+| The same with a pipe of the shell's own | never returns |
+| `while true; do :; done` when a deadline passes | stops |
+| The same loop when the host cancels its context | never stops on js/wasm; wasip1 has no such events |
 
-CI only tests js/wasm, and under Node, whose filesystem hides the failure
-with `/dev/null`. A host also has to read its input via `InteractiveSeq`
-in a goroutine behind a pipe, as described in
+CI tests both, js/wasm under Node and wasip1 under wazero, each with a
+real filesystem. A host also has to read its input via `InteractiveSeq` in
+a goroutine behind a pipe, as described in
 [Parsing input as it arrives](line-parser.md#parsing-input-as-it-arrives).
 
 **Change.** An interactive shell in a browser tab or a WASI runtime works
@@ -111,10 +111,8 @@ in Go. The rest:
 
 - **Pipes.** Where `os.Pipe` does not exist, the pipe is one of our own, in
   memory, with a bounded buffer and deadlines, which is what
-  [`Input`](handlers.md#standard-input) needs. Pipelines, here-documents,
-  and input of any kind then work on wasip1, and a blocked `read` can be
-  cancelled on both.
-- **The null device** is served from memory where the OS has none.
+  [`Input`](handlers.md#standard-input) needs. A blocked `read` can then
+  be cancelled.
 - **Programs** cannot be started there.
   [The last exec handler](handlers.md#the-last-exec-handler) fails one with
   status 126 or 127, like any other program which cannot be run, rather
@@ -123,22 +121,22 @@ in Go. The rest:
   nothing but the shell could open a FIFO there.
 - **An in-memory filesystem** comes with the module; see
   [An in-memory filesystem](filesystems.md#an-in-memory-filesystem).
-- **Defaults.** Where the process has no directory or environment, the
-  shell starts in `/` with no variables, rather than `New` failing. The
-  default filesystem stays that of the OS, as Node and a WASI runtime
-  with a directory preopened have one, so a host without one sets `FS`.
+- **Defaults.** The default filesystem stays that of the OS, as Node and
+  a WASI runtime with a directory preopened have one, so a host without
+  one sets `FS`.
 - **Cancellation.** The goroutines share one thread and nothing preempts
-  them, so a loop which never blocks runs alone: a context's deadline
-  does not pass, and no event from the host is delivered. On those
-  platforms the interpreter yields between commands, once it has run for
-  10ms without blocking:
+  them, so a loop which never blocks runs alone. v3 calls
+  `runtime.Gosched()` every 256 commands, which lets a deadline pass. A
+  cancel button's click, or a repaint of the output so far, needs more: a
+  turn of the JavaScript event loop. On js/wasm, an option makes the
+  interpreter wait for one between commands once it has run for 10ms.
 
-  - **`runtime.Gosched()`**, which lets a deadline pass on both platforms,
-    and takes 0.1% of the loop's time or less.
-  - **A task on the JavaScript event loop**, on js/wasm, which is what
-    delivers a cancel button's click and paints the output so far. A
-    timer is the wrong task. The share of a busy loop's time which each
-    way of yielding every 10ms takes:
+  - **It is not the default.** A host may run a script inside a callback
+    from JavaScript, to return its output when the call does. Waiting for
+    the event loop there is a fatal deadlock, which is tested, and nothing
+    tells the interpreter that it runs inside a callback.
+  - **A timer is the wrong way to wait.** The share of a busy loop's time
+    which each way of yielding every 10ms takes:
 
     | | Node 26 | Chromium 159 | Firefox 162 |
     | --- | --- | --- | --- |
@@ -150,9 +148,6 @@ in Go. The rest:
     So it uses `setImmediate` where that exists, and a `MessageChannel`
     elsewhere. Timers are also what a browser slows down in a tab which
     is not shown, which is not tested here.
-
-  A host needs no option for this, and wasip1 has no events to deliver
-  during a call.
 - **Running the shell.** A host calls `Run` in a goroutine. Handlers and
   filesystems may block on a JavaScript promise, even inside a pipeline or
   `$(cmd)`, as a goroutine which blocks does not block the thread. The
@@ -162,20 +157,20 @@ in Go. The rest:
   but a call which itself waits for the host is a fatal deadlock. So a
   reactor needs an exported function which runs the shell until it waits
   for the host.
-- **Tests.** CI gets a wasip1 job, and a js/wasm job on the stub
-  filesystem which a browser gets. A small shell for the browser is kept
-  as an example, built from the `LineParser`, the in-memory filesystem,
-  and a command written in Go, and CI runs a session through it.
+- **Tests.** CI gets a js/wasm job on the stub filesystem which a browser
+  gets, as Node's own hides failures there, as it did with `>/dev/null`.
+  A small shell for the browser is kept as an example, built from the
+  `LineParser`, the in-memory filesystem, and a command written in Go, and
+  CI runs a session through it.
 - **In v3 first.** Only `Input` needs a breaking change, so the pipes, the
-  null device, the programs which fail, the process substitutions, the
-  defaults, and the yielding
+  programs which fail, the process substitutions, and the option
   [land in v3](../plan-v4.md#changes-to-land-in-v3) too.
 
 A terminal of its own, with line editing and job control, stays the
 host's.
 
 **Rejected.** A hook which runs between commands, for the host to return to
-its event loop. The interpreter does that without the host's help.
+its event loop. Given the option, the interpreter does that by itself.
 
 ## Open questions
 
@@ -190,6 +185,15 @@ its event loop. The interpreter does that without the host's help.
   detection that goes away.
 - **[Platforms without processes](#platforms-without-processes):** whether
   a host can declare its input a terminal, for `test -t` and `read -s`.
+- **[Platforms without processes](#platforms-without-processes):** the
+  name of the option which waits for the event loop, and whether v4 turns
+  it on by default, leaving the option to hosts which run a script inside
+  a callback.
+- **[Platforms without processes](#platforms-without-processes):** whether
+  the nesting limits are lower there. Each Go call is a wasm call, and
+  ten thousand levels overflow the call stack of some runtimes, which
+  ends the program: statements in the interpreter under wazero, and
+  arithmetic in the parser under V8. The tests skip those cases.
 - **[Platforms without processes](#platforms-without-processes):** whether
   a `Runner` reports when it waits for its host, with every goroutine
   blocked in a stream, filesystem, or handler which the host supplies. A
