@@ -530,11 +530,12 @@ func Dir(path string) RunnerOption {
 		if path == "" {
 			wd, err := os.Getwd()
 			switch {
-			case err == nil:
+			case err == nil && wd != "":
 				path = wd
-			case runtime.GOOS == "js":
-				// js/wasm has no working directory; virtual
-				// filesystems set Runner.Dir themselves
+			case runtime.GOOS == "js" || runtime.GOOS == "wasip1":
+				// The host may have no working directory, which
+				// wasip1 reports as an empty one; virtual
+				// filesystems set Runner.Dir themselves.
 				path = "/"
 			default:
 				return fmt.Errorf("could not get current dir: %w", err)
@@ -856,9 +857,10 @@ func ProcSubstHandler(f ProcSubstHandlerFunc) RunnerOption {
 // as it has the best chance to support cancellable reads via [os.File.SetReadDeadline],
 // so that cancelling the runner's context can stop a blocked standard input read.
 //
-// On js/wasm, where there are no subprocesses nor OS pipes, any reader is used
-// directly, and read deadlines are not supported: cancelling the runner's
-// context cannot stop a blocked standard input read.
+// On js/wasm and wasip1, where there are no subprocesses nor OS pipes, any
+// reader is used directly. Cancelling the runner's context can only stop
+// a blocked read if the reader supports deadlines via a SetReadDeadline method
+// like that of [os.File].
 func StdIO(in io.Reader, out, err io.Writer) RunnerOption {
 	return func(r *Runner) error {
 		stdin, _err := newStdinFile(in)

@@ -47,6 +47,14 @@ jobs:
     # js/wasm can't run subprocesses, so many tests skip themselves there.
     - if: matrix.os == 'namespace-profile-linux' && matrix.go-version == '1.27.x'
       run: PATH="$PATH:$(go env GOROOT)/lib/wasm" GOOS=js GOARCH=wasm go test ./...
+    # Neither can wasip1, which runs under wazero from the tools module.
+    # The commands are left out, as testscript does not build there.
+    # Use -short, as the expansion limits are slow on a single thread.
+    - if: matrix.os == 'namespace-profile-linux' && matrix.go-version == '1.27.x'
+      run: |
+        go build -modfile=internal/tools/go.mod -o "$RUNNER_TEMP/wazero" github.com/tetratelabs/wazero/cmd/wazero
+        PATH="$PATH:$RUNNER_TEMP:$(go env GOROOT)/lib/wasm" GOWASIRUNTIME=wazero GOOS=wasip1 GOARCH=wasm \
+          go test -short $(go list ./... | grep -v /cmd/)
 
     # Static checks from this point forward. Only run on one Go version and on
     # Linux, since it's the fastest platform, and the tools behave the same.

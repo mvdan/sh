@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"math/bits"
+	"net"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -7289,9 +7290,9 @@ func init() {
 	switch {
 	case runtime.GOOS == "windows":
 		runTests = append(runTests, runTestGroup{"windows", runTestsWindows})
-	case runtime.GOOS == "js":
-		// Neither Unix-y nor Windows: js/wasm has no subprocesses,
-		// and its file modes and syscall errors differ from Unix.
+	case !canExec:
+		// Neither Unix-y nor Windows: js/wasm and wasip1 have no subprocesses,
+		// and their file modes and syscall errors differ from Unix.
 	default: // Unix-y
 		runTests = append(runTests, runTestGroup{"unix", runTestsUnix}, runTestsDefaultExec)
 	}
@@ -7308,8 +7309,8 @@ var skipOnWindows = regexp.MustCompile(`ln -s|<\(`)
 var skipOnMac = regexp.MustCompile(`>\(|<\(`)
 
 // canExec reports whether the platform can run external programs.
-// js/wasm has no subprocesses at all.
-const canExec = runtime.GOOS != "js"
+// js/wasm and wasip1 have no subprocesses at all.
+const canExec = runtime.GOOS != "js" && runtime.GOOS != "wasip1"
 
 // Without subprocesses we can't run the test binary as a helper program,
 // nor any external program, nor create the named pipes used by process
@@ -7387,6 +7388,11 @@ func TestRunnerRun(t *testing.T) {
 		for i, c := range g.cases {
 			t.Run(runTestName(g, i), func(t *testing.T) {
 				skipIfUnsupported(t, c.in)
+				if runtime.GOOS == "wasip1" && strings.Contains(c.want, "deeper than 10000 levels") {
+					// Each Go call is a wasm call, and overflowing the call stack
+					// of a WASI runtime is fatal; wazero's fits fewer levels.
+					t.Skip("deep nesting may overflow the call stack of the WASI runtime")
+				}
 
 				// Parse first, as we reuse a single parser.
 				file := parse(t, p, c.in)
@@ -7717,12 +7723,13 @@ var testBuiltinsMap = map[string]func(interp.HandlerContext, []string) error{
 		if symbolic {
 			args = args[1:]
 		}
-		oldname := absPath(hc.Dir, args[0])
 		newname := absPath(hc.Dir, args[1])
 		if symbolic {
-			return os.Symlink(oldname, newname)
+			// Like ln, keep the target as written. WASI also refuses
+			// to create a link with an absolute target.
+			return os.Symlink(args[0], newname)
 		}
-		return os.Link(oldname, newname)
+		return os.Link(absPath(hc.Dir, args[0]), newname)
 	},
 	"touch": func(hc interp.HandlerContext, args []string) error {
 		newTime := time.Now()
@@ -8013,6 +8020,27 @@ func TestRunnerContext(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestCancelBlockedReader checks that a blocked read can be cancelled
+// when the standard input is not a file but supports read deadlines.
+func TestCancelBlockedReader(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the reader is copied to an OS pipe, which has no read deadlines on Windows")
+	}
+	t.Parallel()
+
+	conn, other := net.Pipe()
+	defer conn.Close()
+	defer other.Close()
+	file := parse(t, nil, "read x")
+	r, err := interp.New(interp.StdIO(conn, nil, nil))
+	qt.Assert(t, qt.IsNil(err))
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	// Run returning at all means that the read was cancelled.
+	qt.Assert(t, qt.ErrorMatches(r.Run(ctx, file), "exit status 1"))
+	qt.Assert(t, qt.ErrorIs(ctx.Err(), context.DeadlineExceeded))
 }
 
 func TestRunnerAltNodes(t *testing.T) {

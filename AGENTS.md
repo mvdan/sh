@@ -20,6 +20,7 @@ REQUIRE_SHELLS=1 go test ./...         # fail rather than skip when external she
 GOOS=windows go test ./interp          # runs under Wine; always do this after changing interp
 GOARCH=386 go test ./...               # 32-bit
 GOOS=js GOARCH=wasm go test ./...      # needs $(go env GOROOT)/lib/wasm in PATH; no subprocesses
+GOOS=wasip1 GOARCH=wasm go test -short ./interp  # as above, plus GOWASIRUNTIME=wazero and wazero from internal/tools in PATH
 gofmt -s -l . && go vet ./...          # enforced by CI
 go test -fuzz=FuzzParsePrint ./syntax  # after parser or printer changes
 go generate ./...                      # after modifying types with stringer directives, or syntax/typedjson/schema.cue
@@ -74,7 +75,7 @@ divergences which are not worth implementing.
 
 - Table-driven tests with `t.Parallel()` are the norm; assertions use `github.com/go-quicktest/qt`.
 - Real shells are the oracle. `TestRunnerRunConfirm` runs every `runTests` case in `interp/interp_test.go` through bash, so `want` must match bash's output, minus the `bash: line N: ` prefix of its errors; mark known divergences at the end of `want` with ` #JUSTERR` when only the error messages differ, ` #IGNORE reason` when the output differs, or ` #SKIP reason` when running the case in bash is unsafe, slow, or environment-dependent. A stale marker fails the test. It feeds each case to bash on stdin from an empty directory, so `printf '%s\n' "$src" | bash` reproduces it, unlike `bash -c`. The goal is Bash's behavior, not its exact output where the details don't matter: quoting in `${var@Q}`, `${var@A}`, or `declare -p` only needs to be valid shell input which recreates the value, so mark such differences with `#IGNORE` rather than replicating Bash's quoting. The syntax tests confirm parses against the latest releases of each shell: bash 5.3, yash 2.61 with `--posix`, mksh R59c, and zsh 5.9.2; other versions skip, so use the Alpine command above to run them all. Missing shells skip silently unless `REQUIRE_SHELLS=1`. Before changing behavior in `interp`, `expand`, or `pattern`, run the snippet in the real shell.
-- `runTests` groups its cases by feature, naming their subtests like `TestRunnerRun/printf/#03`, so that `-run` can select a group. Platform-specific cases go in `runTestsUnix`, `runTestsWindows`, and `runTests64bit`; `skipIfUnsupported` skips by regex on Windows, macOS, and js/wasm. Platform-specific files use build tags such as `unix`, `!windows`, and `windows`.
+- `runTests` groups its cases by feature, naming their subtests like `TestRunnerRun/printf/#03`, so that `-run` can select a group. Platform-specific cases go in `runTestsUnix`, `runTestsWindows`, and `runTests64bit`; `skipIfUnsupported` skips by regex on Windows, macOS, js/wasm, and wasip1. Platform-specific files use build tags such as `unix`, `!windows`, and `windows`.
 - Large tables are Go source: `interp/interp_test.go`, `syntax/filetests_test.go`, `syntax/printer_test.go`. `cmd/shfmt` and `cmd/gosh` use testscript txtar files under `testdata/script`; the `-u` test flag regenerates expected output.
 - Fuzz targets: `FuzzParsePrint` and `FuzzQuote` in `syntax`, with corpora in `syntax/testdata/fuzz`, and `FuzzDecode` in `syntax/typedjson`.
 - `syntax.DebugPrint(os.Stdout, node)` prints the full AST for debugging.

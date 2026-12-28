@@ -1,7 +1,7 @@
 // Copyright (c) 2017, Daniel Martí <mvdan@mvdan.cc>
 // See LICENSE for licensing information
 
-//go:build !js
+//go:build !js && !wasip1
 
 package interp
 
@@ -12,8 +12,8 @@ import (
 	"golang.org/x/term"
 )
 
-// stdinFile is the runner's standard input. Outside of js/wasm it is
-// always an [*os.File]: the only type that subprocesses can inherit,
+// stdinFile is the runner's standard input. Where there are processes
+// it is always an [*os.File]: the only type that subprocesses can inherit,
 // and one supporting cancellable reads via [os.File.SetReadDeadline].
 type stdinFile = *os.File
 

@@ -2,7 +2,10 @@ module mvdan.cc/sh/internal/tools
 
 go 1.26.0
 
-tool cuelang.org/go/cmd/cue
+tool (
+	cuelang.org/go/cmd/cue
+	github.com/tetratelabs/wazero/cmd/wazero
+)
 
 require (
 	cuelabs.dev/go/oci/ociregistry v0.0.0-20261026160121-545c0455168d // indirect

@@ -214,7 +214,7 @@ dispatch:
 	case "enable":
 		return r.runEnable(args)
 	case "times":
-		// js/wasm has no per-process CPU accounting at all, so report zeros
+		// Some platforms have no per-process CPU accounting, so report zeros
 		// in bash's format — shell user/sys, then children user/sys — rather
 		// than fail.
 		// TODO: report real times on platforms that can, via os/exec's
@@ -1261,9 +1261,15 @@ func (r *Runner) readLine(ctx context.Context, raw bool, delim, nchars int) ([]b
 	esc := false
 	charStart := 0 // where the character being read starts in line
 
+	setDeadline := func(t time.Time) {
+		// Only missing for some readers on platforms without subprocesses.
+		if d, ok := io.Reader(r.stdin).(interface{ SetReadDeadline(time.Time) error }); ok {
+			d.SetReadDeadline(t)
+		}
+	}
 	stopc := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
-		r.stdin.SetReadDeadline(time.Now())
+		setDeadline(time.Now())
 		close(stopc)
 	})
 	defer func() {
@@ -1271,7 +1277,7 @@ func (r *Runner) readLine(ctx context.Context, raw bool, delim, nchars int) ([]b
 			// The AfterFunc was started.
 			// Wait for it to complete, and reset the file's deadline.
 			<-stopc
-			r.stdin.SetReadDeadline(time.Time{})
+			setDeadline(time.Time{})
 		}
 	}()
 	for {
