@@ -45,6 +45,18 @@ func newStdinFile(r io.Reader) (stdinFile, error) {
 	}
 }
 
+// openDevNull opens the null device of the OS, which is NUL on Windows,
+// so that subprocesses can inherit it.
+func openDevNull(flag int) (io.ReadWriteCloser, error) {
+	// Truncating NUL fails under Wine, which reports it as existing with O_CREATE,
+	// and on Windows without O_CREATE; see https://go.dev/issue/71752.
+	f, err := os.OpenFile(os.DevNull, flag&^os.O_TRUNC, 0)
+	if err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
 // stdinTerminal returns the file descriptor of the shell's stdin
 // if it is a terminal.
 // Note that we only call [os.File.Fd] on character devices,

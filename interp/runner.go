@@ -1970,17 +1970,6 @@ func (r *Runner) open(ctx context.Context, path string, flags int, mode os.FileM
 	return nil, err
 }
 
-// openDevNull opens the null device, which is NUL on Windows.
-func openDevNull(flag int) (io.ReadWriteCloser, error) {
-	// Truncating NUL fails under Wine, which reports it as existing with O_CREATE,
-	// and on Windows without O_CREATE; see https://go.dev/issue/71752.
-	f, err := os.OpenFile(os.DevNull, flag&^os.O_TRUNC, 0)
-	if err != nil {
-		return nil, err
-	}
-	return f, nil
-}
-
 // readNopCloser reads from the shell's stdin, which it must not close.
 type readNopCloser struct{ io.Reader }
 
