@@ -3569,6 +3569,11 @@ var runTests = []runTestGroup{
 			"r\nw\nx\n",
 		},
 		{
+			// A symlink has the permissions of its target.
+			"mkdir d; ln -s d ld; [ -x ld ] && echo x; >f; ln -s f lf; [ -x lf ] || echo not",
+			"x\nnot\n",
+		},
+		{
 			"test -? a",
 			"1:1: -?: unary operator expected\nexit status 2 #JUSTERR",
 		},

@@ -16,12 +16,10 @@ func mkfifo(path string, mode uint32) error {
 	return fmt.Errorf("unsupported")
 }
 
-// defaultAccess attempts to emulate access(2) on Windows.
-// Windows seems to have a different system of permissions than Unix,
-// so for now just rely on what [io/fs.FileInfo] gives us
-// via the stat handler.
+// defaultAccess attempts to emulate access(2) outside Unix,
+// relying on what [io/fs.FileInfo] gives us via the stat handler.
 func defaultAccess(ctx context.Context, path string, mode AccessMode) error {
-	info, err := HandlerCtx(ctx).runner.statHandler(ctx, path, false)
+	info, err := HandlerCtx(ctx).runner.statHandler(ctx, path, true)
 	if err != nil {
 		return err
 	}
