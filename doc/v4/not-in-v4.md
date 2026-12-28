@@ -10,7 +10,6 @@ in place, so they can follow in a later release. Each fits as an addition:
 | Parsing without building a tree (#621) | a new method |
 | A mode where the shell owns its process, so that `exec` replaces it and traps catch its signals (#171) | an options field |
 | Setting a variable or the directory from a handler | methods on `HandlerContext` |
-| A filesystem bound to a context | an optional method which returns one |
 | Bash's `-i`, `-l`, and `-u` attributes, which v3 does not implement | new `Variable` fields, as the interpreter computes the whole variable |
 | Reporting arithmetic which does not parse | a strict `shfmt` flag |
 | A counterpart of the `LineParser` for `Words`, fed its input rather than reading it, which nobody has asked for | a new API next to it |

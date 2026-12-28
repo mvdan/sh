@@ -144,8 +144,8 @@ for _, stmt := range file.Stmts {
 In v4:
 
 ```go
-for i := range script.List {
-	for _, cmd := range script.List[i].Cmds {
+for i := range file.List {
+	for _, cmd := range file.List[i].Cmds {
 		switch cmd := cmd.(type) {
 		case *syntax.SimpleCmd:
 			// Sees both commands of "a && b".
@@ -322,7 +322,7 @@ For four nodes, an enumeration is the whole change:
 
 | Node | v3 | v4 enumeration |
 | --- | --- | --- |
-| `ArithmExp` | `Bracket` | whether it is the deprecated `$[ ]` |
+| `ArithmExp` | `Bracket`, `Unsigned` | its form: `$(( ))`, the deprecated `$[ ]`, or mksh's unsigned `$((# ))` |
 | `CaseClause` | `Braces` | the form of its body, as in [`Body`](#body), for the brace form `case a { a) echo ca ;; }` of mksh and Zsh |
 | `CmdSubst` | `Backquotes`, `TempFile`, `ReplyVar` | its form, naming the latter two after what they mean rather than how mksh implements them |
 | `WhileClause` | `Until` | its keyword, `while` or `until` |
@@ -471,24 +471,6 @@ whose `Lit` is a `ValidName`, as v3's parser does to name a naked assignment.
   assignment has to rule that case out.
 - **A type for a plain name**, as in `declare foo`. Shells do not tell it from
   `declare "foo"`.
-
-### `File`
-
-**Today.** A tree does not record the dialect it was parsed with, so a
-reader of `typedjson` output has nowhere to find it. Without `-ln`,
-`shfmt --from-json` detects a dialect from the JSON text, which never
-matches, so it falls back to Bash. That matters in v4, where the printer
-and readers of the JSON run
-[the second layer](two-layer-parsing.md#the-second-layer), which depends on
-the dialect.
-
-**Change.** `Script` gets a `Dialect` field, which `Parse` sets, like Go's
-`ast.File.GoVersion` and ESTree's `sourceType`. The printer uses the
-dialect of its options when set, and that of the script otherwise.
-`typedjson` encodes it as text like any enumeration, and leaves it out when
-unset, as a decoded tree then parses as Bash. A tree with another root,
-such as the words from `Parser.Words`, records none, as its caller chose
-the dialect.
 
 ### `ForClause`, `ArithmFor`
 
@@ -639,11 +621,11 @@ type WordOp struct {
 // Substr is a substring expansion like ${a:offset:length}.
 type Substr struct {
 	OpPos  Pos
-	Offset Word // if any; ${a::length} has none, which means 0
+	Offset ArithmExpr // if any; ${a::length} has none, which means 0
 
-	// Length is unset for ${a:offset}, which reaches the end of the value.
+	// Length is nil for ${a:offset}, which reaches the end of the value.
 	// In ${a:offset:}, where it means 0, it is a word with an empty literal.
-	Length Word
+	Length ArithmExpr
 
 	Modifiers []Lit // ${a:offset:length:u} with [Zsh]
 }
@@ -757,7 +739,7 @@ overlap the next element of a pipeline.
 - `Redirect.End` is the end of the delimiter word.
 - The body word ends at its last newline.
 - `ClosePos` gives the closing word.
-- Only `Script.End` covers a here-document at the end of the input.
+- Only `File.End` covers a here-document at the end of the input.
 
 ## Names in shell terms
 
@@ -771,7 +753,6 @@ Bash's own source. Keep names short.
 
 | v3 | v4 | Term from |
 | --- | --- | --- |
-| `File` | `Script` | "shell script"; POSIX calls it a `program` |
 | `CallExpr` | `SimpleCmd` | POSIX "simple command" |
 | `FuncDecl` | `FuncDef` | POSIX "function definition"; Bash's `FUNCTION_DEF` |
 | `Block` | `BraceGroup` | POSIX `brace_group` |
@@ -786,12 +767,15 @@ Bash's own source. Keep names short.
 The other names are already shell terms in a short form, and stay:
 
 - node names such as `Lit`, `ParamExp`, and `IfClause`;
+- `File`, which POSIX calls a `program`. `Script` would read like the
+  [`script`](packages.md#script) package, which a variable named after
+  the node would shadow;
 - the `Command` interface, after POSIX's "A command is one of the
   following";
 - most field names and operator constants. The few which change are in
   [Renames and removals](../migrate-v4.md#renames-and-removals);
-- the arithmetic expression nodes, as they move to
-  [the second layer](two-layer-parsing.md#the-second-layer).
+- the arithmetic expression nodes, next to the new `RawArithm` and
+  `VarArithm` of [two-layer parsing](two-layer-parsing.md#the-first-layer).
 
 ## Appendix: tree depth
 

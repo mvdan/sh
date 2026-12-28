@@ -7,6 +7,11 @@ method, like `Pos`. This affects any code which walks, builds, or rewrites
 a tree: about half of all nodes stop being heap objects of their own, and
 the types say which children can be nil.
 
+Whether to make this change is undecided, as it is the one design which
+rests on performance without a measured result; see
+[Open questions](#open-questions). The drafts in the other designs are
+written with values, and read with pointers if it does not go ahead.
+
 **Today.** v3 holds every child node through a pointer, like `go/ast`:
 `CaseClause.Word` is a `*Word`, and `CallExpr.Args` a `[]*Word`. This has
 two costs:
@@ -27,11 +32,11 @@ two costs:
 | an element of a list | a value; a list is never missing, only empty, like `[]Comment` in v3 | `[]Word`, `[]AndOr`, `[]Assign`, `[]Redirect`, `[]CaseItem`, `[]ArrayElem`, `[]IfBranch`, `[]Lit` |
 | behind an interface | a pointer, as in v3, as only pointer types implement one; a literal in `Word.Parts` is a `*Lit`, each command is allocated on its own, and type switches read as they do today | `Command`, `WordPart`, `TestExpr`, `ArithmExpr`, `DeclArg`, `ParamOp`, `Node` |
 
-- **The words of
-  [two-layer parsing](two-layer-parsing.md#parsing-expansions-in-two-layers)**
-  whose contents can be empty are `Word` fields which may be missing too.
-  Where an empty word and a missing one differ, as in `${a:1:}` and
-  `${a:1}`, the empty one is valid and holds an empty literal.
+- **An arithmetic expression** which may be empty is an interface field,
+  nil when it is, as in `$(( ))`; see
+  [two-layer parsing](two-layer-parsing.md#the-first-layer). Where an empty
+  one and a missing one differ, as in `${a:1:}` and `${a:1}`, the empty one
+  is a `Word` holding an empty literal.
 - **A child which is exactly one of several nodes** is an interface whose
   docs list them, such as `DeclArg`. Parts which are optional or can be
   combined are fields.
@@ -41,8 +46,8 @@ two costs:
   is v3's rule too. A pointer field also says so by its type, so the docs
   and `schema.cue` are the only guide for `Pos`, `Word`, `Lit`, and
   interface fields. Most interface fields are never nil, like
-  `TestClause.X` and `FuncDef.Body`; `ParamExp.NestedParam` and
-  `ParamExp.Op` are the exceptions.
+  `TestClause.X` and `FuncDef.Body`; `ParamExp.NestedParam`,
+  `ParamExp.Op`, and the arithmetic expressions are the exceptions.
 
 The drafts in [Syntax tree](syntax-tree.md#syntax-tree) follow these rules,
 and so does an assignment. The `IsValid` methods land in v3 first, where
@@ -135,13 +140,11 @@ which hold them, and the sizes with `unsafe.Sizeof`:
   table; the parser carves those from shared arrays, as v3 does for words.
 - **Addresses.** The pointer which `Walk` passes points into the parent,
   so it identifies a node for as long as the parent's list does not grow.
-  A cache keyed by node, like that of
-  [the second layer](two-layer-parsing.md#the-second-layer), works on a
-  tree which is not being modified. A tool which rewrites a tree cannot
-  keep such a pointer across an `append`. Holding one keeps the whole list
-  alive, as with v3's batches. `for _, w := range cmd.Args` copies each
-  word, and `&w` is not that pointer, so code which needs the node itself
-  ranges by index.
+  A cache keyed by node works on a tree which is not being modified. A
+  tool which rewrites a tree cannot keep such a pointer across an
+  `append`. Holding one keeps the whole list alive, as with v3's batches.
+  `for _, w := range cmd.Args` copies each word, and `&w` is not that
+  pointer, so code which needs the node itself ranges by index.
 - **Unset words read as empty.** Ranging over the parts of an invalid
   word does nothing, and the functions of `expand` which take one word give
   the empty string for it, as they do for nil in v3. That is what the
@@ -185,3 +188,19 @@ which hold them, and the sizes with `unsafe.Sizeof`:
 - **An optional value type**, generic or with a flag, in place of the nil
   pointers. It reads worse than a nil check, and the missing children are
   the rare ones.
+
+## Open questions
+
+- **[Values rather than pointers](#values-rather-than-pointers):** whether
+  to make the change at all. v3 already batches its most common nodes, so
+  what values save is unknown until a prototype which converts `Word`,
+  `Lit`, and the lists is measured, with `BenchmarkParse` and a benchmark
+  of `interp`. It goes ahead only for a clear gain, as it costs every
+  reader of a tree:
+  - lists are ranged by index, as `for _, w := range cmd.Args` copies;
+  - a pointer to a node stops being that node once its list grows;
+  - a map keyed by node silently misses a copied element.
+
+  The types also say less than they seem to: `Word` and `Lit` are over
+  half of all nodes, and one which may be missing is a value like any
+  other.

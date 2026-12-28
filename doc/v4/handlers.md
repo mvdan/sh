@@ -5,7 +5,7 @@ part of the module which downstream sandboxes and embedders rely on most.
 In v4, every handler takes its `HandlerContext` as a parameter, one chain
 of exec middlewares sees functions and builtins as well as programs, and
 standard input is one interface on every platform. The file handlers are
-replaced altogether; see [Filesystems as io/fs](filesystems.md).
+replaced altogether; see [Filesystems](filesystems.md).
 
 ## Handler context as a parameter
 
@@ -85,16 +85,15 @@ func denyCurl(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 	) error {
 		// Without the kind, a function named curl would be denied too.
 		if hc.Command == interp.CommandProgram && args[0] == "curl" {
-			fmt.Fprintln(hc.Stderr, "curl: not allowed")
-			return interp.Status(126)
+			return interp.Fail(126, errors.New("curl: not allowed"))
 		}
 		return next(ctx, hc, args)
 	}
 }
 ```
 
-`Status` [fails the command](runner.md#exit-status-and-errors) with that
-status.
+`Fail` [fails the command](runner.md#exit-status-and-errors) with that
+status, and the shell prints the error.
 
 ### What goes through the chain
 
@@ -144,7 +143,7 @@ program and `f` a function:
   coreutils, which hold no shell state.
 - **Call `next` more than once**, one call after another on the handler's
   goroutine, as `xargs` does in the turtle coreutils, which are written in
-  Go; see [The dependency on fsx](filesystems.md#the-dependency-on-fsx).
+  Go; see [io/fs and fsx](filesystems.md#iofs-and-fsx).
 - **Override a builtin, or provide a command** like `cp` (#93). The set of
   builtins stays fixed, though: `type`, `command -v`, and `builtin` do not
   know about either, so `command -v jq` fails where a middleware provides
@@ -154,14 +153,14 @@ program and `f` a function:
   (#1401), `fc`, `bind`, and `complete`, already resolve as builtins which
   fail as unsupported. A middleware matching the name provides them, so
   they need no handler of their own.
-- **Fail the command, or stop the shell.** A handler's error is not fatal:
-  it is printed to standard error, the command fails with status 1, and
-  the shell carries on. A handler chooses another status or stops the
-  shell via `ExitError`, which is not printed, as such a handler writes its
-  own messages; see
-  [Exit status and errors](runner.md#exit-status-and-errors). Context
-  cancellation remains fatal. Downstream deny lists return a plain error
-  to halt the script in v3, and must return `Fatal` to keep doing so.
+- **Fail the command, or stop the shell.** The error which a handler
+  returns says which: `Status` or `Fail` to fail the command and carry on,
+  `Exit` to exit the shell, and `Fatal` to halt it; see
+  [Exit status and errors](runner.md#exit-status-and-errors). Any other
+  error halts the shell, as in v3, where downstream deny lists return one
+  to stop a script. A middleware makes what `next` returned fatal by
+  wrapping it, as in `Fatal(126, err)`. Context cancellation remains
+  fatal.
 
 ### The last exec handler
 

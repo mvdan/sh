@@ -25,7 +25,7 @@ Each has a trap:
   that the directory exists. go-task does so for a directory which the
   script creates later, and others for directories which only exist in
   their own filesystem, which the `FS` option of
-  [Filesystems as io/fs](filesystems.md#filesystems-as-iofs) covers in v4.
+  [Filesystems](filesystems.md#one-filesystem-value) covers in v4.
   It also writes to the `Vars` map, which the interpreter never reads back.
 
 **Change.** The options become a struct, as per
@@ -90,8 +90,8 @@ Setting up a runner:
   configuration files, and that spelling can turn an option off.
 - **Zero values which need care.** A nil `Env` is the environment of the
   process in `interp` but empty in `expand.Config`, which a sandbox must
-  not miss. An empty `Dir` is the directory of the process, which a
-  virtual filesystem replaces with `/`.
+  not miss. An empty `Dir` is the directory of the process, or `/` where
+  the process has none, which a virtual filesystem sets as well.
 
 Changing it between runs:
 
@@ -239,20 +239,36 @@ struct literals for no invariant gained.
 **Today.** v3 has two types. `Run` returns an `ExitStatus`, a `uint8`, for
 a non-zero result, and a handler returns one to fail a command. The
 `ExitError` struct, added later for handlers together with `Exit` and
-`Fatal`, always exits the shell.
+`Fatal`, always exits the shell. Any other error from a handler halts the
+shell, and `Run` returns it as it is.
 
-**Change.** One type: `ExitError` replaces `ExitStatus` (#736). As a draft:
+**Change.** One type: `ExitError` replaces `ExitStatus` (#736), and says
+what it does to the shell. As a draft:
 
 ```go
-// ExitError is a non-zero exit status, as returned by [Runner.Run].
+// ExitError is a non-zero exit status, as returned by [Runner.Run],
+// or by a handler to say how its command ends.
 type ExitError struct{ /* unexported */ }
 
 func (e *ExitError) Status() int
+func (e *ExitError) Kind() ExitKind
+// Unwrap returns the cause given to [Fail] or [Fatal], if any.
+func (e *ExitError) Unwrap() error
+
+// ExitKind is what an [ExitError] does to the shell.
+type ExitKind uint8
+
+const (
+	ExitFail  ExitKind = iota + 1 // a command failed
+	ExitShell                     // the shell exited, like the exit builtin
+	ExitFatal                     // the shell was halted
+)
 
 // For a handler to return:
-func Status(status int) error // nil for zero
-func Exit(status int) error
-func Fatal(status int, err error) error
+func Status(status int) error           // fail the command; nil for zero
+func Fail(status int, err error) error  // fail it, and the shell prints err
+func Exit(status int) error             // exit the shell
+func Fatal(status int, err error) error // halt the shell; Run returns err
 ```
 
 In v3:
@@ -276,30 +292,62 @@ if exit, ok := errors.AsType[*interp.ExitError](err); ok {
 
 - **`Run`** returns an `*ExitError` for any non-zero result, so callers
   recover the code with `errors.AsType` and its `Status` method, as with
-  `exec.ExitError`. Unlike a `uint8`, the struct can grow to report the
-  cause of a fatal exit. The deprecated `NewExitStatus` and `IsExitStatus`
-  are removed along with the old type.
+  `exec.ExitError`. Its kind tells a script which failed or ran `exit`
+  from one which a handler halted. The deprecated `NewExitStatus` and
+  `IsExitStatus` are removed along with the old type.
 
   | The script | `Run` in v3 | `Run` in v4 |
   | --- | --- | --- |
   | ends with `exit 0` | nil | nil |
-  | ends with `exit 3`, or with `false` for status 1 | an `ExitStatus` | an `*ExitError` with that status |
-  | is halted by a handler's `Fatal(6, err)` | an `*ExitError` wrapping `err` and `ExitStatus(6)` | an `*ExitError` with status 6 |
+  | ends with `false`, for status 1 | an `ExitStatus` | an `*ExitError` with that status, an `ExitFail` |
+  | ends with `exit 3` | an `ExitStatus` | an `*ExitError` with that status, an `ExitShell` |
+  | is halted by a handler's `Fatal(6, err)` | an `*ExitError` wrapping `err` and `ExitStatus(6)` | an `*ExitError` with status 6, an `ExitFatal` which unwraps to `err` |
+  | is halted by a handler's plain `err` | `err` | the same as for `Fatal(1, err)` |
 
-- **Three constructors** say what a handler wants. `Status` is new: it
-  fails the command with a status, where v3 returns an `ExitStatus`. It
-  returns nil for zero, so that a handler can return `interp.Status(code)`
-  as-is. `Exit`, which exits the shell like the builtin, and `Fatal`,
-  which halts it with a cause, stay. What a plain error from a handler
-  does also changes; see
-  [One exec middleware chain](handlers.md#one-exec-middleware-chain).
+- **Four constructors** say what a handler wants:
+
+  | A handler which wants to | Returns |
+  | --- | --- |
+  | fail its command, having printed any message itself | `Status(3)` |
+  | fail its command with a message | `Fail(3, err)` |
+  | exit the shell, like the builtin | `Exit(3)` |
+  | halt the shell with a cause | `Fatal(3, err)`, or `err` alone for status 1 |
+
+- **`Status` and `Fail` are new**, where v3 returns an `ExitStatus`.
+  `Status` returns nil for zero, so that a handler can return
+  `interp.Status(code)` as-is. `Fail` has the shell print the error to
+  standard error, which is what a command written in Go wants from a
+  failed `os` call. Neither needs a breaking change, so they
+  [land in v3 first](../plan-v4.md#changes-to-land-in-v3).
+- **A plain error halts the shell**, as in v3, where downstream deny lists
+  return one to stop a script. It acts like `Fatal(1, err)`.
+- **Wrapping.** The interpreter looks for an `*ExitError` with
+  `errors.AsType`, as v3 does, so the outermost one decides. A middleware
+  then makes what `next` returned fatal with `Fatal(126, err)`, or reads
+  its kind and status to decide otherwise.
+- **A filesystem's error** only fails the operation, as a missing file is
+  an expected outcome, unless it wraps an `ExitError` which says
+  otherwise; see
+  [Known limitations](filesystems.md#known-limitations). It may be a
+  wrapped `*fs.PathError`, which the interpreter unwraps.
 - **`Runner.Exited` stays.** It cannot move to the error, as `Run` returns
   nil after `exit 0`, which is when an interactive caller needs it.
-- **Wrapped errors.** Filesystems and handlers may return wrapped
-  `*fs.PathError` values, and the interpreter unwraps them.
 
 Error types as pointers are covered by
 [Conventions](conventions.md#conventions).
+
+**Rejected.**
+
+- **A plain error which only fails the command**, as the error of a
+  program would. A deny list which returns one would let its script carry
+  on, without its build breaking. `Fail` does the same in one call.
+- **A message attached by wrapping**, as in
+  `fmt.Errorf("cp: %w", interp.Status(1))`. It is told apart just as well,
+  but its text ends in "exit status 1".
+- **A `Runner` option for what a plain error does.** Each handler already
+  chooses, and an option would change every one of them at once.
+- **The status as a result of its own**, next to the error. The error
+  already holds it.
 
 ## Open questions
 

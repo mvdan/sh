@@ -133,6 +133,10 @@ How it behaves:
 - **Not supported:** the recovery of errors, which would complete
   `if true; then` on its own, and `StopAt`. `Feed` reports either as an
   invalid option.
+- **In v3 first.** It is a new type, so it
+  [lands in v3](../plan-v4.md#changes-to-land-in-v3), where `Feed` returns
+  a `[]*Stmt`, and `InteractiveSeq` and `Incomplete` are deprecated in its
+  favor. Hosts can then try it before v4 removes those.
 
 How it works:
 
@@ -162,8 +166,9 @@ How it works:
   | `echo ${foo` | error | prompts for more | other syntax error | false |
 
 - **[Two-layer parsing](two-layer-parsing.md#parsing-expansions-in-two-layers)
-  helps.** The first layer only needs to find where an expansion ends,
-  which keeps what counts as incomplete simple and the same as in Bash.
+  helps.** The first layer only fails where it cannot find the end of an
+  expansion, never on its contents, which keeps what counts as incomplete
+  simple and the same as in Bash.
   `echo ${foo` followed by a newline, the last row of the table, is a
   syntax error in v3, and becomes a wait for the closing brace.
 

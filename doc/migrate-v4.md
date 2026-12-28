@@ -21,7 +21,8 @@ differently. A change which lands in v3 first is not listed here; see
   - A zero [dialect](v4/packages.md#dialects) is unset rather than Bash.
   - Syntax errors in arithmetic, in subscripts, and in the operands of
     parameter expansions no longer fail the parse; `interp` reports them
-    when the expansion runs, like Bash. See
+    when the expansion runs, like Bash. Arithmetic which does not parse as
+    written is a `RawArithm` in the tree. See
     [two-layer parsing](v4/two-layer-parsing.md).
   - `Walk` no longer visits an `Assign` for the arguments of a declaration
     without a value, such as `foo` in `local foo`, which are words; see
@@ -39,9 +40,9 @@ differently. A change which lands in v3 first is not listed here; see
   - Exec middlewares run for functions and builtins too, and again for
     the command which `command`, `builtin`, or `exec` runs; see
     [One exec middleware chain](v4/handlers.md#one-exec-middleware-chain).
-  - An error returned by a handler fails the command rather than halting
-    the shell, so a handler which denies a command must return `Fatal` to
-    stop the script.
+  - `Run` wraps a plain error from a handler in an `*ExitError`, so it is
+    found with `errors.Is` rather than compared directly; see
+    [Exit status and errors](v4/runner.md#exit-status-and-errors).
   - Positional parameters starting with `-` or `+` no longer set shell
     options; see
     [Runner options and state](v4/runner.md#runner-options-and-state).
@@ -65,13 +66,14 @@ differently. A change which lands in v3 first is not listed here; see
     [Style changes](v4/shfmt.md#style-changes), and arithmetic which does
     not parse is printed as written rather than reported.
   - `--to-json` output, like that of `syntax/typedjson`, is compact, uses
-    different type and field names, and holds words where v3 had
-    arithmetic nodes.
+    different type and field names, and holds subscripts as words.
 
 ## Renames and removals
 
 Every v3 symbol which goes away, and what replaces it. A plain rename is
 only listed here; anything else links to the design which describes it.
+Some replacements [land in v3 first](plan-v4.md#changes-to-land-in-v3), so
+that code can move to them ahead of v4.
 Node types are in
 [Names in shell terms](v4/syntax-tree.md#names-in-shell-terms) and
 [Changes by node](v4/syntax-tree.md#changes-by-node) instead.
@@ -83,7 +85,7 @@ Node types are in
 | `syntax` | `AndStmt`, `OrStmt` | `AndIf`, `OrIf`, after POSIX's tokens |
 | `syntax` | `AndArit`, `OrArit` | `AndBool`, `OrBool`, like the other logical operators |
 | `syntax` | `ClbOut` | `RdrClob` |
-| `syntax` | `ArithmExpr` nodes, `FlagsArithm`, `ExtGlob` | [two-layer parsing](v4/two-layer-parsing.md#parsing-expansions-in-two-layers) |
+| `syntax` | `FlagsArithm`, `ExtGlob` | [two-layer parsing](v4/two-layer-parsing.md#parsing-expansions-in-two-layers) |
 | `syntax` | `Parser.Arithmetic` | `Parser.ArithmString`; see [The second layer](v4/two-layer-parsing.md#the-second-layer) |
 | `syntax` | `Parser.Stmts`, `StmtsSeq` | `Parser.List`, an iterator |
 | `syntax` | `Parser.Words`, `WordsSeq` | `Parser.Words`, an iterator |
@@ -99,7 +101,7 @@ Node types are in
 | `syntax` | `SpaceRedirects` | the spacing option (#544) |
 | `syntax` | `FunctionNextLine` | `BlockNextLine`; its own fate is [undecided](v4/shfmt.md#open-questions) (#1064) |
 | `expand` | functions taking a `*Config` | methods on an `Expander`; see [expand](v4/packages.md#expand) |
-| `expand` | `Config.ReadDir`, `Config.ReadDir2` | `Config.FS` |
+| `expand` | `Config.ReadDir`, `Config.ReadDir2` | one `Config.ReadDir`, which takes a context |
 | `expand` | writing to `Config.Env` | `Config.WriteEnv` |
 | `expand` | `KeepValue` | removed; see [Environments](v4/runner.md#environments) |
 | `expand` | `Variable.List`, `Indexes` | an `IndexedArray`; see [Variables](v4/runner.md#variables) |
@@ -109,10 +111,11 @@ Node types are in
 | `expand` | `Literal` | `String`; see [expand](v4/packages.md#expand) |
 | `interp` | `HandlerCtx`, `WithHandlerContext` | a `HandlerContext` parameter (#440) |
 | `interp` | `ExecHandler`, `CallHandler`, `DefaultExecHandler`, `HandlerContext.Builtin` | [one exec chain](v4/handlers.md#one-exec-middleware-chain) |
-| `interp` | `OpenHandler`, `StatHandler`, `AccessHandler`, `ReadDirHandler`, `ReadDirHandler2` | an [`fs.FS` option](v4/filesystems.md#filesystems-as-iofs) |
-| `interp` | `AccessMode` and its constants | `fs.FileMode` bits in `AccessFS` |
+| `interp` | `OpenHandler`, `StatHandler`, `AccessHandler`, `ReadDirHandler`, `ReadDirHandler2` | the methods of an [`FS` option](v4/filesystems.md#one-filesystem-value) |
+| `interp` | `DefaultOpenHandler` and the other file handler defaults | `OSFS` |
+| `interp` | `AccessMode` and its constants | `fs.FileMode` bits in `FS.Access` |
 | `interp` | `LookPath` | removed; `LookPathDir` takes its name |
-| `interp` | `ExitStatus`, `NewExitStatus`, `IsExitStatus` | `ExitError` (#736); see [Exit status and errors](v4/runner.md#exit-status-and-errors) |
+| `interp` | `ExitStatus`, `NewExitStatus`, `IsExitStatus` | `ExitError` (#736), and `Status` for a handler to return; see [Exit status and errors](v4/runner.md#exit-status-and-errors) |
 | `interp` | `RunnerOption`, the `Params` option | `Options`; see [Runner options and state](v4/runner.md#runner-options-and-state) |
 | `interp` | `Runner.Vars`, `Funcs`, `Env`, `Dir`, `Params` | accessors (#822) |
 | `interp` | `Runner.Subshell` | `Runner.Clone` |

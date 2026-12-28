@@ -20,20 +20,20 @@ starting with the changes which do not break the build.
 | Change | Who notices | Issues |
 | --- | --- | --- |
 | [Syntax tree](v4/syntax-tree.md): one node per level of the grammar, so `AndOr` and `Pipeline` replace `Stmt` and `BinaryCmd`, redirections move onto commands, and nodes are named in shell terms | code which walks or builds a tree, readers of `shfmt --to-json` | #1472, #1495 |
-| [Nodes held by value](v4/node-values.md): a child which is always there is a value field, and `Word` and `Lit` have `IsValid` in place of nil | the same | |
-| [Two-layer parsing](v4/two-layer-parsing.md): arithmetic and subscripts stay words until they are evaluated, like in Bash, and the arithmetic nodes leave the tree | the same, scripts run by `interp`, and `shfmt`, which stops rejecting `$((1+))` | #558, #686, #1233, #1463, #1471, #1473, #1489, #1499 |
+| [Nodes held by value](v4/node-values.md): a child which is always there is a value field, and `Word` and `Lit` have `IsValid` in place of nil; [undecided](v4/node-values.md#open-questions) until a prototype is measured | the same | |
+| [Two-layer parsing](v4/two-layer-parsing.md): arithmetic which does not parse as written is kept as a word, subscripts are words, and `interp` parses the expanded text of both when it evaluates them, like Bash | the same, scripts run by `interp`, and `shfmt`, which stops rejecting `$((1+))` | #558, #686, #1233, #1463, #1471, #1473, #1489, #1499 |
 | [`LineParser`](v4/line-parser.md): a parser which is fed lines and never blocks, replacing `InteractiveSeq` | interactive hosts, such as line editors and browser terminals | #294, #1100 |
 | [Conventions](v4/conventions.md): options structs in place of functional options, iterators, `int64`, and errors as pointers | every caller of `NewParser`, `NewPrinter`, and `interp.New` | #736, #801 |
 | [Dialects](v4/packages.md#dialects): `LangVariant` becomes `Dialect`, with an unset zero value and no `LangAuto` | callers which select a language | #735 |
-| [Handlers](v4/handlers.md): `HandlerContext` as a parameter, one exec middleware chain which also sees functions and builtins, and handler errors which fail the command rather than halt the shell | embedders and sandboxes | #93, #440, #743, #1401 |
-| [Filesystems](v4/filesystems.md): one `fs.FS` option in place of the open, stat, read directory, and access handlers | embedders with a sandbox or a virtual filesystem | #630, #799 |
+| [Handlers](v4/handlers.md): `HandlerContext` as a parameter, and one exec middleware chain which also sees functions and builtins | embedders and sandboxes | #93, #440, #743, #1401 |
+| [Filesystems](v4/filesystems.md): one filesystem value in place of the open, stat, read directory, and access handlers, with an adapter for any `fs.FS` | embedders with a sandbox or a virtual filesystem | #630, #799 |
 | [Runner](v4/runner.md#runner-options-and-state): options are the initial state, and its fields become accessors | embedders | #822, #1007 |
 | [Environments](v4/runner.md#variables-and-environments): a `WriteEnviron` which only stores, a `Globals` option, and an opaque `IndexedArray` | implementers of `expand.Environ` | #668, #672 |
-| [Exit status](v4/runner.md#exit-status-and-errors): `ExitError` replaces `ExitStatus` | callers of `Run`, and handlers | #736 |
+| [Exit status](v4/runner.md#exit-status-and-errors): `ExitError` replaces `ExitStatus`, and says whether a command failed, the shell exited, or a handler halted it | callers of `Run`, and handlers | #736 |
 | [Windows](v4/platforms.md#paths-and-variable-names-on-windows): slash-separated paths with a volume prefix, and case-sensitive variables | scripts run on Windows | #772, #1232, #1433 |
-| [Platforms without processes](v4/platforms.md#platforms-without-processes): wasip1 joins js/wasm, with pipes held in memory | hosts in a browser or a WASI runtime | |
+| [Platforms without processes](v4/platforms.md#platforms-without-processes): an interactive shell works in a browser or a WASI runtime, with its pipes and filesystem held in memory | hosts in a browser or a WASI runtime | |
 | [Smaller changes](v4/packages.md): an `Expander` in `expand`, flipped `pattern` modes, and a new name for `fileutil` | users of those packages | #734, #736, #846, #1151 |
-| [Formatter and `shfmt`](v4/shfmt.md): no `KeepPadding`, an option to space operators, aligned continuation backslashes, multi-line `case` patterns kept at one level, and tidier flags, EditorConfig properties, and JSON | every `shfmt` user | #344, #498, #544, #644, #658, #819, #967, #1064, #1094 |
+| [Formatter and `shfmt`](v4/shfmt.md): no `KeepPadding`, options to space operators and to align continuation backslashes, multi-line `case` patterns kept at one level, and tidier flags, EditorConfig properties, and JSON | `shfmt` users, mostly of its flags | #344, #498, #544, #644, #658, #819, #967, #1064, #1094 |
 
 [Not in v4](v4/not-in-v4.md) lists what can follow in a later release, as
 it needs no breaking change.
@@ -52,9 +52,10 @@ with them before the first alpha:
   model, as v3.15 already removes backslashes typed in assignments and
   redirections like `> tmp\go.mod`, which Windows users may have relied
   on.
-- **Filesystems as `io/fs`** replace the handlers which downstream
-  sandboxes and virtual filesystems use today. Confirm with them that
-  having no context and no `HandlerContext` is acceptable; see
+- **One filesystem value** replaces the handlers which downstream
+  sandboxes and virtual filesystems use today. It lands in v3 first, so
+  ask them to move to it there, and confirm that having no
+  `HandlerContext` is acceptable; see
   [Known limitations](v4/filesystems.md#known-limitations).
 
 ## How to read the designs
@@ -124,23 +125,21 @@ headline.
 
 ## Process
 
-1. **Prepare in v3.** Land any last deprecations, so that the final v3
-   release already points at the v4 names where they exist. Raise what
-   [the dependency on fsx](v4/filesystems.md#the-dependency-on-fsx) needs
-   with its maintainers. Land the [changes below](#changes-to-land-in-v3),
+1. **Prepare in v3.** Land the [changes below](#changes-to-land-in-v3),
    which need no breaking change, so that the v4 diff is as small as
-   possible.
+   possible and downstream users try the new APIs before v4 freezes them.
+   Deprecate what they replace, so that the final v3 release already
+   points at the v4 names where they exist.
 2. **Cut `release-v3`.** Master becomes v4 with `module mvdan.cc/sh/v4`. v3
    keeps receiving backports for panics, build failures, and conformance fixes
    per the existing backport policy, for at least a year after v4.0.0.
 3. **Land the changes in phases**, roughly:
    - remove deprecated symbols;
    - parser changes: the tree's levels, redirections on commands, the other
-     node fixes, values in place of pointers, the two layers, and the
-     `LineParser`, checked against every supported shell and with the
-     fuzzers;
-   - design changes: handler signatures, filesystems, options structs, exit
-     status, paths, environments;
+     node fixes, values in place of pointers if they go ahead, and the two
+     layers, checked against every supported shell and with the fuzzers;
+   - design changes: handler signatures, options structs, exit status,
+     paths, environments;
    - `shfmt` flags and EditorConfig properties;
    - formatter style changes;
    - renames: node names in shell terms, `Dialect`, `CaseInsensitive`,
@@ -168,16 +167,33 @@ There is no tracking issue for v4 as a whole yet.
 
 ### Changes to land in v3
 
-Each is described in its design, which says so:
+Each is described in its design, which says so. Fixes to what v3 does:
 
 - [printing `exec {a[$i]}>f`](v4/syntax-tree.md#redirect) without changing
   its meaning;
-- [`IsValid` methods](v4/node-values.md#values-rather-than-pointers) on
-  `*Word` and `*Lit` which report false for nil, shortly before the last v3
-  release, so that nil checks can move to them ahead of value fields;
 - [resolving `..`](v4/filesystems.md#resolving-) after a symlink like the
   kernel does;
 - [printing Bash's text](v4/filesystems.md#error-messages) for file
   errors;
 - [keeping any shebang](v4/packages.md#script) when minifying, so that the
-  printer no longer imports `fileutil`.
+  printer no longer imports `fileutil`;
+- [working without processes](v4/platforms.md#platforms-without-processes):
+  pipes and a null device in memory, programs which fail rather than halt
+  the shell, and loops which can be cancelled.
+
+Additions, each deprecating what it replaces:
+
+- the [`FS` option](v4/filesystems.md#one-filesystem-value), next to the
+  file handlers, with its
+  [in-memory filesystem](v4/filesystems.md#an-in-memory-filesystem);
+- the [`LineParser`](v4/line-parser.md#parsing-input-as-it-arrives), next
+  to `InteractiveSeq`;
+- the [`script` package](v4/packages.md#script), next to `fileutil`;
+- [`Status` and `Fail`](v4/runner.md#exit-status-and-errors), for a
+  handler to fail a command;
+- the option to
+  [align continuation backslashes](v4/shfmt.md#printer-options);
+- [`IsValid` methods](v4/node-values.md#values-rather-than-pointers) on
+  `*Word` and `*Lit` which report false for nil, shortly before the last v3
+  release, so that nil checks can move to them ahead of value fields, if
+  those go ahead.

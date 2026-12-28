@@ -1,59 +1,68 @@
-# Filesystems as io/fs
+# Filesystems
 
-One `fs.FS` option replaces the open, stat, read directory, and access
+One filesystem value replaces the open, stat, read directory, and access
 handlers, so that a sandbox or a virtual filesystem is written once, as a
-value which works without an interpreter. Reading is plain `io/fs`, while
-writing and access checks are optional interfaces. The shell gives the
-filesystem `fs.ValidPath` names, resolves `..` like the kernel does, and
-prints file errors like Bash does.
+value which works without an interpreter. Its methods are those handlers,
+each taking a context and an absolute path, and an adapter turns any
+`fs.FS` into a read-only one. The shell resolves `..` like the kernel
+does, and prints file errors like Bash does.
 
-## One filesystem option
+## One filesystem value
 
 **Today.** v3 has a handler per operation: `OpenHandler`, `StatHandler`,
 `ReadDirHandler`, `ReadDirHandler2`, and `AccessHandler`. Each is set on
 its own, yet they are customized together in practice.
 
-**Change.** Replace them with a single `fs.FS` option (#630).
-`ProcSubstHandler` stays separate. A filesystem value has three advantages
-over handlers:
+**Change.** Replace them with a single `FS` option, an interface whose
+methods are those handlers (#630). `ProcSubstHandler` stays separate. A
+filesystem value has three advantages over handlers:
 
-- It composes by embedding one implementation in another and overriding
-  some methods, without a middleware chain per operation.
+- It composes by embedding one filesystem in another and overriding some
+  methods, without a middleware chain per operation.
 - It can be written, wrapped, and tested without an interpreter.
-- The same value can be given to `expand.Config`.
+- Its `ReadDir` method can be given to `expand.Config` as it is.
 
 As a draft:
 
 ```go
+// FS is the filesystem which the shell reads and writes files with,
+// such as in redirections, globbing, test, cd, and source.
+//
+// Each path is absolute and clean, in the shell's spelling:
+// separated by slashes, after a volume prefix on Windows.
+// Implementations must be safe for concurrent use.
+type FS interface {
+	// OpenFile opens a file like [os.OpenFile].
+	OpenFile(
+		ctx context.Context, path string, flag int, perm fs.FileMode,
+	) (io.ReadWriteCloser, error)
+	// Stat and Lstat describe a file like [os.Stat] and [os.Lstat].
+	Stat(ctx context.Context, path string) (fs.FileInfo, error)
+	Lstat(ctx context.Context, path string) (fs.FileInfo, error)
+	// ReadLink reads the target of a symbolic link like [os.Readlink].
+	ReadLink(ctx context.Context, path string) (string, error)
+	// ReadDir lists a directory like [os.ReadDir].
+	ReadDir(ctx context.Context, path string) ([]fs.DirEntry, error)
+	// Access checks permissions like access(2). The mode is any of the
+	// bits 0o4 to read, 0o2 to write, and 0o1 to execute or search,
+	// or zero to check that the file exists.
+	Access(ctx context.Context, path string, mode fs.FileMode) error
+}
+
+// OSFS returns the default filesystem, which is that of the OS.
+func OSFS() FS
+
+// FromFS returns a read-only filesystem which reads from fsys.
+func FromFS(fsys fs.FS) FS
+
+// MemFS is a filesystem held in memory, which is safe for concurrent
+// use. The zero value is an empty root directory.
+type MemFS struct{ /* unexported */ }
+
 // Among the Runner options:
 //
-//	// FS is the filesystem which the shell reads and writes files with,
-//	// such as in redirections, globbing, test, cd, and source.
-//	// Writing requires [WriteFS]. If nil, the OS is used.
-//	FS fs.FS
-
-// WriteFS is a filesystem which can open files for writing and create
-// them. Its OpenFile mirrors that of fsx.WriteFS.
-type WriteFS interface {
-	fs.FS
-	OpenFile(name string, flag int, perm fs.FileMode) (interface {
-		fs.File
-		io.Writer
-	}, error)
-}
-
-// AccessFS is a filesystem which checks permissions like access(2).
-// The mode is any of the bits 0o4 to read, 0o2 to write, and 0o1 to
-// execute or search, or zero to check that the file exists.
-type AccessFS interface {
-	fs.FS
-	Access(name string, mode fs.FileMode) error
-}
-
-// FSName maps an absolute shell path without ".." elements
-// to a name for a filesystem, as per [fs.ValidPath].
-// dir reports a trailing slash, which only a directory satisfies.
-func FSName(path string) (name string, dir bool, err error)
+//	// FS is the filesystem of the shell. If nil, [OSFS] is used.
+//	FS FS
 ```
 
 A shell which reads from a virtual filesystem and cannot write. In v3:
@@ -87,8 +96,22 @@ In v4:
 
 ```go
 r, err := interp.New(&interp.Options{
-	FS: fstest.MapFS{"etc/motd": {Data: []byte("hi\n")}},
+	FS: interp.FromFS(fstest.MapFS{"etc/motd": {Data: []byte("hi\n")}}),
 })
+```
+
+A filesystem which wraps another, such as `interp.OSFS()`, to log what is
+opened. The other five methods are those of the one it embeds:
+
+```go
+type logOpens struct{ interp.FS }
+
+func (l logOpens) OpenFile(
+	ctx context.Context, path string, flag int, perm fs.FileMode,
+) (io.ReadWriteCloser, error) {
+	log.Printf("open %s", path)
+	return l.FS.OpenFile(ctx, path, flag, perm)
+}
 ```
 
 - **What it covers.** A filesystem of any kind, confined or virtual, only
@@ -96,57 +119,98 @@ r, err := interp.New(&interp.Options{
   use it: redirections, globbing, `test`, `cd`, `source`, and so on.
   External programs are not confined by it, so a sandbox must restrict the
   exec handlers as well. Document this on the option.
-- **Reading** is plain `io/fs`, via `fs.Stat`, `fs.ReadDir`, and
-  `fs.ReadLinkFS` for `Lstat`, with `fs.DirEntry`, `fs.FileInfo`, and
-  `fs.FileMode`. Any `fs.FS`, such as `os.DirFS` or `fstest.MapFS`, then
-  works for scripts which only read.
-- **Writing** needs `WriteFS`, an optional interface found by type
-  assertion, like those of
-  [`charm.land/turtle/fsx`](https://pkg.go.dev/charm.land/turtle/fsx),
-  which it follows. A redirection which creates or writes a file, such as
-  `>`, `>>`, or `<>`, fails without it like on a read-only mount. The
-  shell itself needs nothing else from `fsx`; utilities like `mkdir` and
-  `rm` are programs. See [The dependency on fsx](#the-dependency-on-fsx).
+- **The methods are v3's handlers**, with the same parameters. The stat
+  handler's boolean to follow symlinks becomes `Lstat`, and `ReadLink` is
+  new, for [resolving `..`](#resolving-). A v3 handler moves by becoming a
+  method.
+- **Standard types only.** No method mentions a type of this module, so a
+  filesystem elsewhere implements `FS` without importing it. That is why
+  the mode of `Access` is plain `fs.FileMode` bits rather than v3's
+  `AccessMode`.
+- **Every method is required**, rather than found by type assertion. A
+  filesystem which embeds another then keeps all of it, and one which
+  cannot write says so by failing `OpenFile`: a redirection which creates
+  or writes a file, such as `>`, `>>`, or `<>`, fails like on a read-only
+  mount.
+- **The default** is the OS, and is exported as `OSFS`, so that a sandbox
+  embeds it and overrides what it confines, as a v3 handler calls
+  `DefaultOpenHandler`. It converts each path at the OS boundary.
+- **Any `fs.FS`** is adapted by `FromFS`, so `os.DirFS`, `fstest.MapFS`,
+  or an `embed.FS` works for scripts which only read; see
+  [io/fs and fsx](#iofs-and-fsx).
 - **Middlewares** get the same value in a new `HandlerContext.FS` field, so
   that they read and write files where the shell does.
-- **The default** is the OS, rooted at `/`, and is our own, about a hundred
-  lines over `os`. `fsx.SystemFS` cannot be it, as it takes OS paths rather
-  than the names described in [Names](#names).
 - **Files which never reach it.** The interpreter resolves `/dev/stdin`,
   `/dev/stdout`, `/dev/stderr`, and `/dev/fd/N` in redirections to its own
-  streams, like Bash does where the OS lacks those files. It also opens
-  `/dev/null` itself, as Windows and virtual filesystems lack one. v3
-  already does both.
+  streams, like Bash does where the OS lacks those files. It also serves
+  `/dev/null` itself, as Windows and virtual filesystems lack one: the
+  null device of the OS, which a program can inherit, or one in memory
+  where there is none. v3 does all but the last, so `>/dev/null` fails in
+  a browser.
+- **In v3 first.** The option needs no breaking change, so it
+  [lands in v3](../plan-v4.md#changes-to-land-in-v3) next to the handlers.
+  When set, it is used in place of all five, which are deprecated in its
+  favor. Downstream sandboxes and virtual filesystems can then move to it,
+  and say what it lacks, before v4 removes the handlers. On Windows it is
+  given v3's paths until the
+  [path model](platforms.md#one-path-model) changes them.
 
 What the design cannot do is in [Known limitations](#known-limitations).
 
-## Names
+**Rejected.**
+
+- **An `fs.FS` as the option**, with writes and access checks as optional
+  interfaces of ours. Any `fs.FS` would fit as it is, and the Go coreutils
+  described in [io/fs and fsx](#iofs-and-fsx) would share the value. But
+  `io/fs` was made for reading a tree, and each gap needs a workaround
+  which becomes part of our API:
+  - Its names are neither absolute nor hold a volume, golang/go#44279, so
+    every path would be mapped to a name, with spellings of our own for
+    Windows volumes and UNC hosts. #799 gave up on an `io/fs` handler for
+    this reason and the next.
+  - It has no writes, and the proposal to add them, golang/go#45757, was
+    declined in 2023. The interface for them would be that of `fsx`,
+    whose `OpenFile` returns a type of its own, tying v4 to a module which
+    is still v0 or to a change in it.
+  - Its methods take no context.
+  - A filesystem which embeds an `fs.FS` to override `Open` hides the
+    optional methods of the one inside, and silently becomes read-only.
+- **A `HandlerContext` parameter on each method.** A filesystem could then
+  not be used without an interpreter, nor by `expand`.
+
+## Paths
 
 **Today.** v3 gives its open handler the path as the shell has it, which
 may be relative to the current directory, and leaves the handler to join
 and clean it.
 
-**Change.** Names given to the filesystem follow `fs.ValidPath`, so the
-filesystem is rooted at `/`. They are mapped from the shell's absolute
-paths, described in
+**Change.** Every path given to a filesystem is absolute and clean, in the
+spelling described in
 [Paths and variable names on Windows](platforms.md#paths-and-variable-names-on-windows).
 Before calling the filesystem, the interpreter joins a relative path with
-the current directory and resolves `..`, which `fs.ValidPath` rejects. The
-mapping is exported as `FSName`, so that middlewares name files the same
-way:
+the current directory, resolves `..`, and drops a trailing slash:
 
-| Shell path | Name | Notes |
+| Shell path | Given to the filesystem | Notes |
 | --- | --- | --- |
-| `/` | `.` | |
-| `/usr/bin/x`, `//usr///bin/./x` | `usr/bin/x` | on Windows, `//` starts a UNC path |
-| `/usr/bin/`, `/usr/bin/.` | `usr/bin` | must be a directory |
-| `C:/`, `c:\` | `C:` | the volume is the first element |
-| `C:\foo\bar` | `C:/foo/bar` | |
-| `//srv/share/x` | `\\srv/share/x` | no file name holds a backslash |
-| `/foo` on Windows | `foo` | the current volume |
-| `C:foo`, `//srv`, `C:/f/a:b` | invalid | |
+| `x`, in the directory `/cur` | `/cur/x` | |
+| `/usr/bin/x`, `//usr///bin/./x` | `/usr/bin/x` | on Windows, `//` starts a UNC path |
+| `/usr/bin/`, `/usr/bin/.` | `/usr/bin` | must be a directory |
+| `C:\foo\bar`, held in a variable | `C:/foo/bar` | |
+| `/foo` on Windows | `C:/foo` | the volume of the current directory, if it has one |
+| `C:foo` | invalid | |
 
-- **A trailing slash** is dropped from the name, but the interpreter
+Middlewares resolve a path the same way via a method, as a draft:
+
+```go
+// AbsPath resolves a path like the shell does before it calls the
+// filesystem. dir reports a trailing slash, which only a directory
+// satisfies.
+func (hc HandlerContext) AbsPath(
+	ctx context.Context, path string,
+) (abs string, dir bool, err error)
+```
+
+- **A trailing slash** is dropped from the path, but the interpreter
   remembers it, as only a directory satisfies it in Bash. With a regular
   file `file` and a symlink `link` to a directory:
 
@@ -156,15 +220,9 @@ way:
   | `test -L link/` | false, as it follows the link | true |
   | `echo x >new/` | fails with "Is a directory" | creates `new` |
 
-- **Windows volumes** have no clean names. The root of a volume, `C:/`,
-  maps to the name `C:`. Windows reads that as the current directory on
-  drive `C`, so the default filesystem turns it into `C:\`. UNC paths
-  start with empty elements, which `fs.ValidPath` rejects, hence `\\srv`
-  as the first element.
-- **Backslashes and colons** within elements are accepted by
-  `fs.ValidPath`, but Windows treats them as separators and volume
-  markers. Backslashes become separators before mapping, and a colon past
-  the volume is invalid.
+- **A volume** is part of the path, so a filesystem with Unix paths has
+  none on any platform, and its `Runner` starts in `/`. That includes any
+  filesystem from `FromFS`.
 
 ## Resolving `..`
 
@@ -186,30 +244,27 @@ check. With a symlink `link` to the directory `real/inner`, and no
 
 **Change.** Resolve `..` like the kernel, other than for `cd` without `-P`:
 
-- For each `..`, one `Lstat` of the element which it removes.
+- For each `..`, one `Lstat` of the element which it removes, which must
+  be a directory or a symlink to one.
 - For each symlink found, a `ReadLink` and one more `Lstat`, failing with
   `ELOOP` past forty links.
-- Without `fs.ReadLinkFS`, check that the removed element is a directory.
 
 Paths without `..` cost nothing, as the filesystem follows other links
-itself. A symlink changed between the check and the operation cannot
-escape a confined filesystem, which still enforces the final name. This
-needs no breaking change, so it
+itself, and a filesystem never sees a `..`. A symlink changed between the
+check and the operation cannot escape a confined filesystem, which still
+enforces the final path. This needs no breaking change, so it
 [lands in v3 first](../plan-v4.md#changes-to-land-in-v3).
 
 ## Access checks
 
 **Today.** v3 has an `AccessHandler`, whose default asks the OS on Unix
-and reads the mode bits elsewhere. Neither `io/fs` nor `fsx` has
-`access(2)`. Deriving the answer to `test -r` and friends from the mode
-bits is wrong for root, with ACLs, on read-only mounts, and on Windows,
-which has no executable bit.
+and reads the mode bits elsewhere. Deriving the answer to `test -r` and
+friends from the mode bits is wrong for root, with ACLs, on read-only
+mounts, and on Windows, which has no executable bit.
 
-**Change.** `AccessFS` is an optional interface of our own. Its mode is
-plain `fs.FileMode` bits, so that a filesystem outside this module
-implements it with standard types alone. The default filesystem asks the
-OS. Others fall back to the owner's mode bits, and cannot be written to
-without `WriteFS`.
+**Change.** `Access` is a method of `FS`. `OSFS` asks the OS. A filesystem
+from `FromFS` falls back to the owner's mode bits, and never allows
+writing.
 
 ## Error messages
 
@@ -228,58 +283,62 @@ A virtual filesystem returns sentinel errors with yet another text, such
 as `file does not exist`.
 
 **Change.** Print the script's word, never the path in an `*fs.PathError`,
-which is the filesystem's name. Follow it with the text for the first
-match of:
+which is the one given to the filesystem. Follow it with the text for the
+first match of:
 
 1. a `syscall.Errno`, capitalized, which on Linux matches glibc for every
-   value but `EHWPOISON`. It goes first, as `ENOTEMPTY` is also
-   `fs.ErrExist`;
-2. `fs.ErrNotExist`, `fs.ErrExist`, `fs.ErrPermission`, `fs.ErrInvalid`,
-   and `fsx.ErrNotEmpty`, with the text of `ENOENT`, `EEXIST`, `EACCES`,
-   `EINVAL`, and `ENOTEMPTY`;
+   value but `EHWPOISON`;
+2. `fs.ErrNotExist`, `fs.ErrExist`, `fs.ErrPermission`, and
+   `fs.ErrInvalid`, with the text of `ENOENT`, `EEXIST`, `EACCES`, and
+   `EINVAL`;
 3. the innermost error.
 
 This needs no breaking change either, so it
 [lands in v3 first](../plan-v4.md#changes-to-land-in-v3).
 
-## The dependency on fsx
+## io/fs and fsx
 
-`WriteFS` follows `fsx` rather than being an interface of our own, as v3's
-handlers were, for three reasons:
+`FS` is an interface of our own, as v3's handlers were, and other kinds of
+filesystem reach it through an adapter:
 
-- **The standard library will not provide writes.** The proposal for
-  writable `io/fs` interfaces, golang/go#45757, was declined in 2023. We
-  tried an `io/fs`-based handler set in #799, and gave up for lack of
-  writes and of absolute Windows paths, golang/go#44279. `fsx` fills the
-  first gap while staying an `fs.FS`, and [Names](#names) the second.
-- **The Go coreutils already take an `fsx.FS`.** They are in
+- **`FromFS` adapts any `fs.FS`**, read-only. It maps a path to an
+  `fs.ValidPath` name by dropping the leading slash, so `/` is `.`, and a
+  path with a volume prefix does not exist. `Lstat` and `ReadLink` use
+  `fs.ReadLinkFS` where the filesystem has it, and report no links
+  otherwise.
+- **The Go coreutils take an `fsx.FS`.** They are in
   `charm.land/turtle/coreutils`, and `shcoreutils` plugs them into `interp`
-  as an exec middleware (#93). With one filesystem type, a sandbox gives
-  the shell and its Go coreutils the same confined filesystem value, so
-  `echo x >f` and `cp f g` are confined alike.
-- **`fsx` ships the implementations we would otherwise have to.** Those
-  are `RootFS`, confined via an `*os.Root`, and `MemoryFS`, for tests and
-  virtual filesystems. `RootFS` inherits the limits of `os.Root`. It
-  rejects every symlink with an absolute target, such as `/dev/stdin` on
-  Linux, even when the root is `/`, so it cannot back an unconfined shell.
-  It also needs one root per Windows volume.
+  as an exec middleware (#93).
+  [`charm.land/turtle/fsx`](https://pkg.go.dev/charm.land/turtle/fsx) adds
+  writes to `io/fs`, and ships `RootFS`, confined via an `*os.Root`, and
+  `MemoryFS`, for tests and virtual filesystems.
+- **An adapter between the two belongs in `shcoreutils`**, which imports
+  both modules. From an `fsx.FS` to an `FS`, a sandbox gives the shell and
+  its Go coreutils the same confined value, so `echo x >f` and `cp f g`
+  are confined alike. The other way, the coreutils act on
+  `HandlerContext.FS`, whatever it is.
+- **v4 does not import `fsx`**, which is still v0. As `FS` only uses
+  standard types, `fsx` could also implement it itself.
 
-Whether v4 imports `fsx` depends on how `fsx` declares its `File` type:
+What such an adapter runs into is in
+[Appendix: notes for an fsx adapter](#appendix-notes-for-an-fsx-adapter).
 
-- **As `fsx` stands**, an implementation's `OpenFile` must return exactly
-  `fsx.File` for a type assertion to match, as Go method signatures must be
-  identical. Importing `fsx` ties v4 to its major version, which is still
-  v0, and to the Go version which its `go.mod` requires.
-- **If `fsx` declares `File` as an alias** of the interface literal with
-  `fs.File` and `io.Writer`, its implementations satisfy the `WriteFS`
-  drafted in [One filesystem option](#one-filesystem-option), and we do
-  not import `fsx` at all.
-- **Failing that**, import it once it reaches v1, or have our `OpenFile`
-  return an `io.ReadWriteCloser` like v3's handler, with an adapter in
-  `shcoreutils`.
+## An in-memory filesystem
 
-What to ask of its maintainers is in
-[Appendix: requests for fsx](#appendix-requests-for-fsx).
+**Today.** A host without a filesystem writes its own behind the file
+handlers, which takes about a hundred lines. `fsx.MemoryFS` is not safe for
+concurrent use, and `fstest.MapFS` cannot be written to.
+
+**Change.** The module ships `MemFS`, a filesystem held in memory which
+implements `FS`, writes included.
+
+- **It serves [platforms without processes](platforms.md#platforms-without-processes)**,
+  where a shell in a browser would otherwise have nowhere to write.
+- **It serves our own tests**, which need a filesystem other than the OS
+  to check [paths](#paths), `..`, and errors on every platform.
+- **It is safe for concurrent use**, as pipelines and background jobs need;
+  see [Known limitations](#known-limitations).
+- **In v3 first**, along with the option.
 
 ## Known limitations
 
@@ -287,13 +346,12 @@ None of these block the design.
 
 - **Concurrent use.** Implementations must be safe for concurrent use, as
   pipelines and background subshells share their `Runner`'s filesystem
-  from several goroutines. `MemoryFS` is a plain map without locking, so
-  `echo a >x & echo b >y` races on it.
-- **No context.** A blocking operation cannot be cancelled, such as
-  opening a FIFO which has no writer or a file on a hung network
-  filesystem. The interpreter checks for cancellation between operations.
-  Of the downstream open handlers read, one passes its context on and none
-  watches it, and neither does v3's default.
+  from several goroutines. On one which is a plain map without locking,
+  `echo a >x & echo b >y` races.
+- **The default does not watch its context.** A blocking operation on the
+  OS cannot be cancelled, such as opening a FIFO which has no writer or a
+  file on a hung network filesystem, as in v3. The interpreter checks for
+  cancellation between operations.
 - **No `HandlerContext`.** A filesystem cannot tell which position in the
   script caused an operation, as audit logging in a sandbox would want,
   nor which `Runner` or subshell is calling. A filesystem which must
@@ -317,44 +375,47 @@ None of these block the design.
   at the same path; see [Open questions](#open-questions).
 - **Umask applied twice.** The interpreter applies its own umask, which
   starts at `022`, before calling `OpenFile`. For the default filesystem,
-  the kernel applies the process umask on top, as in v3, while `MemoryFS`
-  only gets ours. It only shows when the two differ. Document it, as
+  the kernel applies the process umask on top, as in v3, while a virtual
+  one only gets ours. It only shows when the two differ. Document it, as
   setting the mode again after creating each file costs a system call.
 
-## Appendix: requests for fsx
+## Appendix: notes for an fsx adapter
 
-To ask of the `fsx` and turtle maintainers, checked against `fsx` v0.3.0,
-whose `go.mod` requires Go 1.26.8:
+For whoever writes the adapter in `shcoreutils`, checked against `fsx`
+v0.3.0:
 
-- declare `File` as an alias of its interface literal;
-- have every implementation, and the coreutils, take `fs.ValidPath` names.
-  `MemoryFS` and `RootFS` do, while `SystemFS` takes OS paths, and the
-  coreutils pass absolute slash paths whenever a working directory is set,
-  which only `SystemFS` accepts;
-- take the filesystem from `HandlerContext` in `shcoreutils`, which always
-  builds one of its own on the OS today;
-- make `MemoryFS` safe for concurrent use, writes to open files included;
-- return `syscall.ENOTDIR`, `EISDIR`, and `ELOOP` rather than unexported
-  errors, so that messages match; `fstest.MapFS` has the same gap, as
-  `file/x` is a plain `fs.ErrNotExist` there;
-- implement `Access` in their filesystems, and use it in `test`;
-- export a way to tell whether two `fs.FileInfo` values are the same file,
-  which `cp`, `ln`, `test`, and others each have privately.
+- `MemoryFS` and `RootFS` take `fs.ValidPath` names, mapped as in
+  `FromFS`. `SystemFS` takes OS paths, and the coreutils pass absolute
+  slash paths whenever a working directory is set, which only `SystemFS`
+  accepts.
+- `OpenFile` returns an `fs.File` which is also an `io.Writer`, so it is
+  the `io.ReadWriteCloser` which `FS` wants.
+- `MemoryFS` is a plain map without locking, so it needs a lock around
+  it, writes to open files included.
+- They return unexported errors rather than `syscall.ENOTDIR`, `EISDIR`,
+  and `ELOOP`, so [messages](#error-messages) differ; `fstest.MapFS` has
+  the same gap, as `file/x` is a plain `fs.ErrNotExist` there.
+- Neither has `access(2)`, so `Access` falls back to the mode bits.
+- `RootFS` inherits the limits of `os.Root`. It rejects every symlink with
+  an absolute target, such as `/dev/stdin` on Linux, even when the root is
+  `/`, and it needs one root per Windows volume.
+- `shcoreutils` always builds a filesystem of its own on the OS today,
+  rather than taking the one in `HandlerContext`.
 
 ## Open questions
 
-- **[The dependency on fsx](#the-dependency-on-fsx):** whether v4 imports
-  `fsx` at all, which depends on whether its maintainers declare `File` as
-  an alias.
-- **[One filesystem option](#one-filesystem-option):** whether the default
-  filesystem is exported, so that another filesystem can embed it and
-  override some methods, as a v3 handler can call `DefaultOpenHandler`.
-- **[One filesystem option](#one-filesystem-option):** how `test -ef`,
-  `-O`, and `-G`, and `pwd -P`, work on a filesystem other than the OS,
-  which takes more than an `fs.FileInfo`: optional interfaces of ours, or
-  helpers in `fsx`.
+- **[One filesystem value](#one-filesystem-value):** what the option is
+  called in v3, and whether setting it along with one of the handlers is
+  an error.
+- **[An in-memory filesystem](#an-in-memory-filesystem):** which
+  operations `MemFS` has beyond those of `FS`, for commands such as
+  `mkdir`, `rm`, and `mv`, which the shell itself lacks: a few methods of
+  its own, or none, leaving those to `fsx.MemoryFS` behind its adapter.
+- **[One filesystem value](#one-filesystem-value):** how `test -ef`, `-O`,
+  and `-G`, and `pwd -P`, work on a filesystem other than the OS, which
+  takes more than an `fs.FileInfo`: more methods, or optional ones.
 - **[Known limitations](#known-limitations):** whether downstream sandboxes
-  accept having no context and no `HandlerContext`, which is
+  accept having no `HandlerContext`, which is
   [confirmed before the first alpha](../plan-v4.md#to-confirm-with-users-first).
 - **[Known limitations](#known-limitations):** where programs are looked
   up with a confined or virtual filesystem: on the OS, or nowhere, so that
@@ -366,12 +427,5 @@ whose `go.mod` requires Go 1.26.8:
   becoming a method of `HandlerContext`.
 - **[Access checks](#access-checks):** what the `Access` of the default
   filesystem asks on Windows, where v3 reads the mode bits.
-- **[Names](#names):** whether `\\srv` is the right spelling of a UNC host
-  in a filesystem name.
-- **[Names](#names):** how `FSName` learns the current volume for a path
-  like `/foo` on Windows.
-- **[Names](#names):** whether device paths like `//./pipe/x` and
-  alternate data streams, which need a colon, are worth supporting on
-  Windows.
-- **[Names](#names):** where a symlink with a target on another volume
-  leads on Windows.
+- **[Paths](#paths):** whether device paths like `//./pipe/x` are worth
+  supporting on Windows.

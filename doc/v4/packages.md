@@ -11,7 +11,7 @@ replaces the functions of `expand`.
 
 | v3 | v4 |
 | --- | --- |
-| The `LangVariant` type and the `Variant` option. | The `Dialect` type (#735), and the `Dialect` field of the options structs. |
+| The `LangVariant` type and the `Variant` option. | The `Dialect` type (#735), and the `Dialect` field of `ParserOptions`. |
 | Constants such as `LangBash` and `LangZsh`. | `Bash`, `POSIX`, `MirBSDKorn`, `Bats`, and `Zsh`. |
 | An `int`, although it is used as a bitset internally. | An unsigned bitset, `uint32`. |
 | The zero value is an alias for Bash, with a `langBashLegacy` special case. | The zero value is unset, and the special case is gone. |
@@ -20,11 +20,10 @@ replaces the functions of `expand`.
 | `LangError`, whose `Langs` is a slice, and its `LangUsed`. | `DialectError`, whose `Dialects` is a single bitset, and its `Used`. |
 | `IsKeyword` only knows about POSIX and Bash. | It takes a dialect, which folds in the internal `isKeyword`, and `Keywords` yields the same words. |
 | `LangVariant` has `flag.Value` methods. | `Dialect` keeps them, next to the text methods of [Conventions](conventions.md#conventions). |
-| Nothing records the dialect of a parsed tree. | [`Script.Dialect`](syntax-tree.md#file). |
 | Detecting a dialect by file name and shebang is internal to `shfmt`, and copied downstream. | [`script.Dialect`](#script). |
 
-An unset dialect in parser or printer options selects the default, Bash, so
-that the zero options remain useful. `IsKeyword` and `Keywords` also report
+An unset dialect in parser options selects the default, Bash, so that the
+zero options remain useful. `IsKeyword` and `Keywords` also report
 Bash's keywords for it, as they return no error, and a caller which forwards
 unset parser options gets the keywords which the parser used. Anywhere
 else, such as `Quote`, it is an error.
@@ -69,15 +68,13 @@ v3 keeps that state in a `sync.Pool`.
 - **An `Expander`** holds the scratch state for expanding, and is not safe
   for concurrent use, like `syntax.Parser`. One which is reused by its
   owner, such as one per `interp.Runner`, needs no pool nor allocations.
-  It is also where the results of
-  [second-layer parsing](two-layer-parsing.md#the-second-layer) are cached.
 - **`Config`** stays a plain struct of options which is never modified.
 
 The smaller changes:
 
 | v3 | v4 |
 | --- | --- |
-| `Config.ReadDir` and `ReadDir2`. | An `FS fs.FS` field, the same filesystem value as the interpreter's, with names mapped from the shell's paths as in [Names](filesystems.md#names). |
+| `Config.ReadDir` and `ReadDir2`. | One `ReadDir`, which takes a context and an absolute path as in [Paths](filesystems.md#paths), so that the `ReadDir` method of the interpreter's filesystem fits as it is. |
 | The `Config` callbacks `CmdSubst` and `ProcSubst` take no context, so the interpreter stashes one in the `Runner` for them. | They take a `context.Context`, as do the expansion methods on `Expander`. |
 | `CmdSubst` learns the nesting depth via its writer implementing `internal.NestingWriter`. | The depth is passed explicitly. |
 | `Arithm` returns an `int`. | It returns an `int64` as per [Conventions](conventions.md#conventions), like Bash's `intmax_t`. |
@@ -129,6 +126,11 @@ files rather than only shebangs, and reads well as `script.Shebang` and
   import cycle with `script.Dialect`. Minifying keeps any comment starting
   with `#!` at the start of a file, which also keeps `#!/bin/ksh`. This can
   land in v3.
+- **In v3 first.** The package is new, so once its
+  [open questions](#open-questions) are settled it
+  [lands in v3](../plan-v4.md#changes-to-land-in-v3) next to `fileutil`,
+  which is deprecated in its favor. Its `Dialect` returns a `LangVariant`
+  there.
 
 ## Open questions
 

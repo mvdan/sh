@@ -3,8 +3,8 @@
 What changes in how `shfmt` formats, in the printer options behind it, and
 in its flags, EditorConfig properties, and JSON output. Formatting changes
 reformat working code, so they are batched here so that users see one
-round of diffs. Every `shfmt` user is affected by the style changes; the
-rest only touches those who use the options or flags named below.
+round of diffs. The style change only touches multi-line `case` patterns,
+and the rest those who use the options or flags named below.
 
 ## Printer options
 
@@ -28,39 +28,39 @@ rest only touches those who use the options or flags named below.
   and Gentoo wants only `arr=( elems )`. So rather than one boolean, the
   option is a set of groups. `shfmt` takes a list such as `--space=arrays`,
   with `--space=redirects` in place of `-sr`.
+- **A new option aligns continuation backslashes** like comments (#498),
+  with the printer picking the column. With `-i 2`, by default:
+
+  ```sh
+  a_command \
+    with \
+    many \
+    options \
+    and \
+    arguments
+  ```
+
+  With the option:
+
+  ```sh
+  a_command \
+    with    \
+    many    \
+    options \
+    and     \
+    arguments
+  ```
+
+  It is off by default. Aligning always would reformat the multi-line
+  commands of every user, and from then on a longer argument would change
+  each line of its command in a diff. As an option it needs no breaking
+  change, so it
+  [lands in v3 first](../plan-v4.md#changes-to-land-in-v3).
 - **`Indent` takes an `int`** rather than a `uint`.
-- **The printer takes a dialect**, which it needs to format arithmetic; see
-  [Parsing expansions in two layers](two-layer-parsing.md#parsing-expansions-in-two-layers).
 
 ## Style changes
 
-Deliberate style changes we can only make in a major version.
-
-**Continuation backslashes are aligned like comments** (#498). The
-printer picks the column, as it does for comments; for example, with
-`-i 2`.
-
-In v3:
-
-```sh
-a_command \
-  with \
-  many \
-  options \
-  and \
-  arguments
-```
-
-In v4:
-
-```sh
-a_command \
-  with    \
-  many    \
-  options \
-  and     \
-  arguments
-```
+A deliberate style change we can only make in a major version.
 
 **The continuation lines of a multi-line `case` pattern stay at the level
 of its first line** (#644), rather than one level deeper, so that they do
@@ -114,12 +114,9 @@ flag changes.
   v3 calls them `Type`, `Pos`, and `End`; v4 something such as `_type`,
   `_pos`, and `_end`.
 - **The JSON schema in `schema.cue` is updated** (#967) along with that
-  change, the node renames, the smaller tree from the two-layer parsing,
+  change, the node renames, the nodes which two-layer parsing changes,
   and the fields which
   [value types](node-values.md#values-rather-than-pointers) make required.
-- **The dialect is recorded** as [`Script.Dialect`](syntax-tree.md#file),
-  so `--from-json` formats a tree in the dialect it was parsed with, unless
-  `-ln` says otherwise.
 
 ## Open questions
 
@@ -127,11 +124,13 @@ flag changes.
   has. Redirects, arrays, arithmetic, subshells, and heredocs were
   suggested, but one user wants `( foo )` without `$( foo )`, which share
   a group.
+- **[Printer options](#printer-options):** what the option which aligns
+  continuation backslashes is called.
 - **[Printer options](#printer-options):** whether `FunctionNextLine` is
   removed outright, as `BlockNextLine` supersedes it, or becomes a
   function style option instead (#1064).
 - **[Style changes](#style-changes):** a configurable continuation indent
-  (#344, #529), at the same time as the two style changes. It was tied to
+  (#344, #529), at the same time as the style change. It was tied to
   editorconfig/editorconfig#412 becoming standard.
 - **[Style changes](#style-changes):** which of the formatter requests
   without a v4 dependency should still be batched with them, as they
