@@ -5,7 +5,10 @@
 
 package interp
 
-import "io"
+import (
+	"io"
+	"runtime"
+)
 
 // stdinFile is the runner's standard input. Without subprocesses to
 // inherit it, any reader will do, unlike the [*os.File] used elsewhere.
@@ -35,3 +38,15 @@ func (devNull) Close() error                { return nil }
 
 // stdinTerminal always reports false, as these platforms have no terminals.
 func stdinTerminal(stdin stdinFile) (int, bool) { return -1, false }
+
+// yieldCount is not synchronized, as there is a single thread.
+var yieldCount uint8
+
+// yield lets other goroutines and timers run every 256 calls,
+// as doing so every time slows down loops. Nothing preempts goroutines here,
+// so a context's deadline could otherwise never pass in a busy loop.
+func yield() {
+	if yieldCount++; yieldCount == 0 {
+		runtime.Gosched()
+	}
+}

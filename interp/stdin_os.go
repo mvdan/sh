@@ -73,3 +73,6 @@ func stdinTerminal(stdin stdinFile) (int, bool) {
 	fd := int(stdin.Fd())
 	return fd, term.IsTerminal(fd)
 }
+
+// yield does nothing, as goroutines are preempted here.
+func yield() {}

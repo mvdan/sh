@@ -108,7 +108,7 @@ func (r *Runner) expandAliasStmt(ctx context.Context, st aliasStmt, from wordAli
 		}
 		return nil, false, nil
 	}
-	if ctx.Err() != nil {
+	if r.stop(ctx) {
 		return nil, true, nil // a few aliases can expand to endless statements
 	}
 	if r.stmtDepth >= maxStmtDepth {

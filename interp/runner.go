@@ -400,6 +400,7 @@ func (r *Runner) stop(ctx context.Context) bool {
 			return true
 		}
 	}
+	yield() // so that the context can be cancelled
 	if err := ctx.Err(); err != nil {
 		r.exit.fatal(err)
 		return true

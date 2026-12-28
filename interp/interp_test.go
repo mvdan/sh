@@ -7997,14 +7997,8 @@ func TestRunnerContext(t *testing.T) {
 
 	cases := []string{
 		"",
-		"while true; do true; done",
-		"until false; do true; done",
 		"sleep 1000",
-		"while true; do true; done & wait",
 		"sleep 1000 & wait",
-		"(while true; do true; done)",
-		"$(while true; do true; done)",
-		"while true; do true; done | while true; do true; done",
 	}
 	p := syntax.NewParser()
 	for _, in := range cases {
@@ -8018,6 +8012,42 @@ func TestRunnerContext(t *testing.T) {
 			if err := r.Run(ctx, file); err != nil {
 				qt.Assert(t, qt.Equals(err, ctx.Err()))
 			}
+		})
+	}
+}
+
+// TestRunnerContextDeadline stops programs which never block,
+// so that a deadline must be able to pass while they run.
+func TestRunnerContextDeadline(t *testing.T) {
+	t.Parallel()
+
+	// Each alias doubles the number of statements.
+	var aliases strings.Builder
+	aliases.WriteString("shopt -s expand_aliases\n")
+	for i := range 60 {
+		fmt.Fprintf(&aliases, "alias a%d='a%d; a%d'\n", i, i+1, i+1)
+	}
+	aliases.WriteString("a0")
+
+	tests := []struct{ name, in string }{
+		{"While", "while true; do true; done"},
+		{"Until", "until false; do true; done"},
+		{"Background", "while true; do true; done & wait"},
+		{"Subshell", "(while true; do true; done)"},
+		{"CmdSubst", "$(while true; do true; done)"},
+		{"Pipeline", "while true; do true; done | while true; do true; done"},
+		{"Aliases", aliases.String()},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			file := parse(t, nil, test.in)
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+			defer cancel()
+			r, err := interp.New()
+			qt.Assert(t, qt.IsNil(err))
+			qt.Assert(t, qt.ErrorIs(r.Run(ctx, file), context.DeadlineExceeded))
 		})
 	}
 }
@@ -8337,37 +8367,6 @@ func TestRunnerAliasCommand(t *testing.T) {
 
 	// An empty command does nothing.
 	qt.Assert(t, qt.IsNil(r.Run(runCtx(t), &syntax.CallExpr{})))
-}
-
-// checkLimitCtx is cancelled once it is checked a number of times. Unlike a
-// deadline, it does not need a busy js/wasm to run a timer.
-type checkLimitCtx struct {
-	context.Context
-	left *atomic.Int64
-}
-
-func (c checkLimitCtx) Err() error {
-	if c.left.Add(-1) < 0 {
-		return context.Canceled
-	}
-	return nil
-}
-
-func TestRunnerAliasCancel(t *testing.T) {
-	t.Parallel()
-
-	// Each alias doubles the number of statements.
-	var src strings.Builder
-	for i := range 60 {
-		fmt.Fprintf(&src, "alias a%d='a%d; a%d'\n", i, i+1, i+1)
-	}
-	src.WriteString("a0")
-	r, err := interp.New(interp.Interactive(true))
-	qt.Assert(t, qt.IsNil(err))
-	ctx := checkLimitCtx{t.Context(), new(atomic.Int64)}
-	ctx.left.Store(5000)
-	err = r.Run(ctx, parse(t, nil, src.String()))
-	qt.Assert(t, qt.ErrorIs(err, context.Canceled))
 }
 
 func TestReadShouldNotPanicWithNilStdin(t *testing.T) {
