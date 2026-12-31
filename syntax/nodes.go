@@ -356,7 +356,7 @@ type Redirect struct {
 	Op       RedirOperator
 	N        *Lit  // fd>, or {varname}> with [LangBash] or [LangZsh], if any
 	Word     *Word // >word
-	Hdoc     *Word // here-document body, if any
+	Hdoc     *Word // here-document body; nil if it is empty or there is none
 }
 
 func (r *Redirect) Pos() Pos {
