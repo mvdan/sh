@@ -45,8 +45,12 @@ jobs:
       run: GOOS=plan9 GOARCH=amd64 go build ./...
 
     # js/wasm can't run subprocesses, so many tests skip themselves there.
+    # Go limits its arguments and environment to 8KiB in total, which the variables
+    # set by the runner can exceed, so only pass the ones we need.
     - if: matrix.os == 'namespace-profile-linux' && matrix.go-version == '1.27.x'
-      run: PATH="$PATH:$(go env GOROOT)/lib/wasm" GOOS=js GOARCH=wasm go test ./...
+      run: |
+        env -i HOME="$HOME" PATH="$PATH:$(go env GOROOT)/lib/wasm" GOTOOLCHAIN=local \
+          GOOS=js GOARCH=wasm go test ./...
     # Neither can wasip1, which runs under wazero from the tools module.
     # The commands are left out, as testscript does not build there.
     # Use -short, as the expansion limits are slow on a single thread.
