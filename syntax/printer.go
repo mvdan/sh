@@ -1266,7 +1266,15 @@ func (p *Printer) cmdSubst(cs *CmdSubst) {
 			//     body`
 			p.wantNewline = true
 		}
-		p.nestedStmts(cs.Stmts, cs.Last, cs.Right)
+		if p.singleLineIFSPair(cs.Stmts, cs.Last, cs.Right) {
+			p.incLevel()
+			p.stmtList(cs.Stmts, cs.Last)
+			p.flushComments()
+			p.decLevel()
+			p.wantNewline = false
+		} else {
+			p.nestedStmts(cs.Stmts, cs.Last, cs.Right)
+		}
 		p.closingParen(cs.Stmts, cs.Right)
 	}
 }
@@ -2220,7 +2228,7 @@ func (p *Printer) stmtList(stmts []*Stmt, last []Comment) {
 			// statement.
 			p.comments(c)
 		}
-		if i > 0 && p.staysOnSameLine(s, pos) {
+		if i > 0 && p.staysOnSameLine(stmts[i-1], s, pos) {
 			// Write the semicolon ourselves, as no newline will
 			// separate the two statements below.
 			p.wantNewline = false
@@ -2253,10 +2261,14 @@ func (p *Printer) stmtList(stmts []*Stmt, last []Comment) {
 // same line should stay there. We allow this for a few control-flow commands,
 // as splitting pairs like `foo; exit $?` or `arg=$1; shift` into two lines
 // would break exit guards or lose intent; see issues #564 and #679.
+// We also allow `IFS=value; command...` pairs; see issue #1243.
 // Note that singleLine mode joins statements earlier in [Printer.stmtList].
-func (p *Printer) staysOnSameLine(s *Stmt, pos Pos) bool {
+func (p *Printer) staysOnSameLine(prev, s *Stmt, pos Pos) bool {
 	if p.minify || p.singleLine || p.mustNewline || pos.Line() != p.line {
 		return false
+	}
+	if isIFSPair(prev, s) {
+		return true
 	}
 	call, ok := s.Cmd.(*CallExpr)
 	if !ok || len(call.Args) == 0 || len(call.Args[0].Parts) != 1 {
@@ -2271,6 +2283,47 @@ func (p *Printer) staysOnSameLine(s *Stmt, pos Pos) bool {
 		return true
 	}
 	return false
+}
+
+// isIFSPair reports whether prev and cur form an `IFS=value; command...` pair.
+func isIFSPair(prev, cur *Stmt) bool {
+	if prev == nil || prev.Background || prev.Negated || prev.Coprocess || len(prev.Redirs) > 0 {
+		return false
+	}
+	pcall, ok := prev.Cmd.(*CallExpr)
+	if !ok || len(pcall.Args) != 0 || len(pcall.Assigns) != 1 {
+		return false
+	}
+	a := pcall.Assigns[0]
+	if a.Name == nil || a.Name.Value != "IFS" ||
+		a.Index != nil || a.Append || a.Naked || a.Array != nil {
+		return false
+	}
+	call, ok := cur.Cmd.(*CallExpr)
+	return ok && len(call.Args) > 0
+}
+
+// singleLineIFSPair reports whether stmts is a single-line
+// `IFS=value; command...` pair with no comments or heredocs,
+// which may stay inline inside a command substitution; see issue #1243.
+func (p *Printer) singleLineIFSPair(stmts []*Stmt, last []Comment, closing Pos) bool {
+	if p.minify || p.singleLine || p.mustNewline || p.wantNewline ||
+		len(stmts) != 2 || len(last) > 0 || len(p.pendingComments) > 0 ||
+		len(stmts[0].Comments) > 0 || len(stmts[1].Comments) > 0 ||
+		!isIFSPair(stmts[0], stmts[1]) {
+		return false
+	}
+	if stmts[0].Pos().Line() != p.line ||
+		stmts[1].Pos().Line() != stmts[0].End().Line() ||
+		closing.Line() != stmts[1].End().Line() {
+		return false
+	}
+	for _, r := range stmts[1].Redirs {
+		if r.Hdoc != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // stmtsForceNewline reports whether a list of statements followed by a

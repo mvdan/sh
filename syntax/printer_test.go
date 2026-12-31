@@ -122,14 +122,14 @@ var printTables = []printTable{
 		{"if a; then b; exit 1; fi", "if a; then\n\tb; exit 1\nfi"},
 		{"foo || { echo err; exit 1; }", "foo || {\n\techo err; exit 1\n}"},
 		{"case $1 in\n-v) x=1; break ;;\nesac", "case $1 in\n-v)\n\tx=1; break\n\t;;\nesac"},
-		// Statement pairs starting with an IFS assignment; see issue #1243.
-		// TODO: keep such pairs on a single line.
-		{`SQL_EXTENSIONS_FLAG="--conf spark.sql.extensions=$(IFS=,; echo "${SPARK_SQL_EXTENSIONS[*]}")"`, "SQL_EXTENSIONS_FLAG=\"--conf spark.sql.extensions=$(\n\tIFS=,\n\techo \"${SPARK_SQL_EXTENSIONS[*]}\"\n)\""},
-		{`IFS=,; echo "${arr[*]}"`, "IFS=,\necho \"${arr[*]}\""},
-		{`IFS=; echo "${arr[*]}"`, "IFS=\necho \"${arr[*]}\""},
-		{`IFS=,; echo a; echo b`, "IFS=,\necho a\necho b"},
-		{`$(IFS=,; echo a; echo b)`, "$(\n\tIFS=,\n\techo a\n\techo b\n)"},
-		{`if a; then IFS=,; echo b; fi`, "if a; then\n\tIFS=,\n\techo b\nfi"},
+		// Statement pairs starting with an IFS assignment stay on a
+		// single line; see issue #1243.
+		samePrint(`SQL_EXTENSIONS_FLAG="--conf spark.sql.extensions=$(IFS=,; echo "${SPARK_SQL_EXTENSIONS[*]}")"`),
+		samePrint(`IFS=,; echo "${arr[*]}"`),
+		samePrint(`IFS=; echo "${arr[*]}"`),
+		{`IFS=,; echo a; echo b`, "IFS=,; echo a\necho b"},
+		{`$(IFS=,; echo a; echo b)`, "$(\n\tIFS=,; echo a\n\techo b\n)"},
+		{`if a; then IFS=,; echo b; fi`, "if a; then\n\tIFS=,; echo b\nfi"},
 		{"$(IFS=,\n\techo a\n)", "$(\n\tIFS=,\n\techo a\n)"},
 		samePrint("IFS=,\necho a"),
 		// These must always be split or left alone.
