@@ -579,8 +579,8 @@ func (p *Printer) newline(pos Pos) {
 func (p *Printer) breakLine(pos Pos, keepEmpty bool) {
 	if len(p.pendingHdocs) > 0 && pos.Line() > p.line {
 		// Any escaped newlines before pos are not part of the heredoc body.
-		if body := p.pendingHdocs[0].Hdoc; body != nil && body.Pos().After(pos) {
-			p.advanceLine(body.Pos().Line() - 1)
+		if start := hdocStart(p.pendingHdocs[0]); start.After(pos) {
+			p.advanceLine(start.Line() - 1)
 		}
 	}
 	p.flushHeredocs()
@@ -612,10 +612,20 @@ func (p *Printer) advanceLine(line uint) {
 	p.line = max(p.line, line)
 }
 
+// hdocStart returns where a heredoc's body starts, which is its closing word
+// if the body is empty, or an invalid position if it lacks that too.
+func hdocStart(r *Redirect) Pos {
+	if r.Hdoc != nil {
+		return r.Hdoc.Pos()
+	}
+	return r.ClosePos
+}
+
 // pendingHdocBefore reports whether a pending heredoc body starts before pos.
 func (p *Printer) pendingHdocBefore(pos Pos) bool {
 	return slices.ContainsFunc(p.pendingHdocs, func(r *Redirect) bool {
-		return r.Hdoc != nil && pos.After(r.Hdoc.Pos())
+		start := hdocStart(r)
+		return start.IsValid() && pos.After(start)
 	})
 }
 
@@ -763,10 +773,7 @@ func hdocsEndBefore(s *Stmt, closing Pos) bool {
 	if !visit(s) || first == nil {
 		return false
 	}
-	body := first.ClosePos // an empty body has no Hdoc
-	if first.Hdoc != nil {
-		body = first.Hdoc.Pos()
-	}
+	body := hdocStart(first)
 	// Bash starts the body right after the operator's line, so any line
 	// break before it must be within a word, such as a substitution,
 	// rather than an escaped newline which the printer may move.
@@ -1938,10 +1945,9 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 			// any inside it, such as in a multi-line test, are printed with it.
 			var lead []Comment
 			lead, coms = splitComments(coms, cmd.Y.Pos())
-			if p.binNextLine {
-				if len(p.pendingHdocs) == 0 {
-					p.bslashNewl()
-				}
+			// The operator cannot follow a heredoc body, so leave it before one.
+			if p.binNextLine && !p.pendingHdocBefore(cmd.Y.Pos()) {
+				p.bslashNewl()
 				p.spacedToken(cmd.Op.String(), cmd.OpPos)
 				if len(lead) > 0 {
 					p.newline(cmd.Y.Pos())
