@@ -2214,7 +2214,7 @@ func (p *Printer) stmtList(stmts []*Stmt, last []Comment) {
 			// statement.
 			p.comments(c)
 		}
-		if i > 0 && p.staysOnSameLine(s, pos) {
+		if i > 0 && p.staysOnSameLine(stmts[i-1], s, pos) {
 			// Write the semicolon ourselves, as no newline will
 			// separate the two statements below.
 			p.wantNewline = false
@@ -2237,20 +2237,48 @@ func (p *Printer) stmtList(stmts []*Stmt, last []Comment) {
 		p.comments(endComs...)
 		p.wantNewline = true
 	}
-	if len(stmts) == 1 && !sep {
+	if (len(stmts) == 1 || p.isSingleLineIFSPair(stmts)) && !sep {
 		p.wantNewline = false
 	}
 	p.comments(last...)
 }
 
+// isSingleIFSAssign reports whether s is a standalone single `IFS=...`
+// assignment statement without redirections or modifiers.
+func isSingleIFSAssign(s *Stmt) bool {
+	if s.Negated || s.Background || s.Coprocess || len(s.Redirs) > 0 || len(s.Comments) > 0 {
+		return false
+	}
+	call, ok := s.Cmd.(*CallExpr)
+	if !ok || len(call.Args) > 0 || len(call.Assigns) != 1 {
+		return false
+	}
+	asgn := call.Assigns[0]
+	return !asgn.Append && asgn.Index == nil && asgn.Array == nil &&
+		asgn.Name != nil && asgn.Name.Value == "IFS"
+}
+
+// isSingleLineIFSPair reports whether stmts is a two-statement `IFS=value; cmd`
+// pair on a single line, e.g. `$(IFS=,; echo "${arr[*]}")`; see issue #1243.
+func (p *Printer) isSingleLineIFSPair(stmts []*Stmt) bool {
+	return len(stmts) == 2 &&
+		isSingleIFSAssign(stmts[0]) &&
+		stmts[0].Pos().Line() == stmts[1].Pos().Line() &&
+		len(stmts[1].Comments) == 0
+}
+
 // staysOnSameLine reports whether a statement which followed another on the
 // same line should stay there. We allow this for a few control-flow commands,
 // as splitting pairs like `foo; exit $?` or `arg=$1; shift` into two lines
-// would break exit guards or lose intent; see issues #564 and #679.
+// would break exit guards or lose intent (issues #564 and #679), and for
+// `IFS=value; command` pairs (issue #1243).
 // Note that singleLine mode joins statements earlier in [Printer.stmtList].
-func (p *Printer) staysOnSameLine(s *Stmt, pos Pos) bool {
+func (p *Printer) staysOnSameLine(prev, s *Stmt, pos Pos) bool {
 	if p.minify || p.singleLine || p.mustNewline || pos.Line() != p.line {
 		return false
+	}
+	if isSingleIFSAssign(prev) {
+		return true
 	}
 	call, ok := s.Cmd.(*CallExpr)
 	if !ok || len(call.Args) == 0 || len(call.Args[0].Parts) != 1 {
@@ -2271,7 +2299,7 @@ func (p *Printer) staysOnSameLine(s *Stmt, pos Pos) bool {
 // closing token must begin on a new line.
 func (p *Printer) stmtsForceNewline(stmts []*Stmt, last []Comment, closing Pos) bool {
 	switch {
-	case len(stmts) > 1:
+	case len(stmts) > 1 && !p.isSingleLineIFSPair(stmts):
 		// Force a newline if we find:
 		//     { stmt; stmt; }
 		return true
