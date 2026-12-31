@@ -1542,9 +1542,36 @@ var printTables = []printTable{
 		},
 	}},
 	{name: "BinaryNextLine", opts: []PrinterOption{BinaryNextLine(true)}, cases: []printCase{
+		// An operator cannot follow a heredoc body, so it should stay before one.
+		// TODO: these lose line breaks or move comments.
 		{
 			"foo <<EOF &&\nl1\nEOF\nbar",
 			"foo <<EOF && bar\nl1\nEOF",
+		},
+		{
+			"foo <<EOF |\nl1\nEOF\nbar |\nbaz",
+			"foo <<EOF | bar | baz\nl1\nEOF",
+		},
+		{
+			"foo <<EOF | bar |\nl1\nEOF\nbaz",
+			"foo <<EOF | bar | baz\nl1\nEOF",
+		},
+		{
+			"foo <<EOF |\nEOF\nbar",
+			"foo <<EOF | bar\nEOF",
+		},
+		{
+			"foo <<EOF | # c\nl1\nEOF\nbar",
+			"foo <<EOF |\nl1\nEOF\n\t# c\n\tbar",
+		},
+		{
+			"foo <<EOF \\\n| bar\nl1\nEOF",
+			"foo <<EOF | bar\nl1\nEOF",
+		},
+		// A heredoc without a closing word ends at EOF.
+		{
+			"foo <<EOF \\\n| bar",
+			"foo <<EOF | bar\nEOF",
 		},
 		samePrint("a \\\n\t&& b"),
 		samePrint("a \\\n\t&& b\nc"),
